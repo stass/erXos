@@ -143,31 +143,15 @@ module Erx
       Found.new(target: nil)
     end
 
-    # The kernel8.img the found target's way back boots when the target is a stage this
-    # module made (stage_http: one entry, an image of sets/1), or nil when it is none or its
-    # entry holds no whole pair, so that prepare's way back is empty (copy_found) and the
-    # board boots its card.
-    def stage_kernel(found)
-      return nil unless found.target && NetbootEntry.entries(found.target) == 1
-
-      pair = NetbootEntry.open_pair(File.join(found.target, '1'))
-      return nil unless pair
-
-      pair.image.close
-      path = File.join(found.target, SETS, '1', BootPartition::KERNEL)
-      # A link, dangling or not, is handed on, so the reader refuses it with a reason.
-      path if File.exist?(path) || File.symlink?(path)
-    end
-
     # Writes a queue as a fresh sibling of the link at root and returns its path; the link
     # is not touched. Each distinct set of sets (by its digests) is copied once under
     # sets/ and checked; entry n, from 1, is a signed image of sets[n - 1] whose boot name
     # is names[n - 1], signed with the key at key (NetbootEntry.signing_key), opened once
-    # here. When found is given, one entry more is the way back: the found target's last
-    # pair, copied and compared by SHA-256, or, when it holds no whole pair, an empty entry,
-    # which the boot server answers 404 so the bootloader falls back to the card. A queue
-    # left half made is removed.
-    def prepare(root:, sets:, names:, key:, runner:, fsimg:, found: nil)
+    # here. With way_back, a walk's, one entry more is the way back: an empty entry, which
+    # the boot server answers 404 so the bootloader falls back to the card. It is never the
+    # found target's pair, since the link names whatever was staged last, not what the board
+    # runs. A queue left half made is removed.
+    def prepare(root:, sets:, names:, key:, runner:, fsimg:, way_back: false)
       raise Error, 'netboot: a queue takes one boot name for each of its sets' unless
         !sets.empty? && sets.size == names.size
       raise Error, 'netboot: a boot name repeats in the queue' unless names.uniq.size == names.size
@@ -184,7 +168,7 @@ module Erx
           NetbootEntry.write(directory: File.join(queue, number.to_s), files: copies.fetch(set.digests),
                              names: set.digests.keys, name: name, key: signing, runner: runner, fsimg: fsimg)
         end
-        copy_found(found.target, File.join(queue, (sets.size + 1).to_s)) if found
+        Dir.mkdir(File.join(queue, (sets.size + 1).to_s), 0o755) if way_back
         made = true
       ensure
         FileUtils.rm_rf(queue) unless made
@@ -329,26 +313,6 @@ module Erx
       end
     end
 
-    # Makes entry, the queue's way back: target's last pair copied byte for byte, the
-    # image's copy compared by SHA-256 with the digest its signature signs, or nothing in it
-    # when target is nil or its last entry holds no whole pair.
-    def copy_found(target, entry)
-      Dir.mkdir(entry, 0o755)
-      last = target && NetbootEntry.entries(target)
-      pair = last&.positive? && NetbootEntry.open_pair(File.join(target, last.to_s))
-      return unless pair
-
-      begin
-        File.write(File.join(entry, NetbootEntry::SIGNATURE), pair.signature, perm: 0o644)
-        copy = File.join(entry, NetbootEntry::IMAGE)
-        File.open(copy, File::WRONLY | File::CREAT | File::EXCL, 0o644) { |output| IO.copy_stream(pair.image, output, nil, 0) }
-        raise Error, "netboot: the found target's last #{NetbootEntry::IMAGE} is not the image its #{NetbootEntry::SIGNATURE} signs" unless
-          pair.signature.lines.first&.chomp == Digest::SHA256.file(copy).hexdigest
-      ensure
-        pair.image.close
-      end
-    end
-
     # Points link at directory, its sibling, in one rename, over whatever link was.
     def swap(link, directory)
       temporary = "#{directory}.link"
@@ -358,7 +322,7 @@ module Erx
       FileUtils.rm_f(temporary) if temporary && File.symlink?(temporary)
     end
 
-    private_class_method :read_record, :check_directories, :check_link, :staged_path, :stale_siblings, :staged, :copy_sets, :copy_found,
+    private_class_method :read_record, :check_directories, :check_link, :staged_path, :stale_siblings, :staged, :copy_sets,
                          :copy, :open_listed, :swap
   end
 end

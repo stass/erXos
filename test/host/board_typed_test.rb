@@ -26,7 +26,6 @@ class BoardTypedTest < Minitest::Test
   Measurement = Erx::BenchMeasurement
   BENCH = Erx::BoardFiles::Identity.new(**Fuzz::BENCH_BUILD)
   ROOT = File.expand_path('../..', __dir__)
-  CODEC = Erx::ABI::Codec.new(Erx::ABI::Generator.plan(root: ROOT).schema)
   CPUS = 12
   SYSTEM_BANNER = 'rc: the command shell; erl starts the Erlang shell'
   CLOSE = "\e\\\e[0m"
@@ -44,7 +43,7 @@ class BoardTypedTest < Minitest::Test
     def advance_to(at) = @lock.synchronize { @now = [@now, at].max }
   end
 
-  # The stand-in board: each boot request boots the queue's next entry, or the found pair
+  # The stand-in board: each boot request boots the queue's next entry, or the card
   # after the last. fault(boot, name) gives the boot's fault (a Hash, empty for none).
   class Board
     attr_reader :system_input, :typed
@@ -288,7 +287,7 @@ class BoardTypedTest < Minitest::Test
   def subject = Erx::BoardRun::Subject.new(set: Erx::Netboot::BootSet.new(directory: File.dirname(@record), digests: {}, source: {}),
                                            record: @record, identity: BENCH, deadline_seconds: 10, root_flags: [], typed: true)
 
-  def prepare(root:, sets:, names:, key:, found:)
+  def prepare(root:, sets:, names:, key:, way_back:)
     @names = names
     queue = "#{root}.ffeeddccbbaa9988"
     (1..(names.size + 1)).each do |number|
@@ -342,7 +341,7 @@ class BoardTypedTest < Minitest::Test
     end
     deadlines = real ? { boot_seconds: 2, session_seconds: 0.4 } : {}
     board = Erx::BoardRun.new(root: @root, www: @link, shell: @shell, prepare: method(:prepare), console: console,
-                              clock: clock, out: ->(line) { (@said ||= []) << line }, record: ->(ran) { @ran << ran }, codec: CODEC,
+                              clock: clock, out: ->(line) { (@said ||= []) << line }, record: ->(ran) { @ran << ran },
                               pause: real ? ->(_seconds) {} : @clock.method(:advance), cpus: CPUS, peer: peer, **deadlines)
     walk = board.call(benchmark: 'posix', subjects: [subject], runs: runs, key: '/keys/signing.pem')
     ran = @ran.fetch(0)
@@ -489,7 +488,7 @@ class BoardTypedTest < Minitest::Test
 
   def test_a_typed_walk_takes_one_set
     error = assert_raises(Erx::Error) do
-      Erx::BoardRun.new(root: @root, www: @link, shell: nil, prepare: nil, console: nil, clock: nil, out: nil, record: nil, codec: CODEC)
+      Erx::BoardRun.new(root: @root, www: @link, shell: nil, prepare: nil, console: nil, clock: nil, out: nil, record: nil)
                    .call(benchmark: 'posix', subjects: [subject, subject], runs: 1, key: '/keys/signing.pem')
     end
     assert_includes error.message, 'a typed walk runs one set'

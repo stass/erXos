@@ -1858,7 +1858,7 @@ module Erx
         root: ROOT, www: options[:http], shell: shell,
         prepare: ->(**queue) { Netboot.prepare(**queue, runner: runner, fsimg: fsimg) },
         console: ->(log:) { BoardConsole.open(options[:console], log: log, clock: clock) },
-        clock: clock, out: Terminal.method(:puts), codec: ABI::Codec.new(ABI::Generator.plan(root: ROOT).schema),
+        clock: clock, out: Terminal.method(:puts),
         record: ->(ran) { bench_board_record(name, options[:env], ran, history) },
         peer: wrk && WireChild::Client.new(argv: [RbConfig.ruby, File.join(ROOT, 'tools/erx'), 'bench', 'wire-peer'], ssh_host: options[:ssh], wrk: wrk)
       ).tap { Terminal.puts("bench: wrk #{LineEscape.escape(wrk.path)} sha256 #{wrk.sha256}") if wrk }.call(benchmark: name, subjects: subjects, runs: options[:runs], key: options[:key])

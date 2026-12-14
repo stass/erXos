@@ -1004,8 +1004,9 @@ other name. A staged build is a queue of one entry
 ([design-platforms.md, The HTTP form](design-platforms.md#the-http-form)).
 
 A **board run** serves a queue whose entries are its bench boots and
-whose last entry is the pair the server served when the run began,
-copied byte for byte: the **found pair**. Two facts carry the walk:
+whose last entry is empty, the **way back**: the boot server answers
+404 for it, so the bootloader falls back to the card and the board
+returns on its card build. Two facts carry the walk:
 
 1. **Every bench boot ends with a reset**, so the board downloads again.
 2. **Every bench boot names itself** from its own command line. The
@@ -1020,14 +1021,15 @@ the end. Each requirement follows:
 
 * **Runs.** N runs of one image are N entries of its set, each with a
   name of its own.
-* **Paired runs.** `A B A B A B`, then the found pair: the paired
+* **Paired runs.** `A B A B A B`, then the way back: the paired
   comparison of [Comparison](#comparison) on the board, FD32's twenty
   boots among them. As for `--paired`, the developer builds the two sets
   (`--set DIR`), and the tool builds only the default one.
 * **The way back.** The download after the last bench boot takes the
-  found pair, so that boot's reset boots the build the board was found
-  with, or, when no pair was served, the card the bootloader falls back
-  to.
+  empty entry, so that boot's reset boots the card. The served link
+  names whatever was staged last, which need not be what the board
+  runs, so returning to the pair it names could boot a stale build; the
+  card is the build the board keeps.
 * **No download meets a change.** A download is bound to one entry at its
   first request, so a change of the served link at any moment (the
   walk's two, an interrupted run's, a stalled host's) gives each download
@@ -1246,12 +1248,11 @@ with `--http DIR` the served link that `tools/erx netboot --http` stages and
    prepares the queue as one fresh sibling of the link
    (`Netboot.prepare`): each distinct set copied once and checked against
    its record, each entry's image made and signed, and the last entry the
-   found target's last pair, copied and compared by SHA-256, or an entry
-   with no pair when the found target holds no whole pair. It writes the
-   queue's file beside the log ([Importing a log](#importing-a-log)). The
-   found target is only read. Its **return identity**, the build and
-   index hash of its set's `kernel8.img`, is read when the found target is
-   a stage `Netboot` made, and is unknown otherwise.
+   way back, an entry with no pair. It writes the queue's file beside the
+   log ([Importing a log](#importing-a-log)). The found target is only
+   read, to be restored at the end; the queue names no return identity,
+   because the way back boots the card, whose build the walk cannot name
+   beforehand.
 2. It opens the console, a serial device set to 115,200 baud or a TCP
    port that serves it, such as a Glasgow UART applet's, which it reads
    directly, and starts the log. Over
@@ -1280,8 +1281,8 @@ with `--http DIR` the served link that `tools/erx netboot --http` stages and
    A console that cannot be written is closed, and the walk ends with its
    console closed.
 4. **Each line it reads** goes to `BoardWalk`, a pure function of the
-   queue's names, the found pair's return identity, the walk's state and
-   the line's kind, which answers what the line means for the walk:
+   queue's names, its return identity if the queue names one, the walk's
+   state and the line's kind, which answers what the line means for the walk:
 
    | The walk reads | It does |
    | --- | --- |
@@ -1289,7 +1290,7 @@ with `--http DIR` the served link that `tools/erx netboot --http` stages and
    | a `done` or `deadline` line naming the entry that has begun | the entry has ended; the boot deadline starts for the next one, or for the return after the last |
    | a line naming an entry that has ended, or no entry of the queue | the walk ends: the board booted an entry again, which only a restarted server can make it do |
    | `erx: end off` | the walk ends: the board has halted, and its power needs cycling |
-   | a banner after the last entry has ended | the return: `booted` when it names the return identity, `unexpected` when it names another build, `unknown` when the identity is unknown |
+   | a banner after the last entry has ended | the return: `unknown`, because the queue names no return identity (a queue that names one, as an imported earlier walk's does, gives `booted` when the banner names it and `unexpected` when it names another build) |
    | the end deadline passing | the entry's unreported cells are `timed_out`; the walk ends: the board hangs below the bench root, or below a system set's `erx_bench_boot` ([The system set](#the-system-set)), whose own deadline would have ended the boot, and its power needs cycling |
    | the boot deadline passing | the walk ends: no line of the next entry came. A banner read meanwhile says what the board did: one of the next entry's set, a hang below the bench root, whose power needs cycling; one of another build, what the board runs instead, such as the card it fell back to, which runs until it is reset |
    | the return deadline passing | the return is `not_seen` |
@@ -1327,14 +1328,14 @@ with `--http DIR` the served link that `tools/erx netboot --http` stages and
    from the log and the walk's outcomes. A failed point back is said with
    the found target's path and the command that restores it, and the
    queue is left in place: the link still names it, and its last entry
-   is the found pair.
+   is the way back.
 
 **The pieces.** `Netboot`'s HTTP form has two steps:
-`prepare(root:, sets:, names:, key:, found:)` writes a queue as a fresh sibling
+`prepare(root:, sets:, names:, key:, way_back:)` writes a queue as a fresh sibling
 of the served link, and `point(root:, target:)` renames the link, where
 `target` is a sibling, the found target or none (the link removed);
-`found` is the found target as `Netboot.found` reads it, or none for a
-stage, whose queue has no way back. Its
+`way_back` is true for every walk, which ends its queue with the empty
+entry, and false for a stage, whose queue has no way back. Its
 `stage` is `prepare` of a one-entry queue, `point`, and the removal of
 stale siblings; a board run calls the first two under the lock it holds.
 The boot server's decision is pure: the request `Web::Http.read` gives,
@@ -1347,7 +1348,7 @@ a typed entry's steps, and appends what it reads to the log, yielding each
 line, at most a `BENCH` line's 64 KiB and its end, to the walk; while
 a reboot request's ssh runs, its wait covers that ssh's output too, so
 ssh's end wakes the run however quiet the console is. `BoardRun` is the walk's effects around them: under
-the lock it reads the found target and its return identity, prepares
+the lock it reads the found target, prepares
 the queue, writes `queue.json`, reads the sensors, points the link at
 the queue and asks the board to reboot over ssh, hands the console's
 lines to `BoardWalk`, points the link back, writes `walk.json`, reads
@@ -1389,8 +1390,10 @@ of its record and makes the comparison inconclusive:
   none); how the walk ended; and two facts kept
   apart: `restored`, whether the link named the found target again at
   the run's end (on the host), and `returned`, what the board booted
-  after the last entry (`booted`, `unexpected` with the banner's build
-  and index hash, `unknown` or `not_seen`);
+  after the last entry (`unknown` when a banner came, `not_seen` when
+  none did; `booted` and `unexpected` with the banner's build and index
+  hash appear only in an imported walk whose queue names a return
+  identity);
 * **boots**: each of the set's entries, at its position in the queue,
   with its name and `boot.img` SHA-256, the walk's outcome for it and
   how it ended, its clock and its cells, which `BoardLog` judges from
@@ -1411,8 +1414,8 @@ queue's file, `queue.json`, which the walk writes beside its log under
 `build/bench-board/` before it serves the queue, names when it was made,
 each entry's name, its position, its `boot.img` SHA-256 and the set it
 was made from (the set's directory, its build record's SHA-256 and its
-root's flags, which the build record does not hold), and the found
-pair's return identity; the walk's outcomes, `walk.json`, are written
+root's flags, which the build record does not hold), and the return
+identity, which a walk's queue leaves null; the walk's outcomes, `walk.json`, are written
 beside it as the walk ends: each entry's outcome (`ended`,
 `ended_unseen`, `stopped` by the walk's ending, `timed_out` for a typed
 entry, or `not_run`), how the walk ended, `restored` and `returned`
@@ -1708,7 +1711,7 @@ them is [The program rows on the board](#the-program-rows-on-the-board)'s.
 | what a set asks (host) | `BoardRecord` for a `blk` set: the `Asked` of blk's sixteen cells with no pair, and the record of a walk and the import of its log hold the same cells | the erXos branch sent through `NativeBench.asked`: it finds no `native` landing for `blk`, and the record is refused |
 | the set's refusal (host) | a `--set` whose `kernel8.img`'s archive lacks `ERX_PACK_TEST_CODE` or `ERX_PACK_DEVELOPMENT` is refused before the queue is prepared | the check dropped: `Netboot.prepare` is called on the fixture |
 | the entry's words | every entry's `cmdline.txt` ends with the two words, and the native `nullcall` set's boot under `tcg-bench-set` prints the name | the bench root reading its first `erx.arg` word: it prints `erx: bench: no boot name`, and `tcg-bench-set` fails |
-| a walk on the board, by hand | `tools/erx bench blk --env pi4-4gb-erxos --runs 2`: two boots, each `measured` in the record with the SD card's start line in its details, and the board back on its found pair | the queue made with the first entry's name in the second entry too (a test hook of `Netboot.prepare`): the walk ends with `the board booted an entry again`, which shows the names it read came from each boot's command line |
+| a walk on the board, by hand | `tools/erx bench blk --env pi4-4gb-erxos --runs 2`: two boots, each `measured` in the record with the SD card's start line in its details, and the board back on its card | the queue made with the first entry's name in the second entry too (a test hook of `Netboot.prepare`): the walk ends with `the board booted an entry again`, which shows the names it read came from each boot's command line |
 
 ### The program rows on the board
 
@@ -1909,7 +1912,7 @@ Each requirement follows:
   `timed_out`, whatever lines came, since the walk asked for the reboot
   while the run may still have been running; the walk asks for the reboot
   and goes on with the next entry, which runs the next run of the
-  benchmark. A walk of N runs is N entries and the found pair, as every
+  benchmark. A walk of N runs is N entries and the way back, as every
   board walk is.
 * **A late reply is the boot's own, or refused.** A run that ends after
   the walk gave up on it prints lines naming its entry before the board
@@ -1948,7 +1951,8 @@ Each requirement follows:
   reaps ssh then, and when it failed types the console's request at
   once. A silent board whose ssh fails at once is so asked on its
   console within moments, not at the boot deadline. After the last entry the board
-  downloads the found pair, and the return is the walk's as for any set.
+  downloads the way back and boots the card, and the return is the walk's
+  as for any set.
 
 **The walk's typed entries.** `BoardWalk`'s rows of [the walk](#the-walk)
 hold for a typed entry, with these in place of its end deadline:
@@ -2105,7 +2109,7 @@ which ends the console's wait on it as its exit would.
 | ssh that fails at once on a silent board (host, `BoardRun` with a stand-in ssh and console) | the stand-in ssh exits with status 255 at once and the console says nothing: the run types `Ctrl-C`, `reboot` and a carriage return within one second of the test's clock, and the stand-in board restarts on it | `BoardConsole#read` waiting on the console alone: the request is typed only at the boot deadline, and the case fails |
 | `announce` (host) | with `-erx_bench_boot` and a name, a stand-in console and `erx_machine`: one write of the naming line that opens with a newline, and no request of the machine; with a value of 31 digits, `erx: bench: no boot name` | `announce` built on `main/0`'s path: the stand-in `erx_machine` is asked for `reset`, and the case fails |
 | the typed set under QEMU | the set's `kernel8.img` boots in QEMU's `raspi4b` model under TCG, the walk's run deadline taken with TCG's factor, with an entry's command line holding a random name and its serial on a TCP port, which `BoardConsole` connects to; `BoardWalk` drives the one entry, types `erx_peer_bench posix 4 NAME` after root's session's banner, the run's cells lie between naming lines of that name and are `measured`, its `CLOCK` line reports the line's arguments, every result line's checksum matches, no close lies between the session's banner and the `done` form, and the console's `reboot` ends QEMU under `-no-reboot` with `erx: end reset`; a second boot, through a test hook, types `exit` and then the run line: the log shows the console's close after the session's banner and before the echo of the run line and anything the system shell prints for it, and no cell is `measured`; it runs on demand and at the milestone gate | the steps made with a CPU count of 3 (a test hook of `SystemBench.steps` that leaves `Asked` alone): every cell is `rejected`, naming the arguments; the program built to print no naming lines: no cell lies between two of them; and the order check run over a copy of the second boot's log with the close moved after the echo: it fails, and the case fails |
-| a walk on the board, by hand | `tools/erx bench posix --env pi4-4gb-erxos --runs 2`, and the same for `erl`: two boots each, `measured`, the board back on its found pair | the steps made with the previous entry's name for entry 2 (a test hook): entry 2's run names an ended entry after entry 2's banner, and the walk ends with `the board booted an entry again`, which shows a run is tied to its boot by the name the walk typed |
+| a walk on the board, by hand | `tools/erx bench posix --env pi4-4gb-erxos --runs 2`, and the same for `erl`: two boots each, `measured`, the board back on its card | the steps made with the previous entry's name for entry 2 (a test hook): entry 2's run names an ended entry after entry 2's banner, and the walk ends with `the board booted an entry again`, which shows a run is tied to its boot by the name the walk typed |
 
 `BoardWalk`'s exhaustive test of [Verification](#verification) takes the
 typed events too: a session banner, a second session banner of the same
@@ -2785,7 +2789,7 @@ is imported as a record of that environment. Three things differ.
   banner then comes before the done line and ends the run, which types
   nothing into erXos. After `sel4bench: done` the client waits for the
   mini UART to go idle and rearms the watchdog to reset at once; the
-  run types nothing and waits for erXos's banner from the way back. A
+  run types nothing and waits for the card's banner from the way back. A
   board that does not reset by the return deadline is reported as not
   returned.
 
@@ -3024,15 +3028,15 @@ sets differ by `kernel8.img` alone, and each record keeps every file's
 SHA-256. The firmware loads it at `0x200000` and BL31 enters it there;
 a position-independent `bootstrap` runs where it is loaded. The set is
 netbooted through the HTTP form as a walk's queue is: one entry for
-L4Re and the found target's pair as the way back (`Netboot.prepare`
-with the found target, under the stager's lock), the link pointed at
+L4Re and the empty way back (`Netboot.prepare` with `way_back: true`,
+under the stager's lock), the link pointed at
 the queue while the board runs and back at the found target when the
 run ends. The console log from the reboot to `Benchmarks done.`, or to
 a deadline of 300 seconds, is the run's log. L4Re does not reset the
 board, so the run does what a person at the console would: it types
 Fiasco's kernel debugger's reboot on the console it holds, a key a
 second: ESC, `^`, and the Return the debugger asks for to confirm it
-(`Return reboots, "k" enters L4 kernel debugger...`), and waits for erXos's banner from the way-back
+(`Return reboots, "k" enters L4 kernel debugger...`), and waits for the card's banner from the way-back
 entry, within the boot deadline of [the walk](#the-walk). The debugger
 is in the image because L4Re's build turns Fiasco's `JDB` and the console
 input it reads on in its copy of erXos's kernel defconfig, which leaves both
@@ -3073,8 +3077,8 @@ form (`BenchSideBySide.board_tables`).
 
 Linux reaches the board as erXos's bench sets do: a boot set, signed
 with the tree's netboot key into one entry of a queue whose last entry
-is the found pair, the way back
-([The board's way back to its found set](#the-boards-way-back-to-its-found-set)).
+is the way back, which boots the card
+([The board's way back to its card](#the-boards-way-back-to-its-card)).
 The set is erXos's boot partition (`BootPartition`) with the same pinned
 firmware, the same BL31 and the same `config.txt`, written for no
 overlay, since the vendor's tree carries none of erXos's, and with one
@@ -4370,7 +4374,7 @@ the boot records `client: not started, address off the link`.
   [Other systems on the same Raspberry Pi 4](#other-systems-on-the-same-raspberry-pi-4)
   says; Linux's writes to it are F2FS's, which erXos's F2FS reads and
   replays ([design-f2fs.md](design-f2fs.md)), and the walk's last entry
-  boots the board's found set, which mounts that volume.
+  boots the board's card build, which mounts that volume.
 * **The Mac's own load.** The Mac's load average is recorded with the
   run, as the host's is with every run; the Mac serves the walk's
   downloads, which stop before a boot's run begins.
@@ -5463,10 +5467,10 @@ from it, and the board's `boot.img` request would then be answered 404.
   back before it exits, at whatever moment that is, and removes the
   queue. A download in progress keeps the entry it was bound to, from
   files the server already holds open, so the board boots one entry or
-  the found pair, never a mix.
+  the found target's pair, never a mix.
 * **A host that dies** without that step leaves the queue served. The
   board walks the rest of it, each boot ending itself, and rests on its
-  last entry, the found pair. The next run refuses a found target that is
+  last entry, the way back, which boots the card. The next run refuses a found target that is
   a queue of more than one entry, and the next `tools/erx netboot`
   removes it as a stale sibling.
 * **A restarted server** serves the queue from its first entry again. The
@@ -5593,12 +5597,12 @@ fault that must fail it:
 | the board's set | the `nullcall` set's `kernel8.img` starts with the board's own first stage and boots in QEMU's `raspi4b` model under TCG, as the `raspi4b` suite boots the card, with `erx.arg=` and a name on its command line: the banner names the set's build and index hash, the root's naming lines carry the name, every declared cell reports between two of them, and the last line is `erx: end reset`; the model's numbers are not recorded, since the model is no environment | the main build's first stage packed instead: no banner appears before the boot's deadline; the root built to end with `ASKED_OFF`: the judge refuses the boot's end as `erx: end off` |
 | the guest's deadline | a `nullcall` build seeded to spin forever once it has reported its first cell, at a 20 s guest deadline, prints `erx: bench: boot NAME deadline` and `erx: end reset` by itself; the cell it reported is `rejected`, as the boot has no `CLOCK` line, and every later one `timed_out` | the deadline thread not started: QEMU's own deadline ends the boot, no deadline line appears, and the test fails; `make check-native-seeds` boots it (`test/integration/native_seeds_test.rb`) |
 | the boot server (its decision, exhaustive over a fake bootloader's requests and the link's changes) | against a queue of three entries, four downloads take entries 1, 2, 3 and 3; a `boot.sig` request repeated before its image takes the same entry; a change of the link between a download's two requests leaves its image that of its signature's entry; a request for any other name, a `private.pem` placed in an entry among them, and a `boot.img` request with no download begun, are 404; and over every sequence of up to eight requests and changes, every image sent whole is that of the signature sent before it | the image opened at its own request: the change between the requests sends entry 2's image after entry 1's signature; the cursor moved at the signature's request: the repeated request skips entry 2; the name check widened to any file name: `private.pem` is served |
-| the walk (`BoardWalk`, exhaustive over its closed set of events: a naming line of each entry, a `done` and a `deadline` line, a repeated name, a banner of the found pair and of another build, `erx: end off`, each deadline, the byte limit, the console closing) | `[A, A, A, found]` and `[A, B, A, B, A, B, found]` run each entry in order and end `booted` on the found pair's banner; an entry skipped is `not_run` and the walk goes on; a repeated name ends the walk; and over every sequence of up to eight events the walk ends within the queue's deadlines and points the link back exactly once | the end deadline restarted at every naming line of the entry: a board that prints its name each minute keeps the walk past its bound; the return taken from any banner: another build's banner after the last entry is `booted` |
+| the walk (`BoardWalk`, exhaustive over its closed set of events: a naming line of each entry, a `done` and a `deadline` line, a repeated name, a banner of the return identity and of another build, `erx: end off`, each deadline, the byte limit, the console closing) | `[A, A, A, back]` and `[A, B, A, B, A, B, back]` run each entry in order and end `unknown` on the banner after the last entry; a queue that names a return identity ends `booted` on that build's banner and `unexpected` on another's; an entry skipped is `not_run` and the walk goes on; a repeated name ends the walk; and over every sequence of up to eight events the walk ends within the queue's deadlines and points the link back exactly once | the end deadline restarted at every naming line of the entry: a board that prints its name each minute keeps the walk past its bound; the return taken from any banner: another build's banner after the last entry of a queue that names a return identity is `booted` |
 | the board log (`BoardLog`) | a log of three entries, with the bootloader's and the firmware's lines between them, gives three boots with their cells; a dropout over entry 1's `done` line and entry 2's first naming line leaves entry 2's first cell to no boot, its other cells to entry 2 and entry 1's as they were; a `WINDOW` line between one entry's names is that entry's; a log cut inside entry 3 gives its unreported cells `not_run`, `the log ends before its boot did`, without the walk's outcomes and `timed_out` with its end deadline; the fuzz target of the bench lines' reader takes board logs as seeds and runs its budget clean | lines placed by the nearest naming line before them: entry 2's first cell is judged in entry 1's boot; the cut boot taken as timed out without the walk's outcome: its cells are `timed_out` |
-| the queue (`Netboot.prepare` and `point`, HTTP form) | two sets and four entries, the found pair last: each set is copied once, each entry's `boot.img` holds its set's files byte for byte (`FatVolume` reads back `kernel8.img`'s placement and every root file with a short name, `cmdline.txt` among them; the test extracts the rest with fsimg) and a `cmdline.txt` ending ` erx.arg=` and its name, each `boot.sig` verifies against the key's public half, the names differ, and the last entry's pair is the found target's byte for byte; `point` at the queue and back leaves the found target's files unchanged and named by the link | the last entry signed afresh from the found target's set: its `boot.sig` differs from the found one; the found target removed as a stale sibling at `point`, as `stage` removes them: the point back fails |
+| the queue (`Netboot.prepare` and `point`, HTTP form) | two sets and four entries, the way back an empty entry last: each set is copied once, each entry's `boot.img` holds its set's files byte for byte (`FatVolume` reads back `kernel8.img`'s placement and every root file with a short name, `cmdline.txt` among them; the test extracts the rest with fsimg) and a `cmdline.txt` ending ` erx.arg=` and its name, each `boot.sig` verifies against the key's public half, the names differ, and the last entry holds no pair, so the server answers it 404; `point` at the queue and back leaves the found target's files unchanged and named by the link | the last entry given a pair: the server answers it instead of 404; the found target removed as a stale sibling at `point`, as `stage` removes them: the point back fails |
 | the signing key | a mode-0600 regular file of the user signs; the same key through a symbolic link, at mode 0640, and a directory are each refused, naming which, and no refusal holds a byte of the file | the file opened following links: the linked key signs; the permission test dropped: the mode-0640 key signs |
 | the cycle counter (on the board) | `cycles_per_tick` times the counter's frequency lies within 2% of the `arm_clock` that `/proc/sensors/status` reported just before the run | the probe built to read the system counter twice instead: the count is 1,000 thousandths and the board check fails |
-| the walk on the board | a two-entry `nullcall` run on the desk's board ends with both entries run, `returned` `booted` and `restored` true, which also settles that the bootloader's requests fit `Web::Http`'s subset | the last entry made from the queue's first entry instead of the found pair: the board boots that entry again, and the walk ends on the repeated name |
+| the walk on the board | a two-entry `nullcall` run on the desk's board ends with both entries run, `returned` `unknown` and `restored` true, which also settles that the bootloader's requests fit `Web::Http`'s subset | the last entry made from the queue's first entry instead of the empty way back: the board boots that entry again, and the walk ends on the repeated name |
 
 **Sensitivity runs** check, on a real environment, that a benchmark
 moves when the cost it watches moves. They are experiments, not proofs:
@@ -5898,14 +5902,19 @@ runs' medians. The patched runs combine as the median of their medians,
 each run's reported beside it, as [FD32's decision](#fd32s-decision)
 computes it. A different reading changes only that one function.
 
-### The board's way back to its found set
+### The board's way back to its card
 
 The board comes back by itself: every bench boot ends with the machine's
-reset, and the queue's last entry is the pair the board was found with,
-so the last bench boot's reset boots it. A power cycle is left to a
+reset, and the queue's last entry is empty, so the last bench boot's
+reset gets a 404 from the boot server, the bootloader falls back to the
+card, and the board returns on its card build. The way back is not the
+pair the link named before the walk: that link names whatever was staged
+last, in practice a stale netboot image, not what the board runs, and
+booting it would boot a stale build. A power cycle is left to a
 person only after a hang below the bench root, a boot that halted the
 board, or a board that could not be asked to reboot; in each case the
-link names the found target again, so the board comes back on it. The
+link names the found target again, so the board comes back on it, as a
+netboot of the board was before the walk. The
 construction adds nothing to the image but its reset, its deadline and
 its boot name, and a power cycle is the board's recovery for every other
 hang below the root

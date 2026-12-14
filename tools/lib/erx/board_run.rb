@@ -13,7 +13,6 @@ require_relative 'board_files'
 require_relative 'board_log'
 require_relative 'board_record'
 require_relative 'board_walk'
-require_relative 'boot_file'
 require_relative 'boot_partition'
 require_relative 'code_ssh'
 require_relative 'ssh_hardening'
@@ -34,8 +33,8 @@ module Erx
   # queue, asks the board to reboot, walks the console's lines, and at the end points the
   # link back, removes the queue, writes walk.json, reads the sensors again and hands what
   # it has to the record's seam. The link is pointed back however the walk ends,
-  # an interruption included. The found pair's identity, what the board returns to, is read
-  # from the found target when it is a stage Netboot made (return_identity).
+  # an interruption included. The queue's way back is empty, so the board returns to its
+  # card, whose build the host does not know: the return identity is unknown.
   #
   # A typed walk (docs/design-bench.md, "The program rows on the board") also does the
   # walk's acts (BoardWalk::Act), each once: it types each step on the console, and asks
@@ -213,21 +212,19 @@ module Erx
     # prepare makes the queue as Netboot.prepare does, given its keywords but runner and
     # fsimg; console opens the console with a log path (BoardConsole.open); clock gives
     # monotonic seconds; pause sleeps; out takes the run's lines; record is the record's
-    # seam, handed a Ran; codec is the ABI's (ABI::Codec), which reads a staged kernel8.img;
-    # cpus is the board's CPU count, which a typed entry's steps carry; boot_seconds and
-    # session_seconds are the walk's boot and session deadlines; peer, given only for the
-    # wire rows, starts the Mac client against a READY line's address with its output in
-    # the run's directory (start, answering the started client or, when it was not, its
-    # end), stops it (stop, answering its end) and names the wrk it runs (wrk_sha256), as
-    # WireChild::Client does.
-    def initialize(root:, www:, shell:, prepare:, console:, clock:, out:, record:, codec:, pause: Kernel.method(:sleep),
+    # seam, handed a Ran; cpus is the board's CPU count, which a typed entry's steps
+    # carry; boot_seconds and session_seconds are the walk's boot and session deadlines;
+    # peer, given only for the wire rows, starts the Mac client against a READY line's
+    # address with its output in the run's directory (start, answering the started client
+    # or, when it was not, its end), stops it (stop, answering its end) and names the wrk
+    # it runs (wrk_sha256), as WireChild::Client does.
+    def initialize(root:, www:, shell:, prepare:, console:, clock:, out:, record:, pause: Kernel.method(:sleep),
                    cpus: BoardRecord::CPUS, boot_seconds: BOOT_SECONDS, session_seconds: SessionDomain::SESSION_SECONDS, peer: nil)
       @peer = peer
       @cpus = cpus
       @boot_seconds = boot_seconds
       @session_seconds = session_seconds
       @root = File.expand_path(root)
-      @codec = codec
       @link = File.expand_path(www)
       @shell = shell
       @prepare = prepare
@@ -251,9 +248,8 @@ module Erx
 
         names = entries.map { SecureRandom.hex(16) }
         @clients = Array.new(names.size)
-        returning = return_identity(found)
-        queue_path = @prepare.call(root: @link, sets: entries.map(&:set), names: names, key: key, found: found)
-        directory, queue, state, interruption, restored = walked(benchmark, entries, names, returning, queue_path, found)
+        queue_path = @prepare.call(root: @link, sets: entries.map(&:set), names: names, key: key, way_back: true)
+        directory, queue, state, interruption, restored = walked(benchmark, entries, names, queue_path, found)
         walk = BoardWalk.walk(state, restored: restored, clients: @clients)
         ended(directory, queue, walk)
         raise interruption if interruption
@@ -268,13 +264,13 @@ module Erx
     # the ended state, the interruption that ended it (or nil) and whether the link was
     # pointed back. The queue is removed, and the link pointed back once it was served,
     # whatever happens here.
-    def walked(benchmark, entries, names, returning, queue_path, found)
+    def walked(benchmark, entries, names, queue_path, found)
       served = false
       restored = nil
       directory = run_directory(benchmark)
-      queue = queue_of(benchmark, entries, names, returning, queue_path)
+      queue = queue_of(benchmark, entries, names, queue_path)
       BoardFiles.write_queue(directory, queue)
-      state, interruption = served_walk(plan_of(benchmark, entries, names, returning), directory, queue_path) { served = true }
+      state, interruption = served_walk(plan_of(benchmark, entries, names), directory, queue_path) { served = true }
       restored = point_back(found, queue_path)
       [directory, queue, state, interruption, restored]
     ensure
@@ -444,21 +440,7 @@ module Erx
       directory
     end
 
-    # The found pair's identity (docs/design-bench.md, "The walk", item 1): the build and
-    # index hash of the kernel8.img a stage Netboot made boots, or nil, unknown, when the
-    # found target is no such stage or its kernel8.img is no bootable file.
-    def return_identity(found)
-      kernel = Netboot.stage_kernel(found)
-      return nil unless kernel
-
-      header = BootFile.archive_header(codec: @codec, path: kernel)
-      BoardFiles::Identity.new(build: header.fetch('build_id').unpack1('H*'), index: header.fetch('index_hash').unpack1('H*'))
-    rescue Error => e
-      say("bench: the found stage's #{BootPartition::KERNEL} names no build (#{LineEscape.escape(e.message)}); what the board returns to is unknown")
-      nil
-    end
-
-    def queue_of(benchmark, entries, names, returning, queue_path)
+    def queue_of(benchmark, entries, names, queue_path)
       subjects = entries.uniq(&:record)
       records = subjects.map(&:record)
       BoardFiles::Queue.new(
@@ -471,19 +453,19 @@ module Erx
           BoardFiles::Entry.new(position: position, name: name, set: records.index(entry.record),
                                 image_sha256: Digest::SHA256.file(File.join(queue_path, position.to_s, NetbootEntry::IMAGE)).hexdigest)
         end,
-        return_identity: returning, wrk_sha256: @peer&.wrk_sha256
+        return_identity: nil, wrk_sha256: @peer&.wrk_sha256
       )
     end
 
     # The walk's plan; a typed walk's entries carry their steps (SystemBench.steps), each
     # made from the entry's own name.
-    def plan_of(benchmark, entries, names, returning)
+    def plan_of(benchmark, entries, names)
       # One end deadline for the walk: the longest guest deadline of its sets, so a paired
       # walk's shorter set waits as long as the longer.
       guest = entries.map(&:deadline_seconds).max
       steps = (names.map { |name| SystemBench.steps(benchmark, cpus: @cpus, boot_name: name) } if
         entries.any?(&:typed))
-      BoardWalk::Plan.new(names: names, identities: entries.map(&:identity), return_identity: returning,
+      BoardWalk::Plan.new(names: names, identities: entries.map(&:identity), return_identity: nil,
                           deadlines: BoardWalk::Deadlines.new(boot_seconds: @boot_seconds,
                                                               end_seconds: guest + NativeBench::DEADLINE_MARGIN_SECONDS,
                                                               return_seconds: @boot_seconds,

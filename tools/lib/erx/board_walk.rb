@@ -46,7 +46,7 @@ module Erx
       def initialize(boot_seconds:, end_seconds:, return_seconds:, session_seconds: nil) = super
     end
     # The walk's subject: the bench entries' boot names in queue order, the identity each
-    # one's set's banner names (BoardFiles::Identity, nil when unknown), the found pair's
+    # one's set's banner names (BoardFiles::Identity, nil when unknown), the way back's
     # return identity (nil when unknown), the deadlines, a boot's byte limit, and each
     # entry's steps (SystemBench::Step: after, :session or :erlang, and line), nil for a
     # walk whose entries type nothing, and whether a typed run's READY line starts the Mac
@@ -319,9 +319,9 @@ module Erx
 
     def returned_said(returned)
       case returned.status
-      in 'booted' then 'the board booted the found pair again'
+      in 'booted' then 'the board booted the return identity'
       in 'unexpected' then "the board booted another build, #{returned.identity.build} index #{returned.identity.index}"
-      in 'unknown' then "the board booted a build, but the found pair's identity is not known, so not which"
+      in 'unknown' then 'the board booted a build, its card, whose identity the host does not know'
       in 'not_seen' then 'no banner came within the return deadline'
       end
     end

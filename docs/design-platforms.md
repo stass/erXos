@@ -1947,7 +1947,7 @@ on the board.
   (its `boot/` and `boot.receipt.json`), such as a reference image of
   another system, so every signed boot goes through this one signing
   path; a benchmark run's queue is its bench
-  boots and, last, the pair the board was found with
+  boots and, last, an empty entry, its way back to the card
   ([design-bench.md](design-bench.md#running-on-the-raspberry-pi-4)).
 * **`point`** renames the served link to a queue, as the TFTP form
   renames its root, under the same lock beside the link; `stage` then

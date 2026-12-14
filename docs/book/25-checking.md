@@ -910,8 +910,8 @@ then boots what the development host serves it next over the network.
 The host's boot server hands out a **queue of signed boot
 images (designed)**: the first download takes the first image, the next
 download the next, and every download after the last benchmark image
-takes the image the board was found with, so the last benchmark boot's
-reset brings the board back on it. The host changes nothing while the
+is refused, so the last benchmark boot's reset finds no image and the
+board falls back to its card. The host changes nothing while the
 board walks the queue, and the server ties each download's image to the
 signature it sent with it, so no boot ever loads half of one image and
 half of another. Ten runs are ten images of one build, a paired run

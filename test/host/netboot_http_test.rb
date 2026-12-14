@@ -14,7 +14,7 @@ require_relative '../../tools/lib/erx/runner'
 # Netboot's HTTP form (Erx::Netboot.prepare, point and stage_http; Erx::NetbootEntry): a
 # queue holds each distinct set once and an entry per boot, each boot.img a FAT32 of its
 # set's files whose cmdline.txt ends in the entry's boot name, signed with a key made
-# here for the test, and the way back is the found target's last pair byte for byte.
+# here for the test, and a walk's way back is an empty entry, whatever the link names.
 class NetbootHttpTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   FSIMG = Erx::Fsimg.locate(root: ROOT)
@@ -34,13 +34,13 @@ class NetbootHttpTest < Minitest::Test
     FileUtils.rm_rf(@scratch)
   end
 
-  def test_a_queue_holds_each_set_once_and_signed_entries_and_the_found_pair_last
+  def test_a_queue_holds_each_set_once_and_signed_entries_and_leaves_the_found_target_alone
     stage = Erx::Netboot.stage_http(medium: medium('a', cmdline: 'erx.hostlink=1'), root: @root, key: @key, **tools)
     found = Erx::Netboot.found(@root)
     assert_equal File.realpath(stage.directory), found.target
     before = digests(found.target)
     sets = [set('a', cmdline: 'erx.hostlink=1'), set('b'), set('a', cmdline: 'erx.hostlink=1')]
-    queue = Erx::Netboot.prepare(root: @root, sets: sets, names: NAMES, key: @key, found: found, **tools)
+    queue = Erx::Netboot.prepare(root: @root, sets: sets, names: NAMES, key: @key, way_back: true, **tools)
 
     assert_equal %w[1 2], Dir.children(File.join(queue, 'sets')).sort, 'each distinct set is copied once'
     assert_equal %w[1 2 3 4 sets], Dir.children(queue).sort
@@ -50,7 +50,6 @@ class NetbootHttpTest < Minitest::Test
       assert_equal files(tag).merge('cmdline.txt' => cmdline), image_files(File.join(entry, 'boot.img'), files(tag).keys + ['cmdline.txt'])
       assert_signed entry
     end
-    assert_equal pair(File.join(found.target, '1')), pair(File.join(queue, '4')), 'the way back is the found pair'
 
     Erx::Netboot.point(root: @root, target: queue)
     assert_equal File.realpath(queue), File.realpath(@root)
@@ -58,10 +57,18 @@ class NetbootHttpTest < Minitest::Test
     assert_equal [found.target, before], [File.realpath(@root), digests(found.target)]
   end
 
-  def test_no_found_pair_makes_an_empty_way_back
-    queue = Erx::Netboot.prepare(root: @root, sets: [set('a')], names: NAMES.take(1), key: @key,
-                                 found: Erx::Netboot.found(@root), **tools)
+  # The link names whatever was staged last, not what the board runs, so a walk's way back
+  # never serves the found target's pair: the board falls back to its card.
+  def test_a_walks_way_back_is_empty_even_when_the_found_target_holds_a_pair
+    Erx::Netboot.stage_http(medium: medium('a'), root: @root, key: @key, **tools)
+    queue = Erx::Netboot.prepare(root: @root, sets: [set('b')], names: NAMES.take(1), key: @key, way_back: true, **tools)
+    assert_equal %w[1 2 sets], Dir.children(queue).sort
     assert_empty Dir.children(File.join(queue, '2'))
+  end
+
+  def test_a_queue_without_a_way_back_ends_at_its_last_set
+    queue = Erx::Netboot.prepare(root: @root, sets: [set('a')], names: NAMES.take(1), key: @key, **tools)
+    assert_equal %w[1 sets], Dir.children(queue).sort
     refute File.exist?(@root), 'prepare does not touch the link'
   end
 
@@ -216,8 +223,6 @@ class NetbootHttpTest < Minitest::Test
     assert_match(/\Ats: \d+\z/, stamp)
     assert @rsa.public_key.verify('SHA256', [signature.delete_prefix('rsa2048: ')].pack('H*'), image), 'boot.sig verifies'
   end
-
-  def pair(entry) = %w[boot.sig boot.img].map { |name| File.binread(File.join(entry, name)) }
 
   def digests(directory)
     Dir.glob('**/*', base: directory).reject { |name| File.directory?(File.join(directory, name)) }

@@ -12,7 +12,7 @@ require_relative '../../tools/lib/erx/console_lines'
 require_relative '../../tools/lib/erx/system_bench'
 
 # The board walk's decisions (docs/design-bench.md, "The walk", and its row of
-# "Verification"): each entry runs in order and the walk ends on the found pair's banner;
+# "Verification"): each entry runs in order and the walk ends on the return's banner;
 # an entry skipped is not_run; a repeated name ends the walk; and over every sequence of
 # up to eight events the walk ends within the queue's deadlines, exactly once.
 class BoardWalkTest < Minitest::Test

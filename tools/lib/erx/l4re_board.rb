@@ -31,7 +31,7 @@ require_relative 'sel4_build'
 module Erx
   # L4Re on the Raspberry Pi 4 (docs/design-bench.md, "L4Re on the board"). The board
   # build's bootstrap.raw is laid out as a bench set whose device tree keeps one CPU, and
-  # netbooted as a queue of one entry with the found target as the way back. The run asks
+  # netbooted as a queue of one entry and an empty way back, the card. The run asks
   # the board to reboot, reads the console to `Benchmarks done.` or the run's deadline,
   # types the kernel debugger's reboot (ESC, ^, Return), and waits for erXos's banner from
   # the way back; the link is pointed back at the found target however the run ends. The
@@ -267,7 +267,7 @@ module Erx
           found = Netboot.found(@link)
           raise Error, "bench: #{BoardRun::QUEUE_LEFT}" if found.target && NetbootEntry.entries(found.target) > 1
 
-          queue = @prepare.call(root: @link, sets: [set], names: [SecureRandom.hex(16)], key: key, found: found)
+          queue = @prepare.call(root: @link, sets: [set], names: [SecureRandom.hex(16)], key: key, way_back: true)
           begin
             served(queue, set)
           ensure

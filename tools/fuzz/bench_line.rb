@@ -43,7 +43,7 @@ module Erx
     # JSON's own tokens and a float, inserted where they turn one value into another.
     TOKENS = ['0', '9', '-', ',', ']', '[', '{', '}', '"', '1e3', '5.0', 'null', '\udc00', '/*'].freeze
 
-    # A board log's three bench entries, their sets and the found pair's banner
+    # A board log's three bench entries, their sets and the return's banner
     # (docs/design-bench.md, "Importing a log"), in the guest's line format.
     BOARD_NAMES = %w[0123456789abcdef0123456789abcdef 89abcdef0123456789abcdef01234567
                      fedcba9876543210fedcba9876543210].freeze
@@ -94,7 +94,7 @@ module Erx
        "erx: bench: boot #{name} done", 'erx: end reset']
     end
 
-    # A board log of the three entries and the found pair's boot, in serial's line ends.
+    # A board log of the three entries and the return's boot, in serial's line ends.
     def board_lines = [*BOARD_NAMES.flat_map { |name| entry_lines(name) }, *FIRMWARE_LINES, banner(**FOUND), 'erXos']
     def board_log(lines = board_lines) = lines.map { |text| "#{text}\r\n" }.join
 

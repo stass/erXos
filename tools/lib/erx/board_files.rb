@@ -74,8 +74,8 @@ module Erx
 
     # A queue: the benchmark its sets run, when it was made (UTC, ISO 8601 to the second,
     # the date of the run's records), its sets, its bench entries in position order (the
-    # found pair, the queue's last entry, is not one of them), and the found pair's return
-    # identity, nil when unknown.
+    # way back, the queue's last entry, is not one of them), and the build the way back
+    # boots, nil when unknown, as it is for the card a walk returns to.
     Queue = Data.define(:benchmark, :date, :sets, :entries, :return_identity, :wrk_sha256) do
       def initialize(benchmark:, date:, sets:, entries:, return_identity:, wrk_sha256: nil)
         BoardFiles.need(benchmark.is_a?(String) && BenchRecord::NAME.match?(benchmark), 'the benchmark is not a name')
