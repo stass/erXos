@@ -958,6 +958,16 @@ can let drift, and `empty/1` answers it without a walk. The
 checkpoint's header takes its free segment count from it
 ([Checkpoints](#checkpoints)).
 
+The table records, in the same way, which segments `put/3` changed
+since the mount built it or the last commit wrote it: `put/3` adds its
+segment to an ordered set, `changed/1` answers it, and `written/1`
+empties it once a checkpoint has committed. Adding a segment copies the
+part of the set below it, at most the epoch's changed segments. Those
+are the entries the next checkpoint writes, and the segments whose
+sections a commit tests for the free set; since `put/3` is the only way
+to change an entry, no caller can change one and leave it out. The
+mount's journal entries, applied with `put/3`, are recorded so.
+
 A map from segment number to entry would copy less a change (63 words)
 but more a walk: folding it allocates about four words an entry, 123 k
 words at 30,720 segments, and a walk in segment order sorts its keys
@@ -1732,9 +1742,10 @@ block the durable view references:
   held a valid block. Free and no longer: a log took it and entered its
   first segment, which retyped that segment's entry. Withheld: a
   candidate by name. Holding a valid block and no longer: only clearing
-  a valid bit removes one, which changes its segment's entry. Each
-  change of an SIT entry marks its segment for the checkpoint to write,
-  so the section is a candidate.
+  a valid bit removes one, which changes its segment's entry. The SIT
+  records every changed entry's segment itself, in the one function
+  that changes an entry ([The SIT in memory](#the-sit-in-memory)), so
+  the section is a candidate.
 
 So a commit reads at most `segs_per_sec` SIT entries for each candidate
 section, and the header reads one for each log, whatever the volume's
@@ -1743,11 +1754,14 @@ size. In `erx_f2fs_plan_tests`,
 runs random writes, truncates, `fsync`s, checkpoints and remounts, with
 sections of one segment and of two, and after every commit compares the
 free set and the header's `free_segment_count` with a recount of the
-SIT; `a_commit_reads_the_sit_entries_of_its_candidates_only_test_`
+SIT, and fails unless some section joins only because it was withheld,
+no segment the epoch changed being in it;
+`a_commit_reads_the_sit_entries_of_its_candidates_only_test_`
 fails when a commit on a volume of 60 GiB reads more than
 `segs_per_sec` entries a candidate section or a checkpoint walks the
-SIT. A candidate dropped and a count update skipped are seeded faults
-that each fails one of them.
+SIT. The withheld sections dropped, a changed section dropped, a count
+update skipped, and a put left unrecorded when it empties its segment
+and when it does not, are seeded faults that each fails one of them.
 
 The header carries the new version, one above the committed one, the
 counts, the six logs' positions, all `alloc_type` LFS, and the flags:

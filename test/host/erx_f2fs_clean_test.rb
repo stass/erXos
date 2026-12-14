@@ -75,7 +75,7 @@ class ErxF2fsCleanTest < Minitest::Test
              replacement: '        length(free_sections(State)) >= erx_f2fs_plan:need(State) + margin(Kind).',
              caught_by: 'the_due_check_costs_the_same_on_any_volume_test_'),
     Seed.new(fault: 'a passed section kept passed over after the commit that frees it', source: CORE,
-             anchor: 'passed = gb_sets:subtract(Passed, Free)}.',
+             anchor: 'passed = gb_sets:filter(fun(Sec) -> not gb_sets:is_member(Sec, Free) end, Passed)}.',
              replacement: 'passed = Passed}.',
              caught_by: 'a_victim_ends_with_the_commit_that_frees_it_test'),
     Seed.new(fault: 'the shared-section test dropped from the mount checkpoint', source: CORE,

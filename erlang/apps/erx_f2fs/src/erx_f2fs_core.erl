@@ -158,12 +158,13 @@ frozen volume, or a read-only mount that replayed its chain, reads\nread_only_vi
 %% cleaner"). withheld is the ordset of the sections the mount or the last
 %% commit kept out of the free set for a reason other than a valid block:
 %% the logs' sections, and at the mount the chain footprint's. With the
-%% sections of the segments in sit_dirty they are the only sections the
-%% next commit can free, so committed/3 tests them alone ("Checkpoints").
+%% sections of the segments the SIT records as changed
+%% (erx_f2fs_sit:changed/1) they are the only sections the next commit
+%% can free, so committed/3 tests them alone ("Checkpoints").
 %% dirty_share is the dirty state's share in bytes, which the
 %% room rule holds a step's state to (dirty_state_bytes/1), and charges
 %% what it counts for an item of each of its parts (charges/1).
--record(state, {volume, logs, free, withheld, summaries, sit_dirty, nodes, blocks, counts, orphans,
+-record(state, {volume, logs, free, withheld, summaries, nodes, blocks, counts, orphans,
                 allocated, nid_cursor = 0, pool = gb_sets:new(), pending = gb_sets:new(),
                 retired = 0, retired_unscanned = #{}, mounted_version, altered = [], victim = none, passed = gb_sets:new(),
                 facts = #facts{}, dirty_share, charges}).
@@ -912,7 +913,7 @@ state(#{mode := {read_only, _}}, _Share, _Blocks) ->
     {error, {mode, read_only}};
 state(#{superblock := #{main_blkaddr := Main, segs_per_sec := S} = Super,
         checkpoint := Header, sit := Sit, logs := Committed,
-        footprint := Walked, chain := Chain, sit_journal := Journal, orphans := Orphans,
+        footprint := Walked, chain := Chain, orphans := Orphans,
         data_summaries := Data, node_summaries := Node} = Mounted, Share, Blocks) ->
     run(fun() ->
                 Volume = maps:with([superblock, checkpoint, sit, nat, pack], Mounted),
@@ -928,7 +929,6 @@ state(#{superblock := #{main_blkaddr := Main, segs_per_sec := S} = Super,
                 State0 = #state{volume = Volume, logs = #{}, free = gb_sets:from_ordset(Free), withheld = Withheld,
                                 summaries = Summaries,
                                 mounted_version = maps:get(checkpoint_ver, Header),
-                                sit_dirty = lists:usort([Segno || #{segno := Segno} <- Journal]),
                                 nodes = #{}, blocks = #{}, orphans = Orphans, allocated = 0, dirty_share = Share,
                                 charges = charges(Super),
                                 counts = maps:with([valid_block_count, valid_node_count,
@@ -1040,11 +1040,10 @@ take_section(#state{free = Free, volume = #{superblock := #{main_blkaddr := Main
 
 %% A log enters Segno, a segment with no live block: the SIT gives it the
 %% log's type and its summary starts empty.
-enter(#state{volume = #{sit := Sit} = Volume, sit_dirty = Dirty, summaries = Summaries} = State,
+enter(#state{volume = #{sit := Sit} = Volume, summaries = Summaries} = State,
       Type, Segno) ->
     Entry = erx_f2fs_sit:get(Segno, Sit),
     State#state{volume = Volume#{sit := erx_f2fs_sit:put(Segno, Entry#{type := Type}, Sit)},
-                sit_dirty = ordsets:add_element(Segno, Dirty),
                 summaries = Summaries#{Segno => erlang:make_tuple(?BLOCKS_PER_SEG, ?NO_SUMMARY)}}.
 
 -doc """
@@ -1729,7 +1728,7 @@ mark(State, Address, Summary) ->
     end.
 
 valid_bit(#state{volume = #{superblock := #{main_blkaddr := Main} = Super, sit := Sit} = Volume,
-                 sit_dirty = Dirty, summaries = Summaries} = State, Address, Bit, Summary) ->
+                 summaries = Summaries} = State, Address, Bit, Summary) ->
     require(Address >= Main andalso Address < erx_f2fs_codec:main_end(Super), {sit, block_addr}),
     Segno = (Address - Main) div ?BLOCKS_PER_SEG,
     Offset = (Address - Main) rem ?BLOCKS_PER_SEG,
@@ -1745,8 +1744,7 @@ valid_bit(#state{volume = #{superblock := #{main_blkaddr := Main} = Super, sit :
                          maps:update_with(Segno, fun(T) -> setelement(Offset + 1, T, Summary) end,
                                           Summaries)
                  end,
-    State#state{volume = Volume#{sit := Sit1}, sit_dirty = ordsets:add_element(Segno, Dirty),
-                summaries = Summaries1}.
+    State#state{volume = Volume#{sit := Sit1}, summaries = Summaries1}.
 
 %% The counters by Deltas, and Ino's i_blocks by Delta, unless Ino is none.
 %% A live inode's i_blocks counts at least its own block, which only its
@@ -1933,9 +1931,9 @@ selected({file, Ino}, Kind, Of) -> Kind =:= data andalso Of =:= Ino.
 
 -doc "What the next checkpoint writes, from State.".
 -spec epoch(state()) -> epoch().
-epoch(#state{volume = #{nat := Nat} = Volume, sit_dirty = Sit, summaries = Summaries, nodes = Nodes,
+epoch(#state{volume = #{nat := Nat, sit := Sit} = Volume, summaries = Summaries, nodes = Nodes,
              counts = Counts, orphans = Orphans} = State) ->
-    #{volume => Volume, logs => logs(State), sit_segments => Sit, nat => lists:sort(maps:to_list(Nat)),
+    #{volume => Volume, logs => logs(State), sit_segments => erx_f2fs_sit:changed(Sit), nat => lists:sort(maps:to_list(Nat)),
       summaries => lists:sort([{Segno, tuple_to_list(T)} || Segno := T <- Summaries]),
       nodes => lists:sort(maps:to_list(Nodes)),
       counts => Counts, orphans => Orphans}.
@@ -1960,18 +1958,18 @@ over a section.
 """.
 -spec committed(state(), erx_f2fs_codec:checkpoint(), non_neg_integer()) -> state().
 committed(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S}, sit := Sit} = Volume,
-                 free = Left, withheld = Withheld, sit_dirty = Changed,
+                 free = Left, withheld = Withheld,
                  summaries = Summaries, nid_cursor = Cursor, pool = Pool, pending = Pending,
                  victim = Victim, passed = Passed} = State,
           Header, Pack) ->
     LogSegments = [(A - Main) div ?BLOCKS_PER_SEG || A <- logs(State)],
     LogSections = lists:usort([Segno div S || Segno <- LogSegments]),
-    Candidates = ordsets:union(Withheld, lists:usort([Segno div S || Segno <- Changed])),
+    Candidates = ordsets:union(Withheld, lists:usort([Segno div S || Segno <- erx_f2fs_sit:changed(Sit)])),
     Free = lists:foldl(fun gb_sets:add_element/2, Left,
                        [Sec || Sec <- ordsets:subtract(Candidates, LogSections), empty_section(Sit, S, Sec)]),
-    State#state{volume = Volume#{checkpoint := Header, pack => Pack, nat := #{}},
+    State#state{volume = Volume#{checkpoint := Header, pack => Pack, sit := erx_f2fs_sit:written(Sit), nat := #{}},
                 free = Free, withheld = LogSections, summaries = maps:with(LogSegments, Summaries),
-                sit_dirty = [], nodes = #{}, blocks = #{}, allocated = 0, facts = #facts{},
+                nodes = #{}, blocks = #{}, allocated = 0, facts = #facts{},
                 pool = gb_sets:union(Pool, gb_sets:filter(fun(Nid) -> Nid < Cursor end, Pending)),
                 pending = gb_sets:new(),
                 victim = case gb_sets:is_member(Victim, Free) of

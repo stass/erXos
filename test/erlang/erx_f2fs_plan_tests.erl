@@ -1716,7 +1716,10 @@ pruned(World, Ino, From) ->
 %% gives, and the SIT's count of empty entries is its recount after every
 %% step. The files are small and rewritten often, so sections empty and
 %% join the free set through the epoch's changed segments and through the
-%% sections withheld; the walks see at least ?WALK_JOINED join.
+%% sections withheld; the walks see at least ?WALK_JOINED join, and at
+%% least one join that no segment the epoch changed explains, a section
+%% freed only because it was withheld, so a commit that drops the withheld
+%% sections fails here whatever the walks' seeds.
 -define(WALK_STEPS, 400).
 -define(WALK_FILES, 3).
 -define(WALK_BLOCKS, 192).
@@ -1725,39 +1728,44 @@ pruned(World, Ino, From) ->
 the_free_set_and_count_are_the_recount_after_every_commit_test_() ->
     Small = fresh(128 * ?MIB_SECTORS),
     {timeout, 900, fun() ->
-                           Joined = [free_walk(Image, Seed) || {Image, Seed} <- [{Small, 1}, {Small, 2}, {Small, 3},
-                                                                               {wide(Small), 4}, {wide(Small), 5},
-                                                                               {wide(Small), 6}]],
-                           ?assertMatch(J when J >= ?WALK_JOINED, lists:sum(Joined))
+                           Joins = [free_walk(Image, Seed) || {Image, Seed} <- [{Small, 1}, {Small, 2}, {Small, 3},
+                                                                              {wide(Small), 4}, {wide(Small), 5},
+                                                                              {wide(Small), 6}]],
+                           {Joined, Withheld} = lists:foldl(fun joins/2, {0, 0}, Joins),
+                           ?assertMatch(J when J >= ?WALK_JOINED, Joined),
+                           ?assertMatch(W when W > 0, Withheld)
                    end}.
 
-%% How many sections joined the free set over a walk of Image.
+%% How many sections joined the free set over a walk of Image, and how
+%% many of them only because they were withheld.
 free_walk({Partition, _} = Image, Seed) ->
     rand:seed(exsss, {16#f2ee, Seed, 16#5e7}),
     {Files, World} = lists:mapfoldl(fun(N, W) -> made(W, ?ERX_F2FS_ROOT_INO, integer_to_binary(N), regular) end,
                                     world(Image), lists:seq(1, ?WALK_FILES)),
-    {_, Joined} = lists:foldl(fun(_, {W, J}) -> walk_step(Partition, Files, W, J) end, {walk_commit(World), 0},
-                              lists:seq(1, ?WALK_STEPS)),
-    Joined.
+    {_, Joins} = lists:foldl(fun(_, {W, J}) -> walk_step(Partition, Files, W, J) end, walk_commit(World),
+                             lists:seq(1, ?WALK_STEPS)),
+    Joins.
 
-%% World after one random step on one of Files, and Joined with the
-%% sections the step added to the free set.
-walk_step(Partition, Files, {State, _Cache, Medium} = World, Joined) ->
+joins({Joined, Withheld}, {AllJoined, AllWithheld}) -> {AllJoined + Joined, AllWithheld + Withheld}.
+
+%% World after one random step on one of Files, and Joins with the joins
+%% the step's commit made, if it made one.
+walk_step(Partition, Files, {_State, _Cache, Medium} = World, Joins) ->
     File = lists:nth(rand:uniform(length(Files)), Files),
-    {Stepped, _, _} = Next = case rand:uniform(20) of
-                                 N when N =< 10 -> walk_write(World, File);
-                                 N when N =< 12 -> walk_truncate(World, File);
-                                 N when N =< 15 ->
-                                     case fsync_plan(World, File) of
-                                         {ok, Plan, Recorded} -> recached(Recorded, written(Medium, Plan));
-                                         checkpoint -> walk_commit(World)
-                                     end;
-                                 N when N =< 18 -> walk_commit(World);
-                                 _ -> walk_remount(Partition, Medium)
-                             end,
+    {{Stepped, _, _} = Next, StepJoins} = case rand:uniform(20) of
+                                              N when N =< 10 -> walk_write(World, File);
+                                              N when N =< 12 -> {walk_truncate(World, File), {0, 0}};
+                                              N when N =< 15 ->
+                                                  case fsync_plan(World, File) of
+                                                      {ok, Plan, Recorded} -> {recached(Recorded, written(Medium, Plan)), {0, 0}};
+                                                      checkpoint -> walk_commit(World)
+                                                  end;
+                                              N when N =< 18 -> walk_commit(World);
+                                              _ -> walk_remount(Partition, Medium)
+                                          end,
     #{volume := #{sit := Sit}} = erx_f2fs_core:epoch(Stepped),
     ?assertEqual(length([E || #{valid_blocks := 0} = E <- erx_f2fs_sit:to_list(Sit)]), erx_f2fs_sit:empty(Sit)),
-    {Next, Joined + length(erx_f2fs_core:free_sections(Stepped) -- erx_f2fs_core:free_sections(State))}.
+    {Next, joins(StepJoins, Joins)}.
 
 %% A write of 1 to 128 blocks of File within its first ?WALK_BLOCKS,
 %% drained to the medium; a checkpoint instead when its step cannot be
@@ -1773,7 +1781,7 @@ walk_write({State, Cache, Medium} = World, File) ->
                     end
             end,
     case erx_f2fs_cached:pooled(Cache, State, Write, Medium, ?ROUNDS) of
-        {{ok, Runs, _Kinds, Drained}, _} -> recached(Drained, written(Medium, [Runs]));
+        {{ok, Runs, _Kinds, Drained}, _} -> {recached(Drained, written(Medium, [Runs])), {0, 0}};
         {_Refused, _} -> walk_commit(World)
     end.
 
@@ -1784,12 +1792,50 @@ walk_truncate(World, File) ->
     pruned(changed(World, [{setattr, File, #{size => Blocks * ?BLOCK}}]), File, Blocks).
 
 %% World once a checkpoint commits it, its free set and the header's free
-%% segment count checked against a recount of the SIT.
+%% segment count checked against a recount of the SIT, and the commit's
+%% joins: how many sections joined the free set, and how many of them no
+%% segment the epoch changed holds, so only their being withheld made
+%% them candidates. The epoch is the one of the state committed/3 is
+%% handed, which the checkpoint's own writes have changed too.
 walk_commit({State, _Cache, Medium}) ->
-    {Plan, Committed} = checkpoint(State, Medium),
+    {{Plan, Committed}, Handed} = committing(fun() -> checkpoint(State, Medium) end),
     #{volume := #{checkpoint := #{free_segment_count := Count}}} = erx_f2fs_core:epoch(Committed),
     ?assertEqual(recount(Committed), {erx_f2fs_core:free_sections(Committed), Count}),
-    recached(Committed, written(Medium, Plan)).
+    #{volume := #{superblock := #{segs_per_sec := S}}, sit_segments := Changed} = erx_f2fs_core:epoch(Handed),
+    Joined = erx_f2fs_core:free_sections(Committed) -- erx_f2fs_core:free_sections(Handed),
+    Withheld = Joined -- [Segno div S || Segno <- Changed],
+    {recached(Committed, written(Medium, Plan)), {length(Joined), length(Withheld)}}.
+
+%% Fun's value, and the state the one erx_f2fs_core:committed/3 call Fun
+%% makes is handed. A process's calls trace only to another process, so a
+%% tracer of its own collects the call, every trace message delivered to
+%% it before trace_delivered/1 answers.
+committing(Fun) ->
+    MFA = {erx_f2fs_core, committed, 3},
+    {module, _} = code:ensure_loaded(erx_f2fs_core),
+    Tracer = spawn_link(fun() -> commits([]) end),
+    1 = erlang:trace_pattern(MFA, true, [local]),
+    1 = erlang:trace(self(), true, [call, {tracer, Tracer}]),
+    try
+        Value = Fun(),
+        erlang:trace(self(), false, [call]),
+        Delivered = erlang:trace_delivered(self()),
+        receive {trace_delivered, _, Delivered} -> ok end,
+        Tracer ! {commits, self()},
+        receive {Tracer, Handed} -> ?assertMatch([_], Handed), {Value, hd(Handed)} end
+    after
+        erlang:trace(self(), false, [call]),
+        erlang:trace_pattern(MFA, false, [local]),
+        unlink(Tracer),
+        exit(Tracer, kill)
+    end.
+
+%% The states committed/3 was handed, as the tracer collects them.
+commits(Handed) ->
+    receive
+        {trace, _, call, {erx_f2fs_core, committed, [State | _]}} -> commits([State | Handed]);
+        {commits, From} -> From ! {self(), Handed}
+    end.
 
 %% The medium mounted again, as a cut leaves it: its chain replayed and
 %% the mount checkpoint committed.

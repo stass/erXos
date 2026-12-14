@@ -5,7 +5,8 @@
 %% memory"), against a flat tuple of the entries as its model: over random
 %% churns of puts on tables of sizes around a chunk's edges and of a large
 %% card, every read, the size, the walk, the list and the count of entries
-%% with no valid block agree with the model's.
+%% with no valid block agree with the model's, and the segments the table
+%% says changed are the ones put since it was built or last written.
 -module(erx_f2fs_sit_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -20,15 +21,22 @@ the_sit_answers_as_a_flat_tuple_over_random_churns_test_() ->
 churn(Size, Seed) ->
     rand:seed(exsss, {Size, Seed, 17}),
     Entries = [entry(Segno) || Segno <- lists:seq(0, Size - 1)],
-    {Sit, Model} = lists:foldl(fun(_, {S, M}) when Size =:= 0 -> {S, M};
-                                  (_, {S, M}) ->
-                                       Segno = rand:uniform(Size) - 1,
-                                       Entry = entry(case rand:uniform(2) of
-                                                         1 -> 513 * rand:uniform(1000);
-                                                         2 -> rand:uniform(1 bsl 20)
-                                                     end),
-                                       {erx_f2fs_sit:put(Segno, Entry, S), setelement(Segno + 1, M, Entry)}
-                               end, {erx_f2fs_sit:from_list(Entries), list_to_tuple(Entries)}, lists:seq(1, ?PUTS)),
+    {Sit, Model, Changed} =
+        lists:foldl(fun(_, {S, M, C}) when Size =:= 0 -> {S, M, C};
+                       (_, {S, M, C}) ->
+                            case rand:uniform(50) of
+                                1 -> {erx_f2fs_sit:written(S), M, []};
+                                _ ->
+                                    Segno = rand:uniform(Size) - 1,
+                                    Entry = entry(case rand:uniform(2) of
+                                                      1 -> 513 * rand:uniform(1000);
+                                                      2 -> rand:uniform(1 bsl 20)
+                                                  end),
+                                    {erx_f2fs_sit:put(Segno, Entry, S), setelement(Segno + 1, M, Entry),
+                                     ordsets:add_element(Segno, C)}
+                            end
+                    end, {erx_f2fs_sit:from_list(Entries), list_to_tuple(Entries), []}, lists:seq(1, ?PUTS)),
+    ?assertEqual(Changed, erx_f2fs_sit:changed(Sit)),
     ?assertEqual(tuple_size(Model), erx_f2fs_sit:segments(Sit)),
     ?assertEqual(length([E || #{valid_blocks := 0} = E <- tuple_to_list(Model)]), erx_f2fs_sit:empty(Sit)),
     ?assertEqual(tuple_to_list(Model), erx_f2fs_sit:to_list(Sit)),
