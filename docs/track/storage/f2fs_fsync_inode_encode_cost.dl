@@ -1,8 +1,13 @@
-item(id: :f2fs_fsync_inode_encode_cost, title: "an fsync record encodes its inode through about 900 comprehension steps", severity: :low) {
+item(id: :f2fs_fsync_inode_encode_cost, title: "an fsync record's inode encode is about 45 % of an fsync's own time", severity: :low) {
+  serves(criterion: "bench").
   body(text: """
-    An fsync record encodes its inode through about 900 comprehension steps
-    (`erx_f2fs_codec:encode_inode/2` and `erx_abi_packed:encode/2`, 924 steps an fsync).
-    Settled by the encode's time per fsync measured alone. The record is ~/erxos-history/bench-investigations/2026-12-13-f2fs-write-step/README.md (erxos-history commit 42c111e8).
+    An fsync record encodes its inode through about 900 comprehension steps: `erx_f2fs_codec:encode_inode/2`
+    turns the address area into a list of 924 words and the generated `erx_abi_packed:encode/2` packs them back
+    one `uint/2` at a time. On a host model of the Pi 4's 59 GiB `/data` driven through kv-fsync's file calls
+    (Apple M3 Max, stock OTP 29 JIT) that is about 45 % of an fsync's own time (`erx_abi_packed` 26.7 %,
+    `erx_f2fs_codec` 18.2 %; the core step 55 us an fsync on the host, 0.78 ms on the board). Settled by a
+    throwaway encode that copies the address area as a binary, measured, then the codec's change. The record is
+    ~/erxos-history/bench-investigations/2026-12-15-f2fs-core-profile/README.md (erxos-history commit e649de88).
     """).
   see(target: "docs/design-f2fs.md").
 }

@@ -6,4 +6,5 @@ item(id: :f2fs_checkpoint_core_step_board, title: "F2FS: a checkpoint's core ste
     `stepped/2` on a board-sized volume and name its functions and allocations. The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-legs-2/README.md (erxos-history commit fd989cb8).
     """).
   see(target: "docs/design-f2fs.md").
+  closed(as: :superseded, note: "profiled on a 59 GiB volume on the host: the free set rebuild of committed/3 (73 %) and the free segment count of erx_f2fs_plan:header/4 (21 %) scan all 30 k sections each checkpoint; the cost and its measured hack are f2fs_checkpoint_scans_every_segment. The record is ~/erxos-history/bench-investigations/2026-12-15-f2fs-core-profile/README.md (erxos-history commit e649de88).").
 }

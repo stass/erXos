@@ -1,0 +1,14 @@
+item(id: :f2fs_truncate_visits_every_slot, title: "an F2FS truncate visits every slot of its inode past the cut", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    A truncate (kv-fsync's setattr of the size, one a sample) visits every address slot past the cut, about 880
+    for a 2-block file: `erx_f2fs_core:pruned/4` builds `lists:enumerate(Kept, words(Addresses, Kept))` and
+    `cleared/4` folds over it with a `maps:remove/2` of the dirty blocks for each slot, null or not. On a host
+    model of the Pi 4's 59 GiB `/data` (Apple M3 Max, stock OTP 29 JIT) a throwaway hack that passes
+    `cleared/4` only the slots holding an address or a dirty block takes the setattr's core step from 74 to
+    60 us (19 %); the `words/2` and `enumerate` passes over the same slots are about 29 % more. The board's
+    setattr core step is about 1.0 ms. Settled by a truncate that walks only to the inode's last used slot,
+    measured. The record is ~/erxos-history/bench-investigations/2026-12-15-f2fs-core-profile/README.md (erxos-history commit e649de88).
+    """).
+  see(target: "docs/design-f2fs.md").
+}

@@ -1,9 +1,18 @@
-item(id: :f2fs_checkpoint_scans_every_segment, title: "an F2FS checkpoint walks all of the SIT's entries", severity: :medium) {
+item(id: :f2fs_checkpoint_scans_every_segment, title: "an F2FS checkpoint walks all of the SIT's entries twice, 95 % of its core step", severity: :medium) {
+  serves(criterion: "bench").
   body(text: """
-    A checkpoint's `committed/3`, `erx_f2fs_plan:header/4` and `empty_section/3` walk all of
-    the SIT's entries, about 30 k on the board's 60 GB `/data`; the setattr probe's
-    checkpoint allocates 22 k words in `cleared/4`. Settled by the checkpoint's cost on the
-    board measured alone, and a free count kept by the core. The record is ~/erxos-history/bench-investigations/2026-12-13-f2fs-write-step/README.md (erxos-history commit 42c111e8).
+    A checkpoint's core step is two scans of the whole volume: `erx_f2fs_core:committed/3` rebuilds the free
+    section set by testing every section (`empty_section/3`, `lists:member/2` against the log sections,
+    `gb_sets:from_ordset/1`), 73 % of the step, and `erx_f2fs_plan:header/4` counts free segments by folding
+    the whole SIT, 21 %; about 30 k entries each on the Pi 4's 59 GiB `/data`, whatever the epoch changed. On a
+    host model of that volume (Apple M3 Max, stock OTP 29 JIT) the step is 3.6 to 3.9 ms; a throwaway hack that
+    unions the old free set with the empty sections of the epoch's dirty segments (`sit_dirty`) takes it to
+    0.79 ms, one that skips the fold (cost only) to 2.9 ms, both together to 0.18 ms (95 %). The board's step is
+    about 46 ms (host to board about 12), so about 2 to 3 ms after both (projected). It is the bench row's worst
+    bucket, the 5 s tick's checkpoint and the fsyncs that checkpoint when their log has no free section (one
+    in 330 on the host model). Settled by the free set updated from `sit_dirty` at the commit, argued in the
+    design with a test, a free segment count the core keeps with the SIT, and the board's step measured after.
+    The record is ~/erxos-history/bench-investigations/2026-12-15-f2fs-core-profile/README.md (erxos-history commit e649de88).
     """).
   see(target: "docs/design-f2fs.md#checkpoints").
 }
