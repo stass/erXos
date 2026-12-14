@@ -90,7 +90,11 @@ class ErxWifiHostedTest < Minitest::Test
               case_name: 'an_open_impostor_is_refused_while_the_holder_is_unavailable_test_'),
     Fault.new(name: 'SAE silence classed `bss`', source: 'erlang/apps/erx_wifi/src/erx_sae.erl',
               from: "    case tested(Sae) of\n        true -> secret;", to: "    case tested(Sae) of\n        true -> bss;",
-              case_name: 'a_silent_sae_impostor_is_secret_failed_after_the_third_exchange_test_')
+              case_name: 'a_silent_sae_impostor_is_secret_failed_after_the_third_exchange_test_'),
+    Fault.new(name: 'a memory that counts only ends before the port', source: STA,
+              from: 'case Opened =/= none andalso Now - Opened >= ?ERX_WIFI_SHORT_LINK_MS of',
+              to: 'case Opened =/= none of',
+              case_name: 'a_wpa3_link_deauthenticated_3_s_after_the_port_opens_is_held_as_short_test_')
   ].freeze
 
   def test_the_domain_runs_end_to_end

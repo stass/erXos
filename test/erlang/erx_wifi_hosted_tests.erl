@@ -204,6 +204,16 @@ a_silent_sae_impostor_is_secret_failed_after_the_third_exchange_test_() ->
         ?assertEqual([?AP, ?AP2, ?AP3], lists:uniq([Bssid || {confirm, Bssid} <- erx_wifi_air:seen(Air)]))
     end).
 
+%% WPA3 at one access point that deauthenticates the station 3 s after each port opens:
+%% the link goes down, and the BSS is held as a short link, its port open less than
+%% `wifi_short_link`, so no join follows.
+a_wpa3_link_deauthenticated_3_s_after_the_port_opens_is_held_as_short_test_() ->
+    domain_test(#{scenario => wpa3(#{rules => [{deauth, 3000}], retransmit => 1000}), conf => conf(<<"DE">>, <<"SAE">>)},
+                fun(#{ref := Ref}) ->
+        ?assertEqual({erx_ether, Ref, link, down}, from_chip(Ref)),
+        ?assertMatch({held, bss, _}, verdict(?AP, fun({held, _, _}) -> true; (_) -> false end))
+    end).
+
 %% The access point deauthenticates the station soon after the join: the link goes down,
 %% the BSS is held as a short link, and the station joins the network's other access
 %% point at once, the link up again.
