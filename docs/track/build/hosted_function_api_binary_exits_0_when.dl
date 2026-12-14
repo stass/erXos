@@ -5,4 +5,5 @@ item(id: :hosted_function_api_binary_exits_0_when, title: "`test/guest/function_
     `hosted_function_api_test.rb`'s comparison against the expected lines catches a failure. Exit nonzero when any case fails.
     """).
   tag(name: :bug).
+  closed(as: :done, note: "function_api_run ends the machine only when every case passed and otherwise returns, so the hosted binary exits 1 on a failed case; each seed of test/host/hosted_function_api_test.rb checks the exit status too").
 }

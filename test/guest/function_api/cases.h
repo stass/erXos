@@ -29,8 +29,9 @@ uint64_t	function_api_group(void);
 
 /*
  * Runs the shared cases, then the device set, then the extra (IRQ) set, each in order and one
- * line each, and ends the machine. The device set comes first: its handle cases make IRQ
- * objects, which the IRQ set's last case uses up and keeps.
+ * line each, and ends the machine when every case passed. It returns only when a case failed
+ * or the end was refused, and its harness then ends the run as failed. The device set comes
+ * first: its handle cases make IRQ objects, which the IRQ set's last case uses up and keeps.
  */
 void	function_api_run(const function_api_case_t *extra, size_t nextra, const function_api_case_t *device, size_t ndevice);
 

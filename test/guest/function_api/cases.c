@@ -1415,8 +1415,15 @@ function_api_run(const function_api_case_t *extra, size_t nextra, const function
 	for (size_t index = 0; index < nextra; index++)
 		passed = report(extra[index].name, extra[index].run()) && passed;
 	passed = report("indices_run_out", case_indices_run_out()) && passed;
-	/* Done only when every case passed, so a failing case that no harness list names still fails the run. */
-	function_api_say(passed ? "erx: function-api: done\n" : "erx: function-api: a case FAILED\n");
+	/*
+	 * Done, and the machine ended, only when every case passed, so a failing case that no
+	 * harness list names still fails the run; otherwise the harness ends it as failed.
+	 */
+	if (!passed) {
+		function_api_say("erx: function-api: a case FAILED\n");
+		return;
+	}
+	function_api_say("erx: function-api: done\n");
 	(void)erx_machine_end(0, ERX_END_OFF);
 	function_api_say("erx: function-api: machine end refused FAILED\n");
 }

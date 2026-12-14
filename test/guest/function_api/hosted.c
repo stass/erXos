@@ -6,7 +6,8 @@
 /*
  * The function-API set in a macOS process, on liberx's hosted backend. It runs the
  * IRQ cases too. The alarm is the run's deadline: a stall kills it, whatever a case's
- * own patience would have allowed.
+ * own patience would have allowed. The process exits 0 only through the set's machine end,
+ * after every case passed; a failed case returns here and exits 1.
  */
 
 #include <stdbool.h>

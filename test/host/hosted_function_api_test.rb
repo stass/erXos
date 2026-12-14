@@ -126,8 +126,10 @@ class HostedFunctionApiTest < Minitest::Test
       end
       binary = build("seed-#{name}", flags: ['-Wno-unused-function', '-Wno-unused-parameter'],
                                        replaced: edited(file, original, replacement))
-      log, = run_set(binary)
+      log, status = run_set(binary)
       refute_includes log.lines.map(&:chomp), "erx: function-api: #{broken} ok", log
+      # The exit status says so too, so a run judged by its status alone fails.
+      refute status.success?, log
     end
   end
 
