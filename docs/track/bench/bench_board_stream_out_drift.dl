@@ -1,0 +1,10 @@
+item(id: :bench_board_stream_out_drift, title: "the board's wire.stream-out row is 6 percent slower than the earlier tree's", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    On the Pi 4 the row `wire.stream-out` is 8.12 s [7.92 .. 8.25] on `f270c734a9` against 7.65 s
+    [7.25 .. 8.05] on `76afb49f1d`, the widest like-for-like gap of the walk (x3.56). A second three-boot
+    `wire` walk on the same tree settles it: if the median stays above 8.05 s, bisect the 123 commits'
+    network changes with one-boot stream-out walks. The record is ~/erxos-history/bench/2026-12-15-board-rows/README.md (erxos-history commit e937c0d1).
+    """).
+  see(target: "docs/track/bench/wire_rows_on_the_board.dl").
+}

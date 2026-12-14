@@ -1,0 +1,13 @@
+item(id: :bench_walk_way_back_stale_pair, title: "a board walk's way back boots a stale netboot pair, not the card", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    A walk's way back boots whatever pair the netboot staging directory held (here a 2026-12-05 image), so
+    the board ends on a stale netboot image while the server runs; it does not end on its card build, as the
+    record of 2026-12-13 says (~/erxos-history/bench/2026-12-13-02-rows/README.md, erxos-history commit
+    824df229). The record is ~/erxos-history/bench/2026-12-15-board-rows/README.md (erxos-history commit e937c0d1). Make the way back an empty entry (404, so the
+    bootloader falls back to the card) for bench walks, or empty the staging directory, so a walk ends on the
+    card build.
+    """).
+  tag(name: :bug).
+  see(target: "docs/track/build/benchmarks_desk_pi_4_sd_card_holds_build.dl").
+}

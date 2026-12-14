@@ -3,6 +3,9 @@ item(id: :bench_posix_workloads_board, title: "the untar and pipeline workloads 
   body(text: """
     The posix `untar` and `pipeline` workloads have no board figure. Measure them on the Pi 4
     on erXos and on Linux. The record is ~/erxos-history/bench/2026-12-13-02-rows/README.md (erxos-history commit 824df229).
+    The walk of ~/erxos-history/bench/2026-12-15-board-rows/README.md (erxos-history commit e937c0d1) could not sign a `posix` walk; measuring them is a three-boot
+    `tools/erx bench posix --env pi4-4gb-erxos --key ...` walk, which needs the user to allow that
+    signing command for board sessions.
     """).
   see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
   see(target: "docs/track/liberx/toybox_untar_cost.dl").

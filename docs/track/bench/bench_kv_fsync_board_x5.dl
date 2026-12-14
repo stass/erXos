@@ -8,7 +8,9 @@ item(id: :bench_kv_fsync_board_x5, title: "kv-fsync on the board is 3.5 times Li
     `f2fs_checkpoint_core_step_board`, `f2fs_volume_core_steps_board`,
     `bench_kv_fsync_dets_growth_sample`, `bench_kv_fsync_worst_sample` and
     `bench_kv_fsync_board_flushes`; each leg's decision and a re-run of the row settle this item.
-    The records are ~/erxos-history/bench-investigations/2026-12-15-kv-fsync-write-buffer/README.md (erxos-history
+    A three-boot board walk of the erl rows confirms the ratio: x3.56 (21.2 ms against 5.96 ms), recorded in
+    ~/erxos-history/bench/2026-12-15-board-rows/README.md (erxos-history commit e937c0d1).
+    The other records are ~/erxos-history/bench-investigations/2026-12-15-kv-fsync-write-buffer/README.md (erxos-history
     commit 883cc22f),
     ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-same-session/README.md (erxos-history
     commit a28d9638) and ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-legs-2/README.md

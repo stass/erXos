@@ -1,0 +1,9 @@
+item(id: :f2fs_seed_harness_accepts_any_crash, title: "the host seed harness counts any crash as the seed failing", severity: :low) {
+  body(text: """
+    The host seed harness (the seeded faults of `test/host/erx_f2fs_plan_test.rb` and the tests beside it)
+    counts any crash as the seed failing. It should match the assertion the seed targets, so a seed that
+    breaks by crashing (as the "whole table copied" seed did) is caught by the check it was planted for and
+    not by an accident. Found in the review of the f2fs profile work, 2026-12-15.
+    """).
+  tag(name: :bug).
+}

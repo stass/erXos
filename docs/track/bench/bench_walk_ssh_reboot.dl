@@ -4,6 +4,9 @@ item(id: :bench_walk_ssh_reboot, title: "every board walk's ssh reboot fails and
     Every walk's ssh reboot of the board fails, and the walk types `reboot` on the console
     instead. Find why the ssh reboot fails (the session's ssh exit status, the key, the
     port) and fix it, so the fallback is a rare path. The record is ~/erxos-history/bench/2026-12-13-02-rows/README.md (erxos-history commit 824df229).
+    `board_ssh.rb reboot` (root, 192.168.2.2, port 2222) worked against the 2026-12-05 image while the
+    walk's ssh reboot failed against its own sets (record ~/erxos-history/bench/2026-12-15-board-rows/README.md (erxos-history commit e937c0d1)), so the difference is in the walk's
+    request or the test image, not the address or port.
     """).
   tag(name: :bug).
   see(target: "docs/track/build/benchmarks_typed_walk_console_reboot.dl").
