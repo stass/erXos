@@ -27,6 +27,21 @@ class MediumBootTest < Minitest::Test
     output
   end
 
+  # The domain a medium boot creates is read from the archive's artifacts map, the one
+  # the pack resolved: the two runtime images and DOMAIN_BOOT's run of the domain release.
+  def test_the_domain_comes_from_the_archives_artifacts_map
+    release = Erx::ReleaseFiles::DOMAIN_PREFIX
+    script = "#{release}bin/#{Boot::DOMAIN_BOOT.name}.boot"
+    paths = [Erx::ProductionImage::DOMAIN_RUNTIME_PATH, Erx::ProductionImage::JIT_RUNTIME_PATH, script,
+             "#{release}lib/kernel.beam", 'system/a', Erx::ProductionImage::ROOT_ENTRY_PATH].sort
+    artifacts = Erx::ProductionImage.artifacts(paths, images: {}, boots: [Boot::DOMAIN_BOOT])
+    assert_equal Erx::MediumBoot::Domain.new(runtime: paths.index(Erx::ProductionImage::DOMAIN_RUNTIME_PATH),
+                                             jit: paths.index(Erx::ProductionImage::JIT_RUNTIME_PATH),
+                                             release: paths.index(script), release_files: 2),
+                 Boot.domain_in(artifacts)
+    assert_raises(Erx::Error) { Boot.domain_in(artifacts.except(Erx::ProductionImage::JIT_RUNTIME_ARTIFACT)) }
+  end
+
   def test_the_properties_merge_into_the_trees_own_chosen_as_one_cell_each
     tree = "/dts-v1/;\n/ {\n\t#address-cells = <2>;\n\tchosen {\n\t\tstdout-path = \"/pl011@9000000\";\n\t};\n};\n"
     { a: 2, b: 3 }.each do |slot, partition|

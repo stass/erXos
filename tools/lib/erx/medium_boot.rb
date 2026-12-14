@@ -380,16 +380,18 @@ module Erx
                                   %w[machine max_domains] => domains })
     end
 
-    # The domain's runtime images and release in the archive at path: the indexes of the
-    # interpreter's image, of the BeamAsm image and of DOMAIN_BOOT's run of entries.
-    def domain_in(archive, codec:)
-      paths = PackWire.entries_of(File.binread(archive), codec).map(&:first)
-      runtime = paths.index(ProductionImage::DOMAIN_RUNTIME_PATH.b)
-      jit = paths.index(ProductionImage::JIT_RUNTIME_PATH.b)
-      run = ReleaseFiles.domain_runs(paths)[DOMAIN_BOOT.name]
-      raise Error, "the archive #{archive} lacks a domain runtime image or the release" unless runtime && jit && run
+    # The domain's runtime images and release, from the archive's artifacts map
+    # (Built#artifacts, ProductionImage.resolve): the indexes of the interpreter's image,
+    # of the BeamAsm image and of DOMAIN_BOOT's run of entries.
+    def domain_in(artifacts)
+      names = [ProductionImage::DOMAIN_RUNTIME_ARTIFACT, ProductionImage::JIT_RUNTIME_ARTIFACT, DOMAIN_BOOT.name]
+      missing = names.reject { |name| artifacts.key?(name) }
+      raise Error, "the archive lacks the domain's #{missing.join(', ')}" unless missing.empty?
 
-      Domain.new(runtime: runtime, jit: jit, release: run.fetch('entry'), release_files: run.fetch('files'))
+      runtime, jit, run = names.map { |name| artifacts.fetch(name) }
+
+      Domain.new(runtime: runtime.fetch('entry'), jit: jit.fetch('entry'), release: run.fetch('entry'),
+                 release_files: run.fetch('files'))
     end
 
     # The device tree source that adds the firmware's two properties to a tree: dtc
@@ -663,8 +665,7 @@ module Erx
         built, written = ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine,
                                              fiasco: fiasco)
                                         .build_medium(directory: directory, machine: @machine, manifest_source: manifest)
-        codec = ABI::Codec.new(ABI::Generator.plan(root: @root).schema)
-        domain = MediumBoot.domain_in(built.archive, codec: codec)
+        domain = MediumBoot.domain_in(built.artifacts)
         cpus.to_h do |count|
           boot(count, built, written, boot_directory(count), manifest: manifest, write_bps: FORMAT_WRITE_BPS) do |points, choice|
             MediumBoot.checkpoints(points, choice, release: built.release, domain: domain, grant: MediumBoot.created_grant(manifest))

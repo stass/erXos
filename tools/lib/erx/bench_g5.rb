@@ -220,7 +220,7 @@ module Erx
       built, _written = ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine,
                                             fiasco: fiasco)
                                        .build_medium(directory: directory, manifest_source: manifest)
-      [built, MediumBoot.domain_in(built.archive, codec: ABI::Codec.new(ABI::Generator.plan(root: @root).schema))]
+      [built, MediumBoot.domain_in(built.artifacts)]
     end
 
     # QEMU's run, returning the error that ended it (or nil) instead of raising it.

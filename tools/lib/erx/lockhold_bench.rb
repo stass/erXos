@@ -3,7 +3,6 @@
 # frozen_string_literal: true
 
 require 'time'
-require_relative 'abi'
 require_relative 'bench'
 require_relative 'bench_g3'
 require_relative 'bench_guest'
@@ -160,7 +159,7 @@ module Erx
         built = SystemDomain.test_image(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine,
                                         fiasco: Fiasco.new(root: @root, runner: @runner, compiler: @compiler),
                                         directory: File.join(@root, 'build/lockhold-bench/image'), manifest: @manifest)
-        domain = MediumBoot.domain_in(built.archive, codec: ABI::Codec.new(ABI::Generator.plan(root: @root).schema))
+        domain = MediumBoot.domain_in(built.artifacts)
         beams = MODULES.to_h { |name| [name, @bench.compile_beam(name: name)] }
         steps = LockholdBench.exchanges(beams.transform_values(&:bytes), LockholdBench.asked,
                                         spec: LockholdBench.spec(@manifest, domain, cpus: cpus))

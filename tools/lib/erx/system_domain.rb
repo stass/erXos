@@ -927,7 +927,7 @@ module Erx
         fiasco.build(jobs: jobs) if build
         service_kill_image = image(fiasco, 'image', @manifest)
         regrant_image = image(fiasco, 'regrant-image', @regrant_manifest)
-        domain = MediumBoot.domain_in(service_kill_image.archive, codec: ABI::Codec.new(ABI::Generator.plan(root: @root).schema))
+        domain = MediumBoot.domain_in(service_kill_image.artifacts)
         placement.each(accels: [QemuCells::LOCAL_ACCELERATOR], cpus: cpus) do |accel, count, remote|
           service_kill(accel, count, remote, service_kill_image, domain)
           reboot(accel, count, remote, service_kill_image)
