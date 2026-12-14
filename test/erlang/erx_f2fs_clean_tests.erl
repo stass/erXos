@@ -34,8 +34,8 @@ blocks as last written.
 %% waits on at most before the driver calls the volume stuck.
 -define(RUN, 16).
 -define(STEPS, 4096).
-%% The blocks one write covers at most (erx_f2fs_request's ?WRITE_BLOCKS).
--define(WRITE_BLOCKS, 64).
+%% The blocks one write covers at most, erx_f2fs_request's.
+-define(WRITE_BLOCKS, erx_f2fs_request:write_blocks()).
 %% The cleaning steps the driver runs between two requests at most.
 -define(BACKGROUND, 4).
 -define(FILES, 4).
@@ -141,12 +141,19 @@ churn(#{rand := Rand0} = World, Inos, FileBlocks, Count) ->
     churn(written(World#{rand := Rand3}, lists:nth(I, Inos), Blocks), Inos, FileBlocks, Count - Length).
 
 %% The world with file Ino's Blocks written afresh, each a block of a tag
-%% one past the tag it held, by writes of at most the 64 blocks the volume
+%% one past the tag it held, by writes of at most the ?WRITE_BLOCKS blocks the volume
 %% takes in one (docs/design-f2fs.md, "Operations"), each a step.
-written(World, Ino, Blocks) when length(Blocks) > ?WRITE_BLOCKS ->
-    {First, Rest} = lists:split(?WRITE_BLOCKS, Blocks),
-    written(written(World, Ino, First), Ino, Rest);
-written(#{model := Model} = World, Ino, Blocks) ->
+written(World, Ino, Blocks) ->
+    case length(Blocks) > ?WRITE_BLOCKS of
+        true ->
+            {First, Rest} = lists:split(?WRITE_BLOCKS, Blocks),
+            written(written(World, Ino, First), Ino, Rest);
+        false ->
+            written_step(World, Ino, Blocks)
+    end.
+
+%% One write of Blocks, at most ?WRITE_BLOCKS of them, as written/3 takes it.
+written_step(#{model := Model} = World, Ino, Blocks) ->
     Tagged = [{Block, (maps:get({Ino, Block}, Model, 0) + 1) band 255} || Block <- Blocks],
     Size = (lists:max(Blocks) + 1) * ?BLOCK,
     Step = fun(State, B) ->

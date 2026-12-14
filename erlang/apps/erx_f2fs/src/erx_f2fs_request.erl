@@ -100,7 +100,7 @@ costs a request about a quarter of a core call per block it claims, not
 one per slot.
 """.
 
--export([reader/2, start/2, numbered/2, handle_hold/1]).
+-export([reader/2, start/2, numbered/2, handle_hold/1, write_blocks/0]).
 -ifdef(TEST).
 -export([merge/3]).
 -endif.
@@ -170,6 +170,16 @@ only by reader/2 and read only by volume/1 and version/2.
 -doc "One step of a request, over the volume and its metadata cache.".
 -type step() :: fun((reader(), erx_f2fs_core:blocks()) ->
                         move() | {need, [erx_f2fs_core:need()]}).
+
+-doc """
+The blocks one write takes at most, ?WRITE_BLOCKS: a write covering more
+answers short past them and the client writes the rest as writes of
+their own, so a write's step needs at most one free section
+(docs/design-f2fs.md, "Operations"). The one source of the bound for
+the tests and models that split writes as the volume does.
+""".
+-spec write_blocks() -> pos_integer().
+write_blocks() -> ?WRITE_BLOCKS.
 
 -doc "The reader of Volume whose files' versions VersionOf answers by nid.".
 -spec reader(erx_f2fs_core:volume(), fun((non_neg_integer()) -> non_neg_integer())) -> reader().

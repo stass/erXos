@@ -66,8 +66,8 @@ compared.
 %% space counts in them.
 -define(BLOCK, 4096).
 %% The blocks one write of the volume covers at most (docs/design-f2fs.md,
-%% "Operations").
--define(WRITE_BLOCKS, 64).
+%% "Operations"), erx_f2fs_request's.
+-define(WRITE_BLOCKS, erx_f2fs_request:write_blocks()).
 -define(NAME_MAX, 255).
 -define(ROOT, 1).
 
