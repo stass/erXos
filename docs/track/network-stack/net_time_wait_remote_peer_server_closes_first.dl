@@ -1,0 +1,14 @@
+item(id: :net_time_wait_remote_peer_server_closes_first, title: "Unverified: a remote peer piling up TIME-WAIT against a server that closes first", severity: :low) {
+  body(text: """
+    Unverified. A remote peer may be able to pile up TIME-WAIT state in the network domain by
+    connecting to a local server that closes first, since the side that closes first holds TIME-WAIT.
+    The item `erx_net_tcp_time_wait_grant_limit` covers a local client that closes first; this is the
+    other direction. Settle it by reading the TIME-WAIT bound in the network stack against that case
+    and running a host test with a peer that opens many connections to a server that closes at once.
+    If the count is unbounded, it joins the TIME-WAIT residual and
+    `docs/guide/security-limits.md` lists it.
+    """).
+  see(target: "docs/design-network-stack.md#time-wait").
+  see(target: "docs/guide/security-limits.md").
+  needs(on: :erx_net_tcp_time_wait_grant_limit).
+}

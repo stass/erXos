@@ -1,0 +1,12 @@
+item(id: :security_limits_page_tracker_check, title: "A check that keeps the security limits page in step with the tracker", severity: :low) {
+  body(text: """
+    A check that `docs/guide/security-limits.md` stays in step with the tracker: every open
+    `security_residual` id is linked on the page or in its left-out lists, and every id the page links
+    is still open. A reviewer's script does this by hand today (`seclimits_cover.rb`). A new check
+    needs the user's agreement under "Checks stay few": it names the failure it prevents (a published
+    list of security limits that omits an open residual, or keeps one that is closed), and a seeded
+    fault is an open residual left off the page.
+    """).
+  see(target: "docs/guide/security-limits.md").
+  tag(name: :planned_feature).
+}

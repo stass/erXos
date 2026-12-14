@@ -1,0 +1,13 @@
+item(id: :fiasco_downsides_page_fd25_wall_claim, title: "The FD25 row says every budget is a wall, but no budget refuses a charge yet", severity: :medium) {
+  body(text: """
+    The FD25 row of `docs/guide/fiasco-downsides.md` says every budget is a wall at its guarantee. The
+    item `first_release_build_on_fiasco_liberx_backend` says the backend records a budget's guarantee
+    and cap but refuses no charge yet, so one domain's commits can drain the pool. The page describes the
+    release build and the tree does not match it. Make the page say which build it describes, or
+    say what holds today, in step with `docs/guide/security-limits.md`. Only the page text changes; no
+    security commitment does.
+    """).
+  see(target: "docs/guide/fiasco-downsides.md").
+  see(target: "docs/guide/security-limits.md").
+  needs(on: :first_release_build_on_fiasco_liberx_backend).
+}

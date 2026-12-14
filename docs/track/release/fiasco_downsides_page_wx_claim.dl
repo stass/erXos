@@ -1,0 +1,13 @@
+item(id: :fiasco_downsides_page_wx_claim, title: "The downsides page and the security limits page disagree on writable-and-executable mappings", severity: :medium) {
+  body(text: """
+    The FD8 row of `docs/guide/fiasco-downsides.md` says Fiasco's patched map refuses a mapping that is
+    writable and executable at once for every domain. That patch is not built yet (the item
+    `first_release_build_on_fiasco_kernel` is open), and `docs/guide/security-limits.md` says that on
+    0.2 any domain can map memory it wrote as code. The two pages disagree. Make them agree: decide
+    whether the downsides page describes the release build or the build that exists today, and say
+    so on both pages. Only the page text changes; no security commitment does.
+    """).
+  see(target: "docs/guide/fiasco-downsides.md").
+  see(target: "docs/guide/security-limits.md").
+  needs(on: :first_release_build_on_fiasco_kernel).
+}
