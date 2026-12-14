@@ -1393,28 +1393,38 @@ static const function_api_case_t shared_cases[] = {
 	{ "mem_device_refusals", case_mem_device_refusals },
 };
 
+/* After every other list, since it uses up the thread table's indices. */
+static const function_api_case_t last_cases[] = {
+	{ "indices_run_out", case_indices_run_out },
+};
+
+/* Runs each case of a list, one line each, and answers whether every one passed. */
 static bool
-report(const char *name, bool ok)
+run_cases(const function_api_case_t *list, size_t count)
 {
-	function_api_say("erx: function-api: ");
-	function_api_say(name);
-	function_api_say(ok ? " ok\n" : " FAILED\n");
-	return (ok);
+	bool passed = true;
+
+	for (size_t index = 0; index < count; index++) {
+		const bool ok = list[index].run();
+
+		function_api_say("erx: function-api: ");
+		function_api_say(list[index].name);
+		function_api_say(ok ? " ok\n" : " FAILED\n");
+		passed = ok && passed;
+	}
+	return (passed);
 }
 
 void
 function_api_run(const function_api_case_t *extra, size_t nextra, const function_api_case_t *device, size_t ndevice)
 {
-	bool passed = true;
+	bool passed;
 
 	pool_at_start = erx_vm_free_pages();
-	for (size_t index = 0; index < sizeof(shared_cases) / sizeof(shared_cases[0]); index++)
-		passed = report(shared_cases[index].name, shared_cases[index].run()) && passed;
-	for (size_t index = 0; index < ndevice; index++)
-		passed = report(device[index].name, device[index].run()) && passed;
-	for (size_t index = 0; index < nextra; index++)
-		passed = report(extra[index].name, extra[index].run()) && passed;
-	passed = report("indices_run_out", case_indices_run_out()) && passed;
+	passed = run_cases(shared_cases, sizeof(shared_cases) / sizeof(shared_cases[0]));
+	passed = run_cases(device, ndevice) && passed;
+	passed = run_cases(extra, nextra) && passed;
+	passed = run_cases(last_cases, sizeof(last_cases) / sizeof(last_cases[0])) && passed;
 	/*
 	 * Done, and the machine ended, only when every case passed, so a failing case that no
 	 * harness list names still fails the run; otherwise the harness ends it as failed.

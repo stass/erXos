@@ -8,4 +8,5 @@ item(id: :tests_tools_lib_erx_function_api_rb, title: "tests, `tools/lib/erx/fun
     first, would leave one copy.
     """).
   tag(name: :major_initiative).
+  closed(as: :done, note: "tools/lib/erx/function_api.rb reads each list from the C array its harness hands function_api_run (FunctionApi.case_names, the last case now an array too), and refuses an array it cannot find or a line that is no case entry").
 }

@@ -88,7 +88,7 @@ class HostedFunctionApiTest < Minitest::Test
 
   def assert_clean(log, status)
     assert status.success?, log
-    assert_equal Erx::FunctionApi.hosted_lines, log.lines.map(&:chomp), log
+    assert_equal Erx::FunctionApi.hosted_lines(ROOT), log.lines.map(&:chomp), log
   end
 
   def test_the_set_passes_without_a_sanitizer

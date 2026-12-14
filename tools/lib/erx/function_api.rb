@@ -19,27 +19,23 @@ module Erx
   module FunctionApi
     MEMORY_MIB = 512
     PREFIX = 'erx: function-api: '
-    CASES = %w[
-      decommit_recommit_reads_zeros released_pages_read_zeros no_access_and_back_keeps_contents
-      read_only_raises_to_read_write stack_through_no_access refused_protect_changes_nothing
-      write_and_execute_refused refusals fixed_reserve_replaces every_protection_change many_pages_between_write_and_execute whole_pool_commits
-      pool_count_steady tls_and_arg utcb_is_each_threads double_start_refused null_names_no_object bad_handle_refused unsupported_refused group_info_and_configure object_info
-      umtx_word_differs umtx_past_deadline umtx_timeout_not_early umtx_wake_counts umtx_ping_pong
-      umtx_timeout_races_wake memory_from_threads affinity_refused join_loop detached_loop park_refusals park_alone
-      park_trigger_in_window park_ping park_timeout_races_wake many_threads machine_end_refused
-      entropy_read entropy_add entropy_refusals entropy_take mem_device_refusals
-    ].freeze
-    # The IRQ row: Fiasco's, and what holds only hosted (irq_cases.c, irq_fiasco_cases.c).
-    IRQ_CASES = %w[irq_refusals irq_ack_unbound irq_thread_target irq_executor_target thread_self irq_wakes_parked irq_objects_run_out].freeze
-    HOSTED_IRQ_CASES = %w[irq_refusals irq_ack_unbound irq_line_refused irq_ready_once irq_wakes_parked irq_objects_run_out].freeze
-    # The native list: what takes a device natively, then the handle cases and the rows no
-    # shared case reaches (row_cases.c), whose calls only native has; and hosted, that there is no device.
-    DEVICE_CASES = %w[physical_reads_registers physical_refusals contiguous_runs contiguous_device_writes
-                      generations stale_handle dup_and_close memory_where_another_belongs call_rights
-                      mem_map_refusals mem_copy paged_and_child time_offset_refusals space_and_gate executor_blocking_refused].freeze
-    HOSTED_DEVICE_CASES = %w[mem_device_refused].freeze
-    LAST_CASE = 'indices_run_out'
     GUEST = HostedSources::GUEST
+    # The case lists in the order function_api_run (cases.c) runs them, each the array of
+    # names a harness hands it: [file, array]. The arrays are the lists' one copy, which
+    # case_names reads, so a case added to one is awaited here and judged.
+    SHARED = ["#{GUEST}/cases.c", 'shared_cases'].freeze
+    LAST = ["#{GUEST}/cases.c", 'last_cases'].freeze
+    # The native lists (guest.c): what takes a device, then the handle cases and the rows no
+    # shared case reaches (row_cases.c), whose calls only native has; and the IRQ row.
+    NATIVE = [SHARED, ["#{GUEST}/device_cases.c", 'function_api_device_cases'],
+              ["#{GUEST}/irq_fiasco_cases.c", 'function_api_irq_cases'], LAST].freeze
+    # The hosted lists (hosted.c): that there is no device, and what of the IRQ row holds hosted.
+    HOSTED = [SHARED, ["#{GUEST}/hosted.c", 'hosted_device_cases'],
+              ["#{GUEST}/irq_cases.c", 'function_api_hosted_irq_cases'], LAST].freeze
+    # An array's lines as the case files write them: one `{ "name", function },` a line,
+    # with comment lines between.
+    ENTRY = /\A\t\{ "(?<case>[a-z0-9_]+)", \w+ \},\z/
+    COMMENT = %r{\A\t/\*.*\*/\z}
     HOSTED_SOURCES = HostedSources::ALL
     NATIVE_SOURCES = [*NativeRoot::RUNTIME, *NativeRoot::VM, *NativeRoot::SERVICE, BackendCore::REFUSED,
                       'liberx/backend/fiasco/api_names.c', 'build/gen/liberx/generated/abi_reader.c', "#{GUEST}/cases.c", "#{GUEST}/guest.c", "#{GUEST}/irq_cases.c", "#{GUEST}/irq_fiasco_cases.c", "#{GUEST}/device_cases.c",
@@ -51,15 +47,27 @@ module Erx
 
     module_function
 
-    def hosted_lines
-      [*(CASES + HOSTED_DEVICE_CASES + HOSTED_IRQ_CASES + [LAST_CASE]).map { |name| "#{PREFIX}#{name} ok" }, "#{PREFIX}done"]
+    # The names of the cases lists holds, in order, read from source's tree.
+    def case_names(source, lists)
+      lists.flat_map do |file, array|
+        body = File.read(File.join(source, file))[/^(?:static )?const function_api_case_t #{array}\[\] = \{\n(.*?)^\};$/m, 1]
+        raise Error, "#{file}: no case array #{array}" if body.nil?
+
+        body.lines(chomp: true).reject { |line| COMMENT.match?(line) }.map do |line|
+          ENTRY.match(line)&.[](:case) or raise Error, "#{file}: #{array}: #{line.inspect} is no case entry"
+        end
+      end
     end
 
-    def checkpoints
+    def hosted_lines(source)
+      [*case_names(source, HOSTED).map { |name| "#{PREFIX}#{name} ok" }, "#{PREFIX}done"]
+    end
+
+    def checkpoints(source)
       [*Qemu.boot_transcript(memory_mib: MEMORY_MIB),
        { name: 'entropy-quality', pattern: /\Aerx: entropy: quality: low, from the counter alone/n, seconds: 30 }.freeze,
        { name: 'function-api-up', pattern: /\A#{Regexp.escape(PREFIX)}service up/n, seconds: 30 }.freeze,
-       *[*CASES, *DEVICE_CASES, *IRQ_CASES, LAST_CASE].map do |name|
+       *case_names(source, NATIVE).map do |name|
          # A case line names its result, so a failed case fails here, naming the case.
          { name: "function-api-#{name}", pattern: /\A#{Regexp.escape(PREFIX)}#{name} (?<result>ok|FAILED)/n,
            seconds: LONG_CASES.fetch(name, CASE_SECONDS),
@@ -91,7 +99,7 @@ module Erx
         built = image(fiasco)
         placement.each(accels: accels, cpus: cpus) do |accel, count, remote|
           report = Qemu.new(root: @root, runner: @runner).run(platform: @platform, accel: accel, cpus: count, remote: remote, image: built.single, memory_mib: MEMORY_MIB,
-                                                              checkpoints: FunctionApi.checkpoints, machine_end: true)
+                                                              checkpoints: FunctionApi.checkpoints(@source), machine_end: true)
           ["#{accel}-#{count}cpu", { serial: report.fetch('serial_log'), seconds: report.fetch('elapsed_seconds') }.freeze]
         end
       end
