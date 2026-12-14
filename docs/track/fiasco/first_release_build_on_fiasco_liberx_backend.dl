@@ -20,9 +20,12 @@ item(id: :first_release_build_on_fiasco_liberx_backend, title: "first release bu
     `used` partial with `guarantee`, `cap` and `carved` exact (the topic refuses every handle but `ERX_CAP_SELF`
     and reports only `used`: `service.c`, `ERX_INFO_BUDGET`); and the tests and seeded fault the design lists ([design-fiasco.md](design-fiasco.md), "Memory and
     budgets" and "Reporting a budget"). It blocks the release.
+    The commit that lands budgets that refuse a charge beyond their wall rewrites the FD25 section of `docs/guide/fiasco-downsides.md`, which
+    describes the build in the tree, to say what then holds.
     """).
   see(target: "docs/design-fiasco.md").
   see(target: "docs/guide/security-limits.md").
+  see(target: "docs/guide/fiasco-downsides.md").
   tag(name: :major_initiative).
   tag(name: :security_residual).
 }

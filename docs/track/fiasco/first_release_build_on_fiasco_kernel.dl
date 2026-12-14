@@ -3,7 +3,10 @@ item(id: :first_release_build_on_fiasco_kernel, title: "first release build on F
     first release build on Fiasco, `fiasco/kernel`: Fiasco's map refuses a user mapping writable and executable at
     once, with a test whose seeded failure removes the check; an estimate of tens of lines, unverified
     ([design-fiasco.md](design-fiasco.md#the-releases-fiasco-build)).
+    The commit that lands its refusal of a writable and executable mapping rewrites the FD8 section of `docs/guide/fiasco-downsides.md`, which
+    describes the build in the tree, to say what then holds.
     """).
   see(target: "docs/design-fiasco.md#the-releases-fiasco-build").
+  see(target: "docs/guide/fiasco-downsides.md").
   tag(name: :major_initiative).
 }

@@ -10,8 +10,12 @@ is the one list of what it lacks, one row, named `FD` and a number, per
 difference. This page says in plain words what each row means for someone
 who runs erXos. The release notes carry the same text.
 
-Each row is a published downside of 0.2, with one further note that its
-section gives: FD32's entry patch is not in 0.2.
+Each row is a published downside of 0.2. The page describes the build in
+the tree: where a patch or a change of the Fiasco backend that a row's
+design counts on is not built yet, the row's section says what holds
+instead and names the tracker item that builds it, and the section
+changes in the commit that lands that item: FD8 and FD25 have such notes.
+FD32's section gives one further note: its entry patch is not in 0.2.
 
 ## A development build
 
@@ -249,10 +253,17 @@ allows it to.
 
 ### FD25: A program can be refused while its session has memory elsewhere
 
-Every budget is a wall at its guarantee: it neither takes memory from
-another budget nor lends its own. A program can therefore be refused while
-its session still has memory free in another part, and each program's
-budget is sized for its largest case.
+In the design every budget is a wall at its guarantee: it neither takes
+memory from another budget nor lends its own. A program can therefore be
+refused while its session still has memory free in another part, and each
+program's budget is sized for its largest case.
+
+The current build does not enforce the walls yet. The Fiasco backend
+records each budget's guarantee and cap but refuses no charge against
+them: a domain's memory is refused only when the machine's pool of free
+pages runs out, so one domain can take memory that every other domain and
+the root service need
+([tracker item](../track/fiasco/first_release_build_on_fiasco_liberx_backend.dl)).
 
 <!-- row 5a2d1c5884eb -->
 
@@ -401,10 +412,14 @@ the root service instead, so it answers as on erXos's kernel.
 On erXos's kernel only an image its manifest marks for JIT gets memory that
 can become code. On Fiasco any domain can run code it wrote into its own
 memory, so the rule that no program runs a file it could write holds by the
-file servers' and the session's own code alone. Fiasco's patched map refuses
-a mapping that is writable and executable at once for every domain, but the
-root service's own windows are writable and executable, so a stray write by
-the root to a page it reaches can make code there.
+file servers' and the session's own code alone. The root service refuses
+to make a mapping for a domain that is writable and executable at once, but
+a domain can map memory it wrote as code through a second mapping. The
+patch to Fiasco's map that refuses a writable and executable mapping in the
+kernel itself is not built yet
+([tracker item](../track/fiasco/first_release_build_on_fiasco_kernel.dl)).
+The root service's own windows are writable and executable, so a stray
+write by the root to a page it reaches can make code there.
 
 <!-- row dcc0d881d595 -->
 

@@ -10,4 +10,5 @@ item(id: :fiasco_downsides_page_fd25_wall_claim, title: "The FD25 row says every
   see(target: "docs/guide/fiasco-downsides.md").
   see(target: "docs/guide/security-limits.md").
   needs(on: :first_release_build_on_fiasco_liberx_backend).
+  closed(as: :done, note: "docs/guide/fiasco-downsides.md describes the build in the tree: its FD25 section says what the current Fiasco build and backend do and cites first_release_build_on_fiasco_liberx_backend, whose landing commit rewrites the section (user decision 2026-12-14)").
 }
