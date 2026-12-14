@@ -3,13 +3,15 @@ item(id: :bench_erl_start_board, title: "erl-start has no board form on erXos", 
   body(text: """
     The `erl-start` workload has no board form on erXos, so the board record has no
     erXos erl-start row; Linux's side runs in the board form's `erl` boot
-    (`LinuxErlangGuest.board_boot`). erXos's side is a started system set
-    (docs/design-bench.md, "Where they run, and how the Mac joins a boot"), and two
-    facts it needs are not designed yet: `erx_bench_boot`'s work waits for `erx_storage`
-    at the plan's node, which the system domain's own node never runs, and the plan
-    must hold the start domain's spec, whose runtime and release are entry indexes of
-    the very archive that packs the plan. The record is
-    ~/erxos-history/bench/2026-12-13-02-rows/README.md (erxos-history commit 824df229).
+    (`LinuxErlangGuest.board_boot`). erXos's side is a started system set at the system
+    domain's own node (docs/design-bench.md, "The system set"): the plan names the
+    application its node must run before the work starts (`erx_domain`) and an empty
+    list of log filters, and the start domain's runtime and release indexes come from
+    the archive's artifacts map, which the pack hands the plan's writer before it hashes
+    the build's inputs ("The plan's indexes"). What remains is `erx_bench_boot`'s plan
+    fields, the pack's writers, and erl-start's declaration and plan in
+    `Erx::SystemBench`. The record is ~/erxos-history/bench/2026-12-13-02-rows/README.md
+    (erxos-history commit 824df229).
     """).
   see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
   see(target: "docs/design-bench.md#the-system-set").

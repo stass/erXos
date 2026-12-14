@@ -1478,7 +1478,11 @@ G9 of [plan.md](plan.md)). A native bench image cannot hold it, so the
 walk boots it as a **system set**: the boot set of a development test
 image that carries the benchmark, laid out as a bench set is and walked
 by the same queue. `blk`'s is a **started set**, whose image starts the
-benchmark from its own command line, as this section designs. The
+benchmark from its own command line, as this section designs.
+`erl-start`'s is a started set too: its guest creates domains, which
+only the system domain's processes can ask for
+([Workloads: real work and the wire](#workloads-real-work-and-the-wire)),
+so it runs at the system domain's own node. The
 program rows, `posix`, `rate`, `erl` and `erl-rate`, also run on the
 development system, in root's session, which nothing starts from the
 command line, so theirs is a typed set, whose runs the walk types
@@ -1563,14 +1567,18 @@ set unchanged. Each requirement follows:
    boot deadline passes;
 2. writes `erx: bench: boot NAME`;
 3. starts the work in a process it monitors: the work waits for the
-   storage node to run `erx_storage` and loads the guests' object code
-   there by erpc, as `erx_blk_check` does
+   plan's node to run the plan's application, `erx_storage` at the
+   storage node for `blk` and `erx_domain` at the system domain's node
+   for `erl-start`, and loads the guests' object code there by erpc, as
+   `erx_blk_check` does
    (`test/guest/block_device/erx_blk_check.erl:145-158`, `:315-326`);
    writes each line of `/proc/kernel/log`, read as `dmesg` reads it
-   (`erlang/apps/erx_shell/src/erx_cmd_dmesg.erl`), that holds the block
-   driver's prefix (`BlkBench::START_QUERY`), the lines `dmesg | grep`
-   gives the QEMU boot today; then runs `erx_bench_hist:run/1` at the storage node
-   with the plan's arguments and answers the lines it returns;
+   (`erlang/apps/erx_shell/src/erx_cmd_dmesg.erl`), that holds any of
+   the plan's log filters, for `blk` the block driver's prefix
+   (`BlkBench::START_QUERY`), the lines `dmesg | grep` gives the QEMU
+   boot today, and for `erl-start` none, so its boot reads no log; then
+   runs `erx_bench_hist:run/1` at the plan's node with the plan's
+   arguments and answers the lines it returns;
 4. writes each line of the answer, each followed by the naming line, as
    the bench root follows each report with it; then
    `erx: bench: boot NAME done`, and asks for the reset;
@@ -1581,15 +1589,47 @@ set unchanged. Each requirement follows:
    writes the `done` form, so the boot's cells are `not_run`.
 
 `erx_bench_plan` is generated for the set by `Erx::SystemBench` from
-`blk`'s declaration at the set's profile, as `BlkBench.arguments`
+the benchmark's declaration at the set's profile, as `BlkBench.arguments`
 derives blk's map; it is one function that returns data: the guests,
-the node they run at, the arguments for `erx_bench_hist:run/1` and the
-deadline. One image boots both on the board and in QEMU's `raspi4b`
+the node they run at, the application that node runs before the work
+starts, the arguments for `erx_bench_hist:run/1`, the log filters, a
+list, and the deadline. `erx_bench_boot` has no branch for a
+benchmark: what differs between `blk` and `erl-start` is the plan's
+data. One image boots both on the board and in QEMU's `raspi4b`
 model under TCG, so the deadline is the slowest of them, the hour the
 harness gives a TCG run today (`BlkBench::ERPC_SECONDS`,
-`blk_bench.rb:47-48`), an estimate the first runs revise; a hang below
+`blk_bench.rb:47-48`), an estimate the first runs revise, and
+`erl-start`'s is the same hour; a hang below
 `erx_bench_boot` on the board costs that hour and its margin before the
 walk ends.
+
+**The plan's indexes.** `erl-start`'s arguments hold the start domain's
+specification, `erx_domain:create/1`'s request less its id, and it names
+the domain's runtime and its release by their entries in the very
+archive that packs the plan: the runtime image's index, and the domain
+release's first entry and count of files. Those follow from the
+archive's sorted paths alone, and the packer already derives them so
+for a manifest row's `@artifact` references: `ProductionImage#pack`
+sorts every entry's path and resolves each name of the archive, the
+domain runtime and each domain boot script's run among them, into one
+map (`ProductionImage.artifacts`). The plan takes its indexes from that
+same map. The set declares the plan's entry in its `Added` by path
+alone, with a writer, and the pack calls each writer of its `Added`
+with the map once the paths are sorted, before it hashes the build's
+inputs, so the plan's object code and its receipt are made from the
+archive's own indexes and hashed as every other input is. One pack
+makes the image, nothing repacks it, no index is passed on a command
+line, and no second lookup of the paths exists to disagree:
+`ErlBench`'s QEMU boot, which types the same specification at the
+system shell, takes it from the map the pack resolved, which the built
+image keeps.
+
+`erl-start`'s set adds what its QEMU boot's image adds
+([Workloads: real work and the wire](#workloads-real-work-and-the-wire)):
+the manifest's room for the one domain the cell has at a time, the
+system domain's `/tmp` cap, under which the cell's scratch directory
+lies, and the start boot script, `bin/erx_bench_start.boot`, in the
+domain release.
 
 **The set.** As a bench set's: `BootPartition.write_set` into
 `build/bench-board/blk/` with its build record, the firmware and
@@ -1646,7 +1686,8 @@ what its set asks, and `BenchRecord` writes
 * **A boot's details** are read only from its own lines: the bytes from
   its first naming line to its last, which by the queue's construction
   its boot wrote. `blk`'s are the driver's start line as
-  `BlkBench.driver` reads it there, the last such line, or `unknown`.
+  `BlkBench.driver` reads it there, the last such line, or `unknown`;
+  `erl-start`'s boots have none, since their plan names no log filter.
   A boot's whole slice is not its own: it opens with the end of the boot
   before and its own banner, and the last boot's slice runs through the
   return (`tools/lib/erx/board_log.rb:86-89`), whose system logs its own
@@ -1660,8 +1701,8 @@ record's cells (`BlkBench.figures`). The subject carries no root flags.
 
 **Failures.**
 
-* **A stalled guest, or a storage domain that never runs
-  `erx_storage`,** meets the plan's deadline: the `deadline` form, the
+* **A stalled guest, or a node that never runs the plan's
+  application,** meets the plan's deadline: the `deadline` form, the
   reset, the boot's cells `timed_out`, and the board downloads the next
   entry.
 * **A crash of the work** shows its crash report, the `done` form and
@@ -1676,10 +1717,15 @@ record's cells (`BlkBench.figures`). The subject carries no root flags.
 **What it needs.** Each is new and named here:
 
 * `bench/erx_bench_boot.erl`, with its host cases.
-* `Erx::SystemBench`: for `blk` its image, its start words, its deadline,
-  the generator of `erx_bench_plan`, `asked`, and the set's layout beside
-  `NativeBench::BoardSets`, sharing `BootPartition`'s; it is listed in
-  `Checks::TEST_IMAGE_BUILDERS`.
+* `Erx::SystemBench`: for `blk` and `erl-start` its image, its start
+  words, its deadline, the generator of `erx_bench_plan`, `asked`, and
+  the set's layout beside `NativeBench::BoardSets`, sharing
+  `BootPartition`'s; it is listed in `Checks::TEST_IMAGE_BUILDERS`.
+* **The pack's writers**: `ProductionImage::Added` declares an entry by
+  path with a writer, and `ProductionImage#pack` calls each writer with
+  the archive's artifacts map before it hashes the build's inputs; the
+  built image keeps the map, from which `ErlBench.erxos_arguments` takes
+  the start domain's indexes.
 * **The entry's two words** in `NetbootEntry` and
   `NativeBench.entry_command_line`, for every set: the bench root takes
   its name from the word after its `-erx_bench_boot` word, and Linux's
@@ -1706,6 +1752,9 @@ them is [The program rows on the board](#the-program-rows-on-the-board)'s.
 | --- | --- | --- |
 | `erx_bench_boot` (host) | with `-erx_bench_boot` and a name, a stand-in console and a stand-in `erx_machine`, and a stand-in work that answers two lines: the stand-in console receives the naming line, each line followed by the naming line, then the `done` form, each in one write that opens with a newline, and the stand-in `erx_machine` is asked for `reset` as `root`; a value of 31 digits writes `erx: bench: no boot name`, starts no work and asks for `reset` | the reset asked as `off`: the stand-in sees `off` and the case fails, a mistake that on the board would halt it; and a line written in two calls, its text and its newline: the case's check that each line is one write fails |
 | the deadline (host) | a stand-in work that never answers, with a plan deadline of one second: the `deadline` form, then `reset` | the deadline's timer not started: no `deadline` form comes within the case's five seconds, and the case fails |
+| the awaited application (host) | the work itself, at the test's own node, with a plan naming `kernel`, which that node runs: the work passes the wait and ends without an answer, so the boot writes the `done` form; with a plan naming an application the node does not run, the `deadline` form | the work waiting for a fixed `erx_storage` whatever the plan names: the `kernel` plan meets the deadline, and the case fails |
+| the log filters (host) | the lines of a log that hold any of two filters, in order; an empty list reads no log, its stand-in reader failing the case if called | the empty list's clause taken out: the stand-in reader is called and the case fails |
+| the plan's indexes (host) | `erl-start`'s plan, written by its writer from the map `ProductionImage.resolve` gives for a fixture of an archive's paths with a domain test file among them: its specification's runtime and release are the runtime's index, and the domain release's first index and count of files, in those paths as sorted; `blk`'s plan is its own but for the application and the filter list | the map resolved before the added entries join the paths: the runtime's index is one short, and the case fails |
 | a log line beside a 64 KiB line (host) | `erx_console`, its driver a stand-in, given a 64 KiB `BENCH` line through `write/1` while a log batch arrives: the stand-in receives the line in one message, and the log line before or after it | the line written in two calls: the log line lands between them, and the case fails |
 | the `blk` set under QEMU | the set's `kernel8.img` boots in QEMU's `raspi4b` model under TCG with the card on EMMC2's bus and an entry's command line holding a random name, as `tcg-bench-set` boots a bench set: both naming lines carry that name, the driver's start line and every `blk` cell lie between them, and the last line is `erx: end reset` | the plan generated for `seq-read` alone: the other cells are `not_run`, which shows the cells came from the image's plan; and `erx_bench_boot` built to write a fixed name: the name differs from the command line's and the test fails, which shows the name is the boot's own |
 | a boot's details (host) | a log fixture of two `blk` boots and the return, each with a start line of a different clock: each boot's details carry its own boot's clock | `BlkBench.driver` given the boot's whole slice: the second boot carries the return's clock, and the case fails |
