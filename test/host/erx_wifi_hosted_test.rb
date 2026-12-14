@@ -5,18 +5,21 @@
 require 'minitest/autorun'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
+require_relative '../fixtures/sae_crypto'
 
 # Runs the WiFi domain end to end in hosted mode (test/erlang/erx_wifi_hosted_tests.erl;
 # docs/design-wifi.md, "Verification", "The fake chip and its air"): erx_wifi_sup's
 # station and chip process over the fake chip, the configuration from a stand-in
 # `wifi_etc`, the test as the network domain's driver, compiled from source on stock's
-# emulator. Then each scenario's seeded fault is planted, and the scenario must fail.
+# emulator, with the tree's crypto, whose SAE functions the key holder's stand-in calls.
+# Then each scenario's seeded fault is planted, and the scenario must fail.
 class ErxWifiHostedTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_net_client erx_blk erx_wifi_client erx_wifi].freeze
   TESTS = %w[test/erlang/erx_wifi_hosted_tests.erl test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_bss_tests.erl
              test/erlang/erx_bwfm_chip_tests.erl test/erlang/erx_sdio_standin.erl test/erlang/erx_sdio_fake_card.erl
              test/erlang/erx_bwfm_fake.erl test/erlang/erx_fault_plan.erl test/erlang/erx_wifi_air.erl
+             test/erlang/erx_sae_peer.erl
              test/erlang/stand_in/erx_device.erl
              test/erlang/stand_in/erx_irq_line.erl].freeze
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
@@ -30,6 +33,15 @@ class ErxWifiHostedTest < Minitest::Test
   CHOOSE = 'erlang/apps/erx_wifi/src/erx_wifi_choose.erl'
   SLOTS = 'Item <- Offered, slot_key(Slot, Slots) =/= Key]'
   MESSAGE_4 = 'message_4_dropped_is_sent_again_and_each_key_installed_once_test_'
+
+  # The tree's crypto, built once for every case of the run and removed at its end.
+  def self.crypto_ebin
+    @crypto_ebin ||= begin
+      directory = Dir.mktmpdir('erx-wifi-hosted-crypto')
+      Minitest.after_run { FileUtils.rm_rf(directory) }
+      SaeCrypto.build(File.join(directory, 'crypto'))
+    end
+  end
 
   Fault = Data.define(:name, :source, :from, :to, :case_name)
   FAULTS = [
@@ -75,7 +87,10 @@ class ErxWifiHostedTest < Minitest::Test
               case_name: 'the_weaker_twin_is_joined_when_the_stronger_refuses_test_'),
     Fault.new(name: 'unavailable names read as an empty list', source: 'erlang/apps/erx_wifi/src/erx_wifi_keys.erl',
               from: '{error, unavailable} -> unavailable;', to: '{error, unavailable} -> {ok, #{}};',
-              case_name: 'an_open_impostor_is_refused_while_the_holder_is_unavailable_test_')
+              case_name: 'an_open_impostor_is_refused_while_the_holder_is_unavailable_test_'),
+    Fault.new(name: 'SAE silence classed `bss`', source: 'erlang/apps/erx_wifi/src/erx_sae.erl',
+              from: "    case tested(Sae) of\n        true -> secret;", to: "    case tested(Sae) of\n        true -> bss;",
+              case_name: 'a_silent_sae_impostor_is_secret_failed_after_the_third_exchange_test_')
   ].freeze
 
   def test_the_domain_runs_end_to_end
@@ -103,7 +118,7 @@ class ErxWifiHostedTest < Minitest::Test
 
   def eunit(work, cases)
     spec = cases.match?(/_test_?\z/) ? ErlangBuild.eunit_spec(TESTS, cases) : "[#{cases}]"
-    ErlangBuild.capture_eunit('gtimeout', '-k', '10', '300', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
+    ErlangBuild.capture_eunit('gtimeout', '-k', '10', '300', ENV.fetch('ERX_ERL'), '-noshell', '-pa', self.class.crypto_ebin, '-pa', work,
                               '-eval', ErlangBuild.eunit_eval(spec),
                               chdir: work, stdin_data: '')
   end

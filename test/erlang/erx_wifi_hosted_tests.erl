@@ -178,6 +178,32 @@ an_open_impostor_is_refused_while_the_holder_is_unavailable_test_() ->
         ?assertMatch(#{joined := none}, erx_wifi_station:view(?WAIT))
     end).
 
+%% A WPA3 join over the scripted air: the station's SAE commit and confirm, through the
+%% firmware's external authentication, each answered by the access point's, then the
+%% 4-way handshake under the exchange's PMK with PMF, the pairwise key, the GTK and the
+%% IGTK each installed once, and the port open.
+a_wpa3_join_opens_the_port_after_sae_and_the_4_way_handshake_test_() ->
+    domain_test(#{scenario => wpa3(#{retransmit => 1000}), conf => conf(<<"DE">>, <<"SAE">>)},
+                fun(#{card := Card, aps := Air}) ->
+        ?assertMatch(#{joined := #{bss := #{bssid := ?AP}}}, erx_wifi_station:view(?WAIT)),
+        ?assertEqual([{commit, ?AP}, {confirm, ?AP}, {message_2, ?AP}, {message_4, ?AP}], seen(Air, 4)),
+        ?assertEqual(3, length(installs(Card)))
+    end).
+
+%% WPA3 at four access points of the network, each an impostor that answers the
+%% station's SAE commit and is silent after its confirm: each exchange ends `secret` at
+%% its deadline, since the confirm tested a guess of the secret, and after the third, at
+%% the third access point, the network's secret is held: the fourth is `secret_failed`,
+%% never joined.
+a_silent_sae_impostor_is_secret_failed_after_the_third_exchange_test_() ->
+    Aps = [(wpa3_ap(Bssid, Signal))#{silent => confirm} || {Bssid, Signal} <- [{?AP, -50}, {?AP2, -55}, {?AP3, -60}, {?AP4, -65}]],
+    domain_test(#{scenario => wpa3(#{aps => Aps}), conf => conf(<<"DE">>, <<"SAE">>), up => false},
+                fun(#{aps := Air}) ->
+        ?assertMatch({held, secret_failed, _},
+                     verdict(?AP4, fun({held, secret_failed, _}) -> true; (_) -> false end, 2000)),
+        ?assertEqual([?AP, ?AP2, ?AP3], lists:uniq([Bssid || {confirm, Bssid} <- erx_wifi_air:seen(Air)]))
+    end).
+
 %% The access point deauthenticates the station soon after the join: the link goes down,
 %% the BSS is held as a short link, and the station joins the network's other access
 %% point at once, the link up again.
@@ -329,11 +355,12 @@ start(#{etc := Etc} = Options) ->
     ?T:capture_log(),
     _ = [?T:stop(Left) || Left <- [whereis(erx_wifi_sup), whereis(erx_sdio_host), whereis(erx_wifi_keys_dev)], is_pid(Left)],
     Test = self(),
-    {Records, Plan} = case Options of
-                          #{scenario := Scenario} -> {erx_wifi_air:records(Scenario), erx_wifi_air:plan(Scenario)};
-                          #{} -> {maps:get(air, Options, [open(?AP, -50)]), []}
-                      end,
-    Card = ?T:cyw43455(#{air => Records, plan => Plan, join => maps:get(join, Options, played)}),
+    {Records, Plan, Vars} = case Options of
+                                #{scenario := Scenario} ->
+                                    {erx_wifi_air:records(Scenario), erx_wifi_air:plan(Scenario), erx_wifi_air:vars(Scenario)};
+                                #{} -> {maps:get(air, Options, [open(?AP, -50)]), [], #{}}
+                            end,
+    Card = ?T:cyw43455(#{air => Records, plan => Plan, vars => Vars, join => maps:get(join, Options, played)}),
     {Air, Holder, Names} = case Options of
                                #{scenario := Played} ->
                                    {erx_wifi_air:start(Card, Played), erx_wifi_air:holder(Played, Etc),
@@ -533,6 +560,15 @@ wpa2(Over) ->
 %% A WPA2 access point of the network at Bssid and Signal under Passphrase.
 wpa2_ap(Bssid, Signal, Passphrase) ->
     #{ssid => ?SSID, bssid => Bssid, channel => 36, signal => Signal, security => wpa2, passphrase => Passphrase}.
+
+%% A scenario of one WPA3 access point of the network at ?AP, its passphrase the one the
+%% key holder holds, over Over.
+wpa3(Over) ->
+    maps:merge(#{aps => [wpa3_ap(?AP, -50)], holder => #{?SSID => ?PASSPHRASE}, station => ?OWN}, Over).
+
+%% A WPA3 access point of the network at Bssid and Signal under the holder's passphrase.
+wpa3_ap(Bssid, Signal) ->
+    #{ssid => ?SSID, bssid => Bssid, channel => 36, signal => Signal, security => wpa3, passphrase => ?PASSPHRASE}.
 
 %% The verdict of the last choice for the BSS at Bssid once Wanted takes it, polled
 %% within ?WAIT; the last one seen otherwise.

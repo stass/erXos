@@ -70,8 +70,8 @@ an empty frame that carries the new grant.
 -include("generated/erx_abi.hrl").
 
 %% The card and the test's knobs.
--export([card/1, configure/3, event/2, events/2, data/2, glom/2, raw/2, deauth/2, held/1, confirm/1, sent/1, log/1,
-         event_frame/1]).
+-export([card/1, configure/3, event/2, events/2, data/2, glom/2, raw/2, deauth/2, auth_frame/2, held/1, confirm/1,
+         sent/1, log/1, event_frame/1]).
 %% The firmware's model, which the stand-in card calls as the chip.
 %% The frames the chip sends, built byte by byte, for every test of the bus.
 -export([sdpcm_header/3, bcdc_reply/5]).
@@ -151,6 +151,12 @@ event mask asks for. The order is the fake's choice: the probe saw no access poi
 leave.
 """.
 deauth(Card, Reason) -> call(Card, {deauth, Reason}).
+-doc """
+The access point of the SAE exchange the firmware runs for the host sends the
+station an Authentication frame of Body: an `ext_auth_frame_rx` (188) from its
+address, if the event mask asks for it; nothing once the host set its verdict.
+""".
+auth_frame(Card, Body) -> call(Card, {auth_frame, Body}).
 -doc "The BSSID of the join a firmware of `join` `held` has taken, once it has taken one.".
 held(Card) ->
     case call(Card, {held, {self(), Card}}) of
@@ -200,7 +206,8 @@ firmware(Options) ->
       status => 0, mask => 0, mailbox => 0, rx => [], clm => [], partial => false, seq => 0, expect => 16#FF,
       granted => 0, io_type => maps:get(io_type, Options, 2), air => maps:get(air, Options, []),
       window => maps:get(window, Options, 8), sent => [], log => [], peer => fun(_Ethernet) -> [] end,
-      refuse => [], joined => none, join => maps:get(join, Options, played), held => none, waiter => none,
+      refuse => [], joined => none, sae => none, join => maps:get(join, Options, played), held => none,
+      waiter => none,
       vars => maps:merge(#{<<"ver">> => <<"wl0: fake 7.45.0 FWID 01-0\n">>, <<"clmver">> => <<"fake clm 1">>,
                            <<"cap">> => <<"ap sta wme 802.11d 802.11h mfp">>,
                            <<"cur_etheraddr">> => <<2, 0, 0, 0, 0, 1>>, <<"clmload_status">> => <<0:32>>},
@@ -277,6 +284,13 @@ info({deauth, Reason}, #{joined := Bssid} = Fw) when Bssid =/= none ->
     {ok, play([{?ERX_BWFM_EVENT_DEAUTH_IND, 0, Reason, 0}, {?ERX_BWFM_EVENT_LINK, 0, 0, 0}], Bssid, Fw#{joined := none})};
 %% No join to end: the access point's deauthentication reaches no station.
 info({deauth, _Reason}, Fw) -> {ok, Fw};
+%% A received frame: the firmware's receive header, zeros, then the frame's
+%% management header from the access point to the station, then its body.
+info({auth_frame, Body}, #{sae := Bssid, vars := #{<<"cur_etheraddr">> := Sta}} = Fw) when Bssid =/= none ->
+    Header = <<?ERX_BWFM_FRAME_CONTROL_AUTH:16/little, 0:16, Sta/binary, Bssid/binary, Bssid/binary, 0:16>>,
+    Data = <<0:(?ERX_BWFM_RX_MGMT_HEADER_BYTES * 8), Header/binary, Body/binary>>,
+    {ok, play_data([{?ERX_BWFM_EVENT_EXT_AUTH_FRAME_RX, Data}], Bssid, Fw)};
+info({auth_frame, _Body}, Fw) -> {ok, Fw};
 info({held, _Waiter}, #{join := played} = Fw) -> {{error, not_held}, Fw};
 info({held, Waiter}, #{held := none} = Fw) -> {waiting, Fw#{waiter := Waiter}};
 info({held, _Waiter}, #{held := Bssid} = Fw) -> {{held, Bssid}, Fw};
@@ -380,6 +394,20 @@ played(<<"join">>, 0, #{vars := #{<<"join">> := <<_:56/binary, Bssid:6/binary, _
         #{join := played} ->
             join(Bssid, Fw)
     end;
+%% The SAE exchange's frames go to the access point and are acknowledged by their
+%% packet id; the host's verdict on it, success, starts the association, and failure ends
+%% the join with nothing more (the fake's choice: no board run has failed an exchange).
+played(<<"mgmt_frame">>, 0, #{sae := Bssid, peer := Peer,
+                              vars := #{<<"mgmt_frame">> := <<_Params:28/binary, Id:32/little, Body/binary>>}} = Fw)
+  when Bssid =/= none ->
+    [] = Peer({auth_frame, Bssid, Body}),
+    play_data([{?ERX_BWFM_EVENT_MGMT_FRAME_TXS, <<Id:32/little>>}], Bssid, Fw);
+played(<<"auth_status">>, 0, #{sae := Bssid, vars := #{<<"auth_status">> := <<Flags:16/little, _/binary>>}} = Fw)
+  when Bssid =/= none ->
+    case Flags of
+        ?ERX_BWFM_EXTAUTH_SUCCESS -> associate(Bssid, Fw#{sae := none});
+        _Failed -> Fw#{sae := none}
+    end;
 played(?ERX_BWFM_COMMAND_DISASSOC, 0, #{joined := Bssid} = Fw) when Bssid =/= none ->
     play([{?ERX_BWFM_EVENT_DISASSOC, 0, 8, 0}, {?ERX_BWFM_EVENT_LINK, 0, 0, 0}], Bssid, Fw#{joined := none});
 played(Name, Status, Fw) ->
@@ -394,8 +422,21 @@ played(Name, Status, Fw) ->
 %% join sent carries the `wpaie` the host set with the firmware's own capabilities, as
 %% the Pi 4's firmware sends 0x008c for the station's 0x0080 (sent_rsn/1), so
 %% `assoc_info` answers its length, the four bytes of fixed fields counted, and
-%% `assoc_req_ies` its elements; the peer is handed them with the join's end.
-join(Bssid, #{refuse := Refusing, vars := Vars} = Fw) ->
+%% `assoc_req_ies` its elements; the peer is handed them with the join's end. A join
+%% whose `auth` is SAE's first asks the host for the exchange, an `ext_auth_req` (187)
+%% naming the BSS and the join's SSID, and associates once the host's verdict is success.
+join(Bssid, #{refuse := Refusing, vars := #{<<"auth">> := <<?ERX_BWFM_AUTH_SAE:32/little>>} = Vars} = Fw) ->
+    case lists:member(Bssid, Refusing) of
+        false ->
+            #{<<"join">> := <<Length:32/little, Ssid:32/binary, _/binary>>} = Vars,
+            Request = <<0:16, Bssid/binary, Length:32/little, Ssid/binary, 0:128>>,
+            play_data([{?ERX_BWFM_EVENT_EXT_AUTH_REQ, Request}], Bssid, Fw#{sae := Bssid});
+        true -> associate(Bssid, Fw)
+    end;
+join(Bssid, Fw) ->
+    associate(Bssid, Fw).
+
+associate(Bssid, #{refuse := Refusing, vars := Vars} = Fw) ->
     case lists:member(Bssid, Refusing) of
         false ->
             Ies = sent_rsn(maps:get(<<"wpaie">>, Vars, <<>>)),
@@ -408,21 +449,28 @@ join(Bssid, #{refuse := Refusing, vars := Vars} = Fw) ->
         true -> play([{87, 0, 0, 0}, {?ERX_BWFM_EVENT_AUTH, 1, 0, 0}, {?ERX_BWFM_EVENT_SET_SSID, 1, 0, 0}], <<0:48>>, Fw)
     end.
 
-%% The station's RSN element as the firmware sends it in the association request: the
-%% PTKSA replay counters of its capabilities set (bits 2-3), the rest the station's.
-%% An element of another shape, or none, goes as it was given.
+%% The elements the host set as the firmware sends them in the association request:
+%% the station's RSN element with the PTKSA replay counters of its capabilities set
+%% (bits 2-3), the rest the station's, wherever it stands among them; every other
+%% element, an RSNXE among them, and bytes past the last whole element go as given.
 sent_rsn(<<?ERX_IEEE80211_EID_RSN, ?ERX_IEEE80211_RSN_STATION_SIZE, Head:?ERX_IEEE80211_RSN_STATION_OFF_CAPABILITIES/binary,
-           Caps:16/little>>) ->
+           Caps:16/little, Rest/binary>>) ->
     <<?ERX_IEEE80211_EID_RSN, ?ERX_IEEE80211_RSN_STATION_SIZE, Head/binary,
-      (Caps bor ?ERX_IEEE80211_RSN_CAP_PTKSA_REPLAY):16/little>>;
-sent_rsn(Ies) ->
-    Ies.
+      (Caps bor ?ERX_IEEE80211_RSN_CAP_PTKSA_REPLAY):16/little, (sent_rsn(Rest))/binary>>;
+sent_rsn(<<Id, Length, Body:Length/binary, Rest/binary>>) ->
+    <<Id, Length, Body/binary, (sent_rsn(Rest))/binary>>;
+sent_rsn(Tail) ->
+    Tail.
 
 %% Events of {Type, Status, Reason, Flags} from Address, those the event mask the host
 %% set asks for queued in order.
 play(Events, Address, Fw) ->
     queue([{event, #{type => Type, status => Status, reason => Reason, flags => Flags, address => Address}}
            || {Type, Status, Reason, Flags} <- Events, asked(Type, Fw)], Fw).
+
+%% Events of {Type, Data}, of status 0, from Address, as play/3 queues them.
+play_data(Events, Address, Fw) ->
+    queue([{event, #{type => Type, address => Address, data => Data}} || {Type, Data} <- Events, asked(Type, Fw)], Fw).
 
 %% Whether the mask the host set, `event_msgs` or `event_msgs_ext` behind its 4-byte
 %% header, has Type's bit: bit Type rem 8 of byte Type div 8 (OpenBSD's bwfm.c:491). No

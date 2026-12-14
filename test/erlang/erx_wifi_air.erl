@@ -14,13 +14,18 @@ A scenario is a map:
 
 * `aps`, the access points, each `#{ssid, bssid, signal, security, passphrase}` with
   `channel` 36 (the one channel whose chanspec the BSS records here encode) and
-  `security` `open` or `wpa2` (WPA-PSK, CCMP); `passphrase` only for `wpa2`; one with
-  `refuses` `true` refuses the station's authentication, through the fake's `refuse`;
+  `security` `open`, `wpa2` (WPA-PSK, CCMP) or `wpa3` (SAE with hash-to-element, CCMP,
+  PMF required, through the fake's external authentication); `passphrase` only for the
+  latter two; one with `refuses` `true` refuses the station's authentication, through
+  the fake's `refuse`; a `wpa3` one with `silent` `confirm` answers the station's SAE
+  commit but never its confirm;
 * `rules`, what the air does to frames: `{drop, Kind, N}` drops the station's first N
   EAPOL-Key frames of Kind (`message_2`, `message_4`) on their way to the access
-  point;
+  point; `{deauth, Ms}` deauthenticates the station (reason 3) Ms after each 4-way
+  handshake ends;
 * `holder`, the key holder's stand-in: `#{Ssid => Passphrase}`, the development holder
-  (erx_wifi_keys_dev) over a `keys` file of those PMKs, or `unavailable`, no holder;
+  (erx_wifi_keys_dev) over a `keys` file of those PMKs and SAE hashed values, or
+  `unavailable`, no holder;
 * `chip`, erx_fault_plan rules for the fake chip, such as a late `wsec_key` answer, the
   chip's confirmation of a key's install;
 * `retransmit`, the milliseconds the authenticator waits for the station's answer
@@ -42,7 +47,7 @@ access point builds the same messages, so the two never keep copies of the layou
 
 -include("generated/erx_abi.hrl").
 
--export([records/1, plan/1, start/2, seen/1, stop/1, holder/2]).
+-export([records/1, plan/1, vars/1, start/2, seen/1, stop/1, holder/2]).
 -export([key_frame/7, pad/1, wrap/2, group_kdes/3, suite/1, rsn/2]).
 
 -define(CHANSPEC_36_80, 16#e02a).
@@ -60,10 +65,22 @@ records(#{aps := Aps}) ->
 plan(Scenario) ->
     maps:get(chip, Scenario, []).
 
+-doc """
+The fake chip's variables: where an access point runs SAE, a chip with PMF, whose
+firmware answers `mfp` (the station's test of it), and a `cap` that names `sae_ext`,
+the firmware's external authentication.
+""".
+vars(#{aps := Aps}) ->
+    case [sae || #{security := wpa3} <- Aps] of
+        [] -> #{};
+        _Sae -> #{<<"mfp">> => <<?ERX_BWFM_MFP_NONE:32/little>>,
+                  <<"cap">> => <<"ap sta wme 802.11d 802.11h mfp sae_ext">>}
+    end.
+
 record(#{ssid := Ssid, bssid := Bssid, signal := Signal, channel := 36, security := Security}) ->
     {Capability, Rsn} = case Security of
                             open -> {16#0401, <<>>};
-                            wpa2 -> {16#0411, wpa2_rsn()}
+                            _Protected -> {16#0411, elements(Security)}
                         end,
     erx_bwfm_bss_tests:record(#{bssid => Bssid, rssi => Signal, ssid => Ssid, capability => Capability,
                                 chanspec => ?CHANSPEC_36_80,
@@ -78,7 +95,9 @@ holder(#{holder := Secrets}, Dir) when is_map(Secrets) ->
     {ok, Empty} = erx_wpa_holder:loaded(absent),
     {_Store, Bytes} =
         maps:fold(fun(Ssid, Passphrase, {Store, _Written}) ->
-                          Set = {wpa_admin, {set, #{ssid => Ssid, pmk => pmk(Passphrase, Ssid), sae => none}}},
+                          {U1, U2} = erx_sae_peer:hashed_values(Ssid, Passphrase, <<>>),
+                          Sae = #{u1 => U1, u2 => U2, identifier => none},
+                          Set = {wpa_admin, {set, #{ssid => Ssid, pmk => pmk(Passphrase, Ssid), sae => Sae}}},
                           {publish, Written, Pending} = erx_wpa_holder:request(Set, Store),
                           {reply, ok, Next} = erx_wpa_holder:published(ok, Pending),
                           {Next, Written}
@@ -96,21 +115,24 @@ holder(#{}, _Dir) ->
 start(Card, Scenario) ->
     #{aps := Aps} = Scenario,
     State = #{card => Card, station => maps:get(station, Scenario, <<2, 0, 0, 0, 0, 1>>),
-              aps => #{Bssid => Ap#{pmk => pmk(maps:get(passphrase, Ap, none), Ssid)}
-                       || #{bssid := Bssid, ssid := Ssid} = Ap <- Aps},
+              aps => #{Bssid => secret(Ap) || #{bssid := Bssid} = Ap <- Aps},
               rules => maps:get(rules, Scenario, []), retransmit => maps:get(retransmit, Scenario, 100),
-              counter => 0, auth => none, seen => []},
+              counter => 0, auth => none, saes => #{}, seen => []},
     ok = erx_bwfm_fake:configure(Card, refuse, [Bssid || #{bssid := Bssid, refuses := true} <- Aps]),
     Air = spawn_link(fun() -> loop(State) end),
     Answer = maps:get(peer, Scenario, fun(_Frame) -> [] end),
     ok = erx_bwfm_fake:configure(Card, peer, fun({joined, _Bssid, _Sent} = Joined) -> Air ! Joined, [];
+                                                ({auth_frame, _Bssid, _Body} = Auth) -> Air ! Auth, [];
                                                 (<<_:12/binary, ?ERX_WIFI_ETHERTYPE_EAPOL:16, _/binary>> = Frame) ->
                                                      Air ! {station, Frame}, [];
                                                 (Frame) -> Answer(Frame)
                                              end),
     Air.
 
--doc "The station's EAPOL-Key frames that reached the air, oldest first, each `{Kind, Bssid}`, dropped ones too.".
+-doc """
+The station's SAE frames (`commit`, `confirm`) and EAPOL-Key frames that reached the
+air, oldest first, each `{Kind, Bssid}`, dropped ones too.
+""".
 seen(Air) ->
     Air ! {seen, self()},
     receive {seen, Air, Seen} -> Seen after 5000 -> error(no_air) end.
@@ -120,7 +142,16 @@ stop(Air) ->
     exit(Air, kill),
     ok.
 
-pmk(none, _Ssid) -> none;
+%% An access point with what its passphrase gives: a WPA2 one's PMK, a WPA3 one's PT
+%% for SAE with hash-to-element.
+secret(#{security := wpa2, ssid := Ssid, passphrase := Passphrase} = Ap) ->
+    Ap#{pmk => pmk(Passphrase, Ssid)};
+secret(#{security := wpa3, ssid := Ssid, passphrase := Passphrase} = Ap) ->
+    {U1, U2} = erx_sae_peer:hashed_values(Ssid, Passphrase, <<>>),
+    Ap#{pt => erx_sae_peer:pt(U1, U2)};
+secret(#{security := open} = Ap) ->
+    Ap.
+
 pmk(Passphrase, Ssid) ->
     {ok, Pmk} = erx_wpa_secret:pmk(Passphrase, Ssid),
     Pmk.
@@ -128,21 +159,61 @@ pmk(Passphrase, Ssid) ->
 loop(State) ->
     receive
         {joined, Bssid, Sent} -> loop(joined(Bssid, Sent, State));
+        {auth_frame, Bssid, Body} -> loop(sae(Bssid, Body, State));
         {station, Frame} -> loop(station(Frame, State));
         {retransmit, Timer} -> loop(retransmit(Timer, State));
+        {deauth, Auth} -> loop(deauth(Auth, State));
         {seen, To} -> To ! {seen, self(), lists:reverse(maps:get(seen, State))}, loop(State)
     end.
 
 %% An association: an open access point is done; a WPA2 one keeps the RSN element and
 %% RSNXE of the station's request, Sent, and starts the 4-way handshake with message 1
-%% under a new ANonce.
-joined(Bssid, Sent, #{aps := Aps} = State) ->
-    case maps:get(Bssid, Aps) of
-        #{security := open} -> State#{auth := none};
-        #{security := wpa2} -> send(State#{auth := #{bssid => Bssid, sent => offered(Sent), phase => sent1,
-                                                     anonce => crypto:strong_rand_bytes(32), ptk => none, tries => 1,
-                                                     timer => none}})
+%% under a new ANonce, under its passphrase's PMK; a WPA3 one under the PMK of the SAE
+%% exchange that ended last, with PMF.
+joined(Bssid, Sent, #{aps := Aps, saes := Saes} = State) ->
+    {Akm, Pmk, Pmf} = case maps:get(Bssid, Aps) of
+                          #{security := open} -> {none, none, none};
+                          #{security := wpa2, pmk := Psk} -> {psk, Psk, none};
+                          #{security := wpa3} -> {sae, erx_sae_peer:ap_pmk(maps:get(Bssid, Saes)), required}
+                      end,
+    case Akm of
+        none -> State#{auth := none};
+        _ -> send(State#{auth := #{bssid => Bssid, akm => Akm, pmk => Pmk, pmf => Pmf, sent => offered(Sent),
+                                   phase => sent1, anonce => crypto:strong_rand_bytes(32), ptk => none, tries => 1,
+                                   timer => none}})
     end.
+
+%% An SAE frame of the station's, Body, to the access point at Bssid: a commit starts a
+%% new exchange of the access point's (erx_sae_peer's), whose frames answer it through
+%% the fake chip; a confirm goes to the exchange it confirms. Each is seen as `commit` or
+%% `confirm`. An access point that is `silent` after the station's confirm answers none.
+sae(Bssid, <<_Algorithm:16, Transaction:16/little, _/binary>> = Body,
+    #{card := Card, station := Sta, aps := Aps, saes := Saes, seen := Seen} = State) ->
+    #{pt := Pt} = Ap = maps:get(Bssid, Aps),
+    Kind = case Transaction of 1 -> commit; 2 -> confirm end,
+    Exchange = case Kind of
+                   commit -> erx_sae_peer:ap_new(#{pt => Pt, aa => Bssid, spa => Sta, rand => scalar(), mask => scalar()});
+                   confirm -> maps:get(Bssid, Saes)
+               end,
+    {Frames, Next} = erx_sae_peer:ap_take(Body, Exchange),
+    Sent = case {Kind, maps:get(silent, Ap, none)} of
+               {confirm, confirm} -> [];
+               _Answered -> Frames
+           end,
+    _ = [ok = erx_bwfm_fake:auth_frame(Card, Frame) || Frame <- Sent],
+    State#{saes := Saes#{Bssid => Next}, seen := [{Kind, Bssid} | Seen]}.
+
+%% A random scalar for an SAE commit, 2 to r - 1 but for a chance near 2^-32.
+scalar() ->
+    crypto:strong_rand_bytes(32).
+
+%% The access point deauthenticates the station (reason 3, leaving) where the handshake
+%% Auth ended is still the air's last.
+deauth(Auth, #{card := Card, auth := Auth} = State) ->
+    ok = erx_bwfm_fake:deauth(Card, 3),
+    State#{auth := none};
+deauth(_Stale, State) ->
+    State.
 
 %% A frame the station sent: seen, dropped where a rule says so, else taken.
 station(<<_Dst:6/binary, _Src:6/binary, _Type:16, Body/binary>>, #{rules := Rules, seen := Seen, auth := Auth} = State) ->
@@ -180,32 +251,35 @@ dropped(_Kind, []) -> false.
 %% (design-wifi.md, "The 4-way handshake": the access point compares message 2's
 %% elements with the association request's).
 take(message_2, #{replay_counter := Counter, nonce := SNonce, mic := Mic, data := Data} = Key,
-     #{counter := Counter, station := Sta, aps := Aps,
-       auth := #{bssid := Bssid, phase := sent1, anonce := ANonce, sent := Sent} = Auth} = State) ->
-    #{pmk := Pmk} = maps:get(Bssid, Aps),
-    Ptk = erx_wpa_kdf:ptk(suite(psk), Pmk, Bssid, Sta, ANonce, SNonce),
-    case erx_wpa_kdf:check_mic(suite(psk), maps:get(kck, Ptk), erx_wpa_key:mic_input(Key), Mic)
+     #{counter := Counter, station := Sta,
+       auth := #{bssid := Bssid, akm := Akm, pmk := Pmk, phase := sent1, anonce := ANonce, sent := Sent} = Auth} = State) ->
+    Ptk = erx_wpa_kdf:ptk(suite(Akm), Pmk, Bssid, Sta, ANonce, SNonce),
+    case erx_wpa_kdf:check_mic(suite(Akm), maps:get(kck, Ptk), erx_wpa_key:mic_input(Key), Mic)
         andalso offered(Data) =:= Sent andalso Sent =/= malformed of
         true -> send(State#{auth := (cancel(Auth))#{phase := sent3, ptk := Ptk, tries := 1,
-                                                  gtk => {1, crypto:strong_rand_bytes(16)}}});
+                                                  gtk => {1, crypto:strong_rand_bytes(16)},
+                                                  igtk => {4, crypto:strong_rand_bytes(16)}}});
         false -> State
     end;
 take(message_4, #{replay_counter := Counter, mic := Mic} = Key,
-     #{counter := Counter, auth := #{phase := sent3, ptk := #{kck := Kck}} = Auth} = State) ->
-    case erx_wpa_kdf:check_mic(suite(psk), Kck, erx_wpa_key:mic_input(Key), Mic) of
-        true -> State#{auth := (cancel(Auth))#{phase := done}};
+     #{counter := Counter, rules := Rules, auth := #{akm := Akm, phase := sent3, ptk := #{kck := Kck}} = Auth} = State) ->
+    case erx_wpa_kdf:check_mic(suite(Akm), Kck, erx_wpa_key:mic_input(Key), Mic) of
+        true ->
+            Done = (cancel(Auth))#{phase := done},
+            _ = [erlang:send_after(Ms, self(), {deauth, Done}) || {deauth, Ms} <- Rules],
+            State#{auth := Done};
         false -> State
     end;
 take(_Kind, _Key, State) ->
     State.
 
 %% The handshake's next message, under the next replay counter, with its retransmission armed.
-send(#{card := Card, station := Sta, counter := Counter0, retransmit := Ms,
-       auth := #{bssid := Bssid, phase := Phase, anonce := ANonce} = Auth} = State) ->
+send(#{card := Card, station := Sta, counter := Counter0, retransmit := Ms, aps := Aps,
+       auth := #{bssid := Bssid, akm := Akm, phase := Phase, anonce := ANonce} = Auth} = State) ->
     Counter = Counter0 + 1,
     Body = case Phase of
-               sent1 -> message_1(ANonce, Counter);
-               sent3 -> message_3(Auth, Counter)
+               sent1 -> message_1(Akm, ANonce, Counter);
+               sent3 -> message_3(maps:get(Bssid, Aps), Auth, Counter)
            end,
     ok = erx_bwfm_fake:data(Card, <<Sta/binary, Bssid/binary, ?ERX_WIFI_ETHERTYPE_EAPOL:16, Body/binary>>),
     Timer = make_ref(),
@@ -231,18 +305,23 @@ retransmit(Timer, #{card := Card, auth := #{timer := Timer, tries := Tries} = Au
 retransmit(_Stale, State) ->
     State.
 
-message_1(ANonce, Counter) ->
-    key_frame(psk, ?ERX_WPA_KEY_INFO_PAIRWISE bor ?ERX_WPA_KEY_INFO_ACK, Counter, ANonce, 0, <<>>, none).
+message_1(Akm, ANonce, Counter) ->
+    key_frame(Akm, ?ERX_WPA_KEY_INFO_PAIRWISE bor ?ERX_WPA_KEY_INFO_ACK, Counter, ANonce, 0, <<>>, none).
 
-message_3(#{anonce := ANonce, ptk := #{kck := Kck, kek := Kek}, gtk := Gtk}, Counter) ->
-    Plain = <<(wpa2_rsn())/binary, (group_kdes(Gtk, none, none))/binary>>,
+%% Message 3 carries the elements of the access point's beacon and its group keys,
+%% the IGTK too under PMF.
+message_3(#{security := Security}, #{akm := Akm, pmf := Pmf, anonce := ANonce, ptk := #{kck := Kck, kek := Kek},
+                                      gtk := Gtk, igtk := Igtk}, Counter) ->
+    Plain = <<(elements(Security))/binary, (group_kdes(Gtk, Igtk, Pmf))/binary>>,
     Info = ?ERX_WPA_KEY_INFO_PAIRWISE bor ?ERX_WPA_KEY_INFO_ACK bor ?ERX_WPA_KEY_INFO_MIC bor
         ?ERX_WPA_KEY_INFO_INSTALL bor ?ERX_WPA_KEY_INFO_SECURE bor ?ERX_WPA_KEY_INFO_ENCRYPTED,
-    key_frame(psk, Info, Counter, ANonce, 0, wrap(Kek, pad(Plain)), Kck).
+    key_frame(Akm, Info, Counter, ANonce, 0, wrap(Kek, pad(Plain)), Kck).
 
-%% A WPA2 access point's RSN element, as its beacon and message 3 carry it: PSK, no
-%% PMF (the fake chip offers none), sixteen PTKSA replay counters.
-wpa2_rsn() -> rsn(psk, 16#0c).
+%% A protected access point's elements, as its beacon and message 3 carry them, each
+%% with sixteen PTKSA replay counters: WPA2's RSN element of PSK without PMF; WPA3's
+%% of SAE with PMF required (MFPR and MFPC, 0xc0), and an RSNXE of hash-to-element.
+elements(wpa2) -> rsn(psk, 16#0c);
+elements(wpa3) -> <<(rsn(sae, 16#cc))/binary, ?ERX_IEEE80211_EID_RSNXE, 1, ?ERX_IEEE80211_RSNXE_H2E>>.
 
 %%% The frames an access point builds
 
