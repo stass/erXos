@@ -48,7 +48,8 @@ module Erx
     BOARD_NAMES = %w[0123456789abcdef0123456789abcdef 89abcdef0123456789abcdef01234567
                      fedcba9876543210fedcba9876543210].freeze
     BOARD_OPERATIONS = %w[wake-same-cpu trigger-take park-deadline].freeze
-    FOUND = { build: '00c0ffee00c0ffee', index: 'ab' * 32 }.freeze
+    # The banner of the build the board returns to after a walk, its card.
+    CARD = { build: '00c0ffee00c0ffee', index: 'ab' * 32 }.freeze
     BENCH_BUILD = { build: '1234567890abcdef', index: 'cd' * 32 }.freeze
     # What the bootloader and the firmware print before each boot's kernel.
     FIRMWARE_LINES = ['RPi: BOOTLOADER release VERSION:a1b2c3d4 DATE: 2026/01/01', 'HTTP: GET boot.sig',
@@ -62,8 +63,7 @@ module Erx
         sets: [BoardFiles::BootSet.new(directory: 'build/bench-board/wake', record_sha256: 'ee' * 32, root_flags: [])],
         entries: BOARD_NAMES.each.with_index(1).map do |name, position|
           BoardFiles::Entry.new(position: position, name: name, set: 0, image_sha256: format('%064x', position))
-        end,
-        return_identity: BoardFiles::Identity.new(**FOUND)
+        end
       )
     end
 
@@ -95,7 +95,7 @@ module Erx
     end
 
     # A board log of the three entries and the return's boot, in serial's line ends.
-    def board_lines = [*BOARD_NAMES.flat_map { |name| entry_lines(name) }, *FIRMWARE_LINES, banner(**FOUND), 'erXos']
+    def board_lines = [*BOARD_NAMES.flat_map { |name| entry_lines(name) }, *FIRMWARE_LINES, banner(**CARD), 'erXos']
     def board_log(lines = board_lines) = lines.map { |text| "#{text}\r\n" }.join
 
     # A valid line for operation, ending with its checksum: samples spread over a few

@@ -105,7 +105,7 @@ class BoardTypedTest < Minitest::Test
       name = @names.call[@booted]
       # The machine ends a boot on a line of its own, whatever the console held.
       say("\r\nerx: end reset") unless @booted.zero?
-      say(Fuzz.banner(**(name ? Fuzz::BENCH_BUILD : Fuzz::FOUND)))
+      say(Fuzz.banner(**(name ? Fuzz::BENCH_BUILD : Fuzz::CARD)))
       late_after.each { |text| say(text) }
       return unless name
 
@@ -510,7 +510,7 @@ class BoardTypedTest < Minitest::Test
   # the session's banner, wherever the cut falls.
   def test_the_run_line_is_typed_once_at_the_sessions_banner_however_the_reads_are_cut
     name = '0' * 32
-    plan = Erx::BoardWalk::Plan.new(names: [name], identities: [BENCH], return_identity: nil,
+    plan = Erx::BoardWalk::Plan.new(names: [name], identities: [BENCH],
                                     deadlines: Erx::BoardWalk::Deadlines.new(boot_seconds: 180, end_seconds: 600, return_seconds: 180,
                                                                              session_seconds: 120),
                                     byte_limit: Erx::BenchRecord::LOG_BYTES,

@@ -118,7 +118,7 @@ module Erx
         own = of.(entry).twice ? ''.b : own(bytes, kept, of.(entry))
         boot(entry, slice, kept: kept, named: of.(entry), asked: asked.fetch(entry.set), walk: walk).with(own: own)
       end
-      Read.new(boots: boots, returned: walk ? walk.returned : returned(kept, of.(queue.entries.last), queue))
+      Read.new(boots: boots, returned: walk ? walk.returned : returned(kept, of.(queue.entries.last)))
     end
 
     # The bytes of serial, one boot's log, from its first naming line to the end of its
@@ -281,17 +281,10 @@ module Erx
     end
 
     # What the log shows the board booted after the last entry: the first banner after
-    # its last naming line, held to the queue's return identity.
-    def returned(kept, last, queue)
+    # its last naming line, of the card's build, which the host does not know.
+    def returned(kept, last)
       banner = last.naming.last && kept.drop(last.naming.last + 1).find { |line| line.kind == :banner }
-      return BoardFiles::Returned.new(status: 'not_seen') if banner.nil?
-      return BoardFiles::Returned.new(status: 'unknown') if queue.return_identity.nil?
-
-      found = BANNER.match(banner.text)
-      identity = BoardFiles::Identity.new(build: found[:build], index: found[:index])
-      return BoardFiles::Returned.new(status: 'booted') if identity == queue.return_identity
-
-      BoardFiles::Returned.new(status: 'unexpected', identity: identity)
+      BoardFiles::Returned.new(status: banner ? 'unknown' : 'not_seen')
     end
 
     private_class_method :ready_address, :kept, :named, :own, :stop, :boot, :typed, :left?, :not_run, :returned

@@ -1250,9 +1250,9 @@ with `--http DIR` the served link that `tools/erx netboot --http` stages and
    its record, each entry's image made and signed, and the last entry the
    way back, an entry with no pair. It writes the queue's file beside the
    log ([Importing a log](#importing-a-log)). The found target is only
-   read, to be restored at the end; the queue names no return identity,
-   because the way back boots the card, whose build the walk cannot name
-   beforehand.
+   read, to refuse a queue an earlier run left; the walk names no build
+   it returns to, because the way back boots the card, whose build the
+   walk cannot name beforehand.
 2. It opens the console, a serial device set to 115,200 baud or a TCP
    port that serves it, such as a Glasgow UART applet's, which it reads
    directly, and starts the log. Over
@@ -1281,7 +1281,7 @@ with `--http DIR` the served link that `tools/erx netboot --http` stages and
    A console that cannot be written is closed, and the walk ends with its
    console closed.
 4. **Each line it reads** goes to `BoardWalk`, a pure function of the
-   queue's names, its return identity if the queue names one, the walk's
+   queue's names, the walk's
    state and the line's kind, which answers what the line means for the walk:
 
    | The walk reads | It does |
@@ -1290,7 +1290,7 @@ with `--http DIR` the served link that `tools/erx netboot --http` stages and
    | a `done` or `deadline` line naming the entry that has begun | the entry has ended; the boot deadline starts for the next one, or for the return after the last |
    | a line naming an entry that has ended, or no entry of the queue | the walk ends: the board booted an entry again, which only a restarted server can make it do |
    | `erx: end off` | the walk ends: the board has halted, and its power needs cycling |
-   | a banner after the last entry has ended | the return: `unknown`, because the queue names no return identity (a queue that names one, as an imported earlier walk's does, gives `booted` when the banner names it and `unexpected` when it names another build) |
+   | a banner after the last entry has ended | the return: `unknown`, whatever build the banner names, because the way back boots the card, whose build the host does not know |
    | the end deadline passing | the entry's unreported cells are `timed_out`; the walk ends: the board hangs below the bench root, or below a system set's `erx_bench_boot` ([The system set](#the-system-set)), whose own deadline would have ended the boot, and its power needs cycling |
    | the boot deadline passing | the walk ends: no line of the next entry came. A banner read meanwhile says what the board did: one of the next entry's set, a hang below the bench root, whose power needs cycling; one of another build, what the board runs instead, such as the card it fell back to, which runs until it is reset |
    | the return deadline passing | the return is `not_seen` |
@@ -1391,9 +1391,7 @@ of its record and makes the comparison inconclusive:
   apart: `restored`, whether the link was removed at the run's end (on
   the host), and `returned`, what the board booted
   after the last entry (`unknown` when a banner came, `not_seen` when
-  none did; `booted` and `unexpected` with the banner's build and index
-  hash appear only in an imported walk whose queue names a return
-  identity);
+  none did);
 * **boots**: each of the set's entries, at its position in the queue,
   with its name and `boot.img` SHA-256, the walk's outcome for it and
   how it ended, its clock and its cells, which `BoardLog` judges from
@@ -5597,7 +5595,7 @@ fault that must fail it:
 | the board's set | the `nullcall` set's `kernel8.img` starts with the board's own first stage and boots in QEMU's `raspi4b` model under TCG, as the `raspi4b` suite boots the card, with `erx.arg=` and a name on its command line: the banner names the set's build and index hash, the root's naming lines carry the name, every declared cell reports between two of them, and the last line is `erx: end reset`; the model's numbers are not recorded, since the model is no environment | the main build's first stage packed instead: no banner appears before the boot's deadline; the root built to end with `ASKED_OFF`: the judge refuses the boot's end as `erx: end off` |
 | the guest's deadline | a `nullcall` build seeded to spin forever once it has reported its first cell, at a 20 s guest deadline, prints `erx: bench: boot NAME deadline` and `erx: end reset` by itself; the cell it reported is `rejected`, as the boot has no `CLOCK` line, and every later one `timed_out` | the deadline thread not started: QEMU's own deadline ends the boot, no deadline line appears, and the test fails; `make check-native-seeds` boots it (`test/integration/native_seeds_test.rb`) |
 | the boot server (its decision, exhaustive over a fake bootloader's requests and the link's changes) | against a queue of three entries, four downloads take entries 1, 2, 3 and 3; a `boot.sig` request repeated before its image takes the same entry; a change of the link between a download's two requests leaves its image that of its signature's entry; a request for any other name, a `private.pem` placed in an entry among them, and a `boot.img` request with no download begun, are 404; and over every sequence of up to eight requests and changes, every image sent whole is that of the signature sent before it | the image opened at its own request: the change between the requests sends entry 2's image after entry 1's signature; the cursor moved at the signature's request: the repeated request skips entry 2; the name check widened to any file name: `private.pem` is served |
-| the walk (`BoardWalk`, exhaustive over its closed set of events: a naming line of each entry, a `done` and a `deadline` line, a repeated name, a banner of the return identity and of another build, `erx: end off`, each deadline, the byte limit, the console closing) | `[A, A, A, back]` and `[A, B, A, B, A, B, back]` run each entry in order and end `unknown` on the banner after the last entry; a queue that names a return identity ends `booted` on that build's banner and `unexpected` on another's; an entry skipped is `not_run` and the walk goes on; a repeated name ends the walk; and over every sequence of up to eight events the walk ends within the queue's deadlines and removes the link exactly once | the end deadline restarted at every naming line of the entry: a board that prints its name each minute keeps the walk past its bound; the return taken from any banner: another build's banner after the last entry of a queue that names a return identity is `booted` |
+| the walk (`BoardWalk`, exhaustive over its closed set of events: a naming line of each entry, a `done` and a `deadline` line, a repeated name, a banner of the card's build and of another, `erx: end off`, each deadline, the byte limit, the console closing) | `[A, A, A, back]` and `[A, B, A, B, A, B, back]` run each entry in order and end `unknown` on the banner after the last entry; an entry skipped is `not_run` and the walk goes on; a repeated name ends the walk; and over every sequence of up to eight events the walk ends within the queue's deadlines and removes the link exactly once | the end deadline restarted at every naming line of the entry: a board that prints its name each minute keeps the walk past its bound |
 | the board log (`BoardLog`) | a log of three entries, with the bootloader's and the firmware's lines between them, gives three boots with their cells; a dropout over entry 1's `done` line and entry 2's first naming line leaves entry 2's first cell to no boot, its other cells to entry 2 and entry 1's as they were; a `WINDOW` line between one entry's names is that entry's; a log cut inside entry 3 gives its unreported cells `not_run`, `the log ends before its boot did`, without the walk's outcomes and `timed_out` with its end deadline; the fuzz target of the bench lines' reader takes board logs as seeds and runs its budget clean | lines placed by the nearest naming line before them: entry 2's first cell is judged in entry 1's boot; the cut boot taken as timed out without the walk's outcome: its cells are `timed_out` |
 | the queue (`Netboot.prepare` and `point`, HTTP form) | two sets and four entries, the way back an empty entry last: each set is copied once, each entry's `boot.img` holds its set's files byte for byte (`FatVolume` reads back `kernel8.img`'s placement and every root file with a short name, `cmdline.txt` among them; the test extracts the rest with fsimg) and a `cmdline.txt` ending ` erx.arg=` and its name, each `boot.sig` verifies against the key's public half, the names differ, and the last entry holds no pair, so the server answers it 404; `point` at the queue and back leaves the found target's files unchanged and named by the link | the last entry given a pair: the server answers it instead of 404; the found target removed as a stale sibling at `point`, as `stage` removes them: the point back fails |
 | the signing key | a mode-0600 regular file of the user signs; the same key through a symbolic link, at mode 0640, and a directory are each refused, naming which, and no refusal holds a byte of the file | the file opened following links: the linked key signs; the permission test dropped: the mode-0640 key signs |

@@ -411,7 +411,7 @@ module Erx
 
     def ended(directory, queue, walk)
       BoardFiles.write_walk(directory, walk)
-      after = %w[booted unexpected unknown].include?(walk.returned.status) ? reading_once_answered : Reading.new(taken: 'after', text: nil)
+      after = walk.returned.status == 'unknown' ? reading_once_answered : Reading.new(taken: 'after', text: nil)
       @record.call(Ran.new(directory: directory, queue: queue, walk: walk, before: @before, after: after))
     end
 
@@ -452,7 +452,7 @@ module Erx
           BoardFiles::Entry.new(position: position, name: name, set: records.index(entry.record),
                                 image_sha256: Digest::SHA256.file(File.join(queue_path, position.to_s, NetbootEntry::IMAGE)).hexdigest)
         end,
-        return_identity: nil, wrk_sha256: @peer&.wrk_sha256
+        wrk_sha256: @peer&.wrk_sha256
       )
     end
 
@@ -464,7 +464,7 @@ module Erx
       guest = entries.map(&:deadline_seconds).max
       steps = (names.map { |name| SystemBench.steps(benchmark, cpus: @cpus, boot_name: name) } if
         entries.any?(&:typed))
-      BoardWalk::Plan.new(names: names, identities: entries.map(&:identity), return_identity: nil,
+      BoardWalk::Plan.new(names: names, identities: entries.map(&:identity),
                           deadlines: BoardWalk::Deadlines.new(boot_seconds: @boot_seconds,
                                                               end_seconds: guest + NativeBench::DEADLINE_MARGIN_SECONDS,
                                                               return_seconds: @boot_seconds,

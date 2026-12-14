@@ -119,13 +119,12 @@ module Erx
     # read and nil when none was; how the walk ended and whether the link was restored,
     # nil without the walk; and what the board returned to (BoardLog's read).
     def run(queue:, walk:, read:, readings:, started_by:, arm_clock_hz:)
-      returned = read.returned
       BenchRecord::Run.new(
         date: Time.iso8601(queue.date).utc, started_by: started_by, load: nil, host_cpus: nil, reused_from: nil,
         details: { CardSettings::CLOCK_KEY => arm_clock_hz,
                    'sensors' => readings.transform_values { |text| text&.each_line&.map { |line| LineEscape.escape(line.chomp) } },
                    'ending' => walk&.ending, 'restored' => walk&.restored,
-                   'returned' => { 'status' => returned.status, 'identity' => returned.identity&.to_h&.transform_keys(&:to_s) } }
+                   'returned' => { 'status' => read.returned.status } }
       )
     end
 

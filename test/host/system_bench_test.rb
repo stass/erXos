@@ -78,8 +78,7 @@ class SystemBenchTest < Minitest::Test
       benchmark: 'blk', date: '2026-11-28T00:15:00Z', sets: [set],
       entries: [FIRST, SECOND].each.with_index(1).map do |name, position|
         Erx::BoardFiles::Entry.new(position: position, name: name, set: 0, image_sha256: format('%064x', position))
-      end,
-      return_identity: Erx::BoardFiles::Identity.new(**Fuzz::FOUND)
+      end
     )
   end
 
@@ -95,10 +94,10 @@ class SystemBenchTest < Minitest::Test
   # Two blk boots, each with its own clock, then the return, whose system logs a start
   # line of a third.
   def log = Fuzz.board_log([*entry_lines(FIRST, 50_000_000), *entry_lines(SECOND, 25_000_000),
-                            *Fuzz::FIRMWARE_LINES, Fuzz.banner(**Fuzz::FOUND), driver_line(41_666_666)])
+                            *Fuzz::FIRMWARE_LINES, Fuzz.banner(**Fuzz::CARD), driver_line(41_666_666)])
 
   def walk = Erx::BoardFiles::Walk.new(outcomes: %w[ended ended], ending: 'returned', restored: true,
-                                       returned: Erx::BoardFiles::Returned.new(status: 'booted'))
+                                       returned: Erx::BoardFiles::Returned.new(status: 'unknown'))
 
   def recorded(walk)
     Erx::BoardRecord.recorded(log, queue: queue(set_directory), walk: walk, readings: { 'before' => nil, 'after' => nil },

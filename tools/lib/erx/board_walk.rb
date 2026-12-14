@@ -46,13 +46,12 @@ module Erx
       def initialize(boot_seconds:, end_seconds:, return_seconds:, session_seconds: nil) = super
     end
     # The walk's subject: the bench entries' boot names in queue order, the identity each
-    # one's set's banner names (BoardFiles::Identity, nil when unknown), the way back's
-    # return identity (nil when unknown), the deadlines, a boot's byte limit, and each
+    # one's set's banner names (BoardFiles::Identity, nil when unknown), the deadlines, a boot's byte limit, and each
     # entry's steps (SystemBench::Step: after, :session or :erlang, and line), nil for a
     # walk whose entries type nothing, and whether a typed run's READY line starts the Mac
     # client (the wire rows).
-    Plan = Data.define(:names, :identities, :return_identity, :deadlines, :byte_limit, :steps, :peer) do
-      def initialize(names:, identities:, return_identity:, deadlines:, byte_limit:, steps: nil, peer: false) = super
+    Plan = Data.define(:names, :identities, :deadlines, :byte_limit, :steps, :peer) do
+      def initialize(names:, identities:, deadlines:, byte_limit:, steps: nil, peer: false) = super
 
       def typed?(position) = !steps.nil? && !steps.fetch(position).empty?
     end
@@ -192,7 +191,7 @@ module Erx
     # What a counted line means for the walk (docs/design-bench.md, "The walk", item 4).
     def read(plan, state, kept, at)
       case kept&.kind
-      in :banner then banner(plan, state, kept)
+      in :banner then banner(state, kept)
       in :end then kept.form == 'off' ? finish(state, 'halted') : state
       in :naming if kept.name then named(plan, state, plan.names.index(kept.name), kept.form, at)
       in :session then banner_read(plan, state.with(session: true), :session, at)
@@ -213,11 +212,12 @@ module Erx
       state.with(act: act(state, :peer, address), peered: true)
     end
 
-    def banner(plan, state, kept)
-      identity = identity(kept)
+    # The way back boots the card, whose build the host does not know: any banner after the
+    # last entry is an unknown return.
+    def banner(state, kept)
       case state.phase
-      in :waiting then state.with(seen: identity, session: false, tail: nil)
-      in :returning then finish(state, 'returned', returned: returned(plan, identity))
+      in :waiting then state.with(seen: identity(kept), session: false, tail: nil)
+      in :returning then finish(state, 'returned', returned: BoardFiles::Returned.new(status: 'unknown'))
       in :running then state
       end
     end
@@ -310,17 +310,8 @@ module Erx
       BoardFiles::Identity.new(build: found[:build], index: found[:index])
     end
 
-    def returned(plan, identity)
-      return BoardFiles::Returned.new(status: 'unknown') if plan.return_identity.nil?
-      return BoardFiles::Returned.new(status: 'booted') if identity == plan.return_identity
-
-      BoardFiles::Returned.new(status: 'unexpected', identity: identity)
-    end
-
     def returned_said(returned)
       case returned.status
-      in 'booted' then 'the board booted the return identity'
-      in 'unexpected' then "the board booted another build, #{returned.identity.build} index #{returned.identity.index}"
       in 'unknown' then 'the board booted a build, its card, whose identity the host does not know'
       in 'not_seen' then 'no banner came within the return deadline'
       end
@@ -337,6 +328,6 @@ module Erx
     end
 
     private_class_method :ends_with_expiry?, :expire, :count, :limited, :read, :banner, :named, :running_named, :typed_begun, :banner_read, :ready,
-                         :typed_step, :act, :ended, :finish, :identity, :returned, :returned_said, :boot_deadline_said
+                         :typed_step, :act, :ended, :finish, :identity, :returned_said, :boot_deadline_said
   end
 end

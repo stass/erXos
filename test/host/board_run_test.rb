@@ -90,7 +90,7 @@ class BoardRunTest < Minitest::Test
     queue
   end
 
-  def walk_board(interrupt_at: nil, runs: 2, found: Fuzz::FOUND, takes: true)
+  def walk_board(interrupt_at: nil, runs: 2, found: Fuzz::CARD, takes: true)
     clock = -> { @now += 1 }
     board = Erx::BoardRun.new(
       root: @root, www: @link, shell: @shell, prepare: method(:prepare),
@@ -110,7 +110,6 @@ class BoardRunTest < Minitest::Test
     File.write(File.join(@found, '1', Erx::NetbootEntry::IMAGE), 'image')
     walk = walk_board
     assert_equal ['returned', 'unknown', true], [walk.ending, walk.returned.status, @prepared.last.fetch(:way_back)]
-    assert_nil Erx::BoardFiles.read_queue(File.join(run_directory, Erx::BoardFiles::QUEUE)).return_identity
   end
 
   def test_a_walk_writes_its_queue_and_walk_beside_the_log_and_removes_the_link

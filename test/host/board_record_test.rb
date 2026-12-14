@@ -62,13 +62,13 @@ class BoardRecordTest < Minitest::Test
       entries: Fuzz::BOARD_NAMES.zip(set_of).each.with_index(1).map do |(name, set), position|
         Erx::BoardFiles::Entry.new(position: position, name: name, set: set, image_sha256: format('%064x', position))
       end,
-      return_identity: Erx::BoardFiles::Identity.new(**Fuzz::FOUND), wrk_sha256: wrk_sha256
+      wrk_sha256: wrk_sha256
     )
   end
 
   def walk(outcomes = %w[ended ended ended], clients: nil)
     Erx::BoardFiles::Walk.new(outcomes: outcomes, ending: 'returned', restored: true,
-                              returned: Erx::BoardFiles::Returned.new(status: 'booted'), clients: clients)
+                              returned: Erx::BoardFiles::Returned.new(status: 'unknown'), clients: clients)
   end
 
   def recorded(queue, walk: walk(), log: Fuzz.board_log, readings: { 'before' => "cpu_temp 41.2\n", 'after' => nil })
@@ -97,7 +97,7 @@ class BoardRecordTest < Minitest::Test
                    'root_flags' => ['-DERX_BENCH_DEADLINE_S=60u'], 'compiler' => COMPILER }, record.subject.details)
     assert_equal Time.utc(2026, 11, 25, 0, 15, 0), record.run.date
     assert_equal({ 'before' => ['cpu_temp 41.2'], 'after' => nil }, record.run.details.fetch('sensors'))
-    assert_equal ['returned', true, { 'status' => 'booted', 'identity' => nil }],
+    assert_equal ['returned', true, { 'status' => 'unknown' }],
                  record.run.details.values_at('ending', 'restored', 'returned')
     # Each boot's log is its slice of the console, and the slices are the whole log.
     assert_equal Fuzz.board_log.b, made.first.logs.map { |logs| logs.fetch(:serial) }.join
@@ -142,7 +142,7 @@ class BoardRecordTest < Minitest::Test
   def test_an_import_without_the_walk_records_its_run_facts_as_unknown
     record = recorded(queue([set_directory('wake', kernel: '11' * 32)], [0, 0, 0]), walk: nil,
                                                                                    readings: { 'before' => nil, 'after' => nil }).first.record
-    assert_equal [nil, nil, { 'status' => 'booted', 'identity' => nil }], record.run.details.values_at('ending', 'restored', 'returned')
+    assert_equal [nil, nil, { 'status' => 'unknown' }], record.run.details.values_at('ending', 'restored', 'returned')
     assert_equal 1_500_000_000, record.run.details.fetch('arm_clock_hz')
     assert_equal [nil, nil, nil], record.boots.map { |boot| boot.details.fetch('outcome') }
   end
@@ -233,7 +233,7 @@ class BoardRecordTest < Minitest::Test
     FileUtils.mkdir_p(directory)
     Erx::BoardFiles.write_queue(directory, queue([one], [0, 0, 0]))
     log = File.join(directory, 'console.log')
-    File.write(log, Fuzz.board_log([*Fuzz::FIRMWARE_LINES, Fuzz.banner(**Fuzz::FOUND), 'erXos']))
+    File.write(log, Fuzz.board_log([*Fuzz::FIRMWARE_LINES, Fuzz.banner(**Fuzz::CARD), 'erXos']))
     error = assert_raises(Erx::Error) do
       Erx::BoardRecord.import('wake', environment: 'pi4-4gb-erxos', queue: File.join(directory, 'queue.json'), log: log, root: @scratch, history: @scratch)
     end
@@ -249,7 +249,7 @@ class BoardRecordTest < Minitest::Test
   def test_a_walk_of_ten_entries_is_read_whole
     one = set_directory('wake', kernel: '11' * 32)
     entries = (1..10).map { |position| Erx::BoardFiles::Entry.new(position: position, name: format('%032x', position), set: 0, image_sha256: format('%064x', position)) }
-    walked = Erx::BoardFiles::Queue.new(benchmark: 'wake', date: '2026-11-25T00:15:00Z', sets: [one], entries: entries, return_identity: nil)
+    walked = Erx::BoardFiles::Queue.new(benchmark: 'wake', date: '2026-11-25T00:15:00Z', sets: [one], entries: entries)
     directory = File.join(@scratch, 'walk')
     FileUtils.mkdir_p(directory)
     Erx::BoardFiles.write_queue(directory, walked)
@@ -264,7 +264,7 @@ class BoardRecordTest < Minitest::Test
   def test_a_queue_with_a_date_that_is_no_time_is_refused
     assert_raises(Erx::Error) do
       Erx::BoardFiles::Queue.new(benchmark: 'wake', date: '2026-13-45T99:99:99Z', sets: queue([set_directory('w', kernel: '11' * 32)], [0, 0, 0]).sets,
-                                 entries: queue([set_directory('v', kernel: '11' * 32)], [0, 0, 0]).entries, return_identity: nil)
+                                 entries: queue([set_directory('v', kernel: '11' * 32)], [0, 0, 0]).entries)
     end
   end
 

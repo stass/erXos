@@ -18,14 +18,13 @@ require_relative '../../tools/lib/erx/system_bench'
 class BoardWalkTest < Minitest::Test
   Fuzz = Erx::BenchLineFuzz
   Walk = Erx::BoardWalk
-  FOUND = Erx::BoardFiles::Identity.new(**Fuzz::FOUND)
   BENCH = Erx::BoardFiles::Identity.new(**Fuzz::BENCH_BUILD)
   OTHER = { build: 'feedfacefeedface', index: 'ef' * 32 }.freeze
   DEADLINES = Walk::Deadlines.new(boot_seconds: 180, end_seconds: 600, return_seconds: 180)
 
-  def plan(names = Fuzz::BOARD_NAMES, identities: [BENCH] * names.size, return_identity: FOUND, deadlines: DEADLINES,
+  def plan(names = Fuzz::BOARD_NAMES, identities: [BENCH] * names.size, deadlines: DEADLINES,
            byte_limit: Erx::BenchRecord::LOG_BYTES)
-    Walk::Plan.new(names: names, identities: identities, return_identity: return_identity, deadlines: deadlines,
+    Walk::Plan.new(names: names, identities: identities, deadlines: deadlines,
                    byte_limit: byte_limit)
   end
 
@@ -36,10 +35,10 @@ class BoardWalkTest < Minitest::Test
     lines.each.with_index(1).reduce(Walk.start(plan, at: 0)) { |state, (text, at)| Walk.step(plan, state, line(text, at: at)) }
   end
 
-  def test_three_entries_of_one_set_run_in_order_and_end_booted_on_the_found_pairs_banner
+  def test_three_entries_of_one_set_run_in_order_and_end_unknown_on_the_cards_banner
     state = walked(Fuzz.board_lines)
     assert_predicate state, :ended?
-    assert_equal ['returned', %w[ended ended ended], 'booted'], [state.ending, state.outcomes, state.returned.status]
+    assert_equal ['returned', %w[ended ended ended], 'unknown'], [state.ending, state.outcomes, state.returned.status]
     assert_equal 'returned', Walk.walk(state, restored: true).ending
   end
 
@@ -50,14 +49,14 @@ class BoardWalkTest < Minitest::Test
       Fuzz.entry_lines(name).map { |text| text.start_with?('erx: boot image') ? Fuzz.banner(**(index.odd? ? OTHER : Fuzz::BENCH_BUILD)) : text }
     end
     paired = plan(names, identities: [BENCH, other] * 3)
-    state = walked([*lines, Fuzz.banner(**Fuzz::FOUND)], plan: paired)
-    assert_equal ['returned', ['ended'] * 6, 'booted'], [state.ending, state.outcomes, state.returned.status]
+    state = walked([*lines, Fuzz.banner(**Fuzz::CARD)], plan: paired)
+    assert_equal ['returned', ['ended'] * 6, 'unknown'], [state.ending, state.outcomes, state.returned.status]
   end
 
   def test_an_entry_skipped_is_not_run_and_the_walk_goes_on
     first, _second, third = Fuzz::BOARD_NAMES
-    state = walked([*Fuzz.entry_lines(first), *Fuzz.entry_lines(third), Fuzz.banner(**Fuzz::FOUND)])
-    assert_equal ['returned', %w[ended not_run ended], 'booted'], [state.ending, state.outcomes, state.returned.status]
+    state = walked([*Fuzz.entry_lines(first), *Fuzz.entry_lines(third), Fuzz.banner(**Fuzz::CARD)])
+    assert_equal ['returned', %w[ended not_run ended], 'unknown'], [state.ending, state.outcomes, state.returned.status]
   end
 
   def test_an_entry_whose_next_began_first_ended_unseen
@@ -96,16 +95,13 @@ class BoardWalkTest < Minitest::Test
     assert_equal 610, state.deadline
   end
 
-  def test_the_return_is_the_found_pairs_only_when_its_banner_names_the_found_identity
-    other = walked([*Fuzz.board_lines.take_while { |text| text != Fuzz.banner(**Fuzz::FOUND) }, Fuzz.banner(**OTHER)])
-    assert_equal ['returned', 'unexpected', Erx::BoardFiles::Identity.new(**OTHER)],
-                 [other.ending, other.returned.status, other.returned.identity]
-    unknown = walked(Fuzz.board_lines, plan: plan(return_identity: nil))
-    assert_equal 'unknown', unknown.returned.status
+  def test_the_return_is_unknown_whatever_build_its_banner_names
+    other = walked([*Fuzz.board_lines.take_while { |text| text != Fuzz.banner(**Fuzz::CARD) }, Fuzz.banner(**OTHER)])
+    assert_equal %w[returned unknown], [other.ending, other.returned.status]
   end
 
   def test_no_banner_within_the_return_deadline_is_not_seen
-    lines = Fuzz.board_lines.take_while { |text| text != Fuzz.banner(**Fuzz::FOUND) }
+    lines = Fuzz.board_lines.take_while { |text| text != Fuzz.banner(**Fuzz::CARD) }
     state = walked(lines)
     state = Walk.step(plan, state, Walk::Quiet.new(at: lines.size + 180))
     assert_equal %w[returned not_seen], [state.ending, state.returned.status]
@@ -152,7 +148,7 @@ class BoardWalkTest < Minitest::Test
   SMALL = Walk::Deadlines.new(boot_seconds: 10, end_seconds: 20, return_seconds: 10)
   A, B = Fuzz::BOARD_NAMES
   TEXTS = ["erx: bench: boot #{A}", "erx: bench: boot #{A} done", "erx: bench: boot #{A} deadline", "erx: bench: boot #{B}",
-           "erx: bench: boot #{B} done", "erx: bench: boot #{'0' * 32}", Fuzz.banner(**Fuzz::FOUND), Fuzz.banner(**OTHER),
+           "erx: bench: boot #{B} done", "erx: bench: boot #{'0' * 32}", Fuzz.banner(**Fuzz::CARD), Fuzz.banner(**OTHER),
            'erx: end off', 'erx: end reset'].freeze
   STEP_SECONDS = 19
 
@@ -193,7 +189,7 @@ class BoardWalkTest < Minitest::Test
                  [Step.new(after: :session, line: 'erx_peer_bench posix 4')]].freeze
 
   def typed_plan(deadlines: TYPED_SMALL, byte_limit: Erx::BenchRecord::LOG_BYTES)
-    Walk::Plan.new(names: [A, B], identities: [BENCH, BENCH], return_identity: FOUND, deadlines: deadlines,
+    Walk::Plan.new(names: [A, B], identities: [BENCH, BENCH], deadlines: deadlines,
                    byte_limit: byte_limit, steps: TYPED_STEPS)
   end
 

@@ -47,7 +47,7 @@ class BoardLogTest < Minitest::Test
     assert read.boots[1].log.start_with?("#{Fuzz::FIRMWARE_LINES.first}\r\n")
     assert read.boots[0].log.end_with?("erx: bench: boot #{FIRST} done\r\nerx: end reset\r\n")
     assert read.boots[2].log.end_with?("erXos\r\n")
-    assert_equal 'booted', read.returned.status
+    assert_equal 'unknown', read.returned.status
   end
 
   def test_a_dropout_over_one_entrys_end_and_the_next_ones_start_loses_only_the_cell_it_brackets
@@ -120,10 +120,8 @@ class BoardLogTest < Minitest::Test
     lines = Fuzz.board_lines
     other = Fuzz.banner(build: 'feedfacefeedface', index: '01' * 32)
     read = read(lines[0...-2] + [other, 'erXos'])
-    assert_equal 'unexpected', read.returned.status
-    assert_equal 'feedfacefeedface', read.returned.identity.build
-    unknown = Erx::BoardFiles::Queue.new(**Fuzz.board_queue.to_h, return_identity: nil)
-    assert_equal 'unknown', read(queue: unknown).returned.status
+    assert_equal 'unknown', read.returned.status
+    assert_equal 'not_seen', read(lines[0...-2]).returned.status
   end
 
   def test_a_log_larger_than_its_queue_allows_is_refused
