@@ -3,7 +3,7 @@
 # frozen_string_literal: true
 
 require 'minitest/autorun'
-require_relative '../../tools/fuzz/run_pack'
+require_relative '../../tools/lib/erx/pack_fuzz'
 require_relative '../../tools/lib/erx/checks'
 require_relative '../../tools/lib/erx/core_archive'
 require_relative '../../tools/lib/erx/fuzz_drivers'

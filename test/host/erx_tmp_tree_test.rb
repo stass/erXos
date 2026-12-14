@@ -7,7 +7,7 @@ require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
-require_relative '../../tools/fuzz/run_pack'
+require_relative '../../tools/lib/erx/pack_fuzz'
 require_relative '../../tools/lib/erx/sanitizer_environment'
 
 # /tmp's tree in C (liberx/erx_tmp_tree.c, docs/design-file-requests.md, "Trees") against

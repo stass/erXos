@@ -6,7 +6,7 @@ require 'fileutils'
 require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
-require_relative '../../tools/fuzz/run_pack'
+require_relative '../../tools/lib/erx/pack_fuzz'
 require_relative '../../tools/lib/erx/sanitizer_environment'
 require_relative '../fixtures/generated_tree'
 

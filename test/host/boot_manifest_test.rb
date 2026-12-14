@@ -13,7 +13,7 @@ require_relative '../../tools/lib/erx/abi'
 require_relative '../../tools/lib/erx/manifest'
 require_relative '../../tools/lib/erx/manifest_edit'
 require_relative '../fixtures/generated_tree'
-require_relative '../../tools/fuzz/manifest_seeds'
+require_relative '../fixtures/manifest_seeds'
 
 # erx-gate: sanitizers
 

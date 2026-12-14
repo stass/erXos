@@ -8,7 +8,7 @@ require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/generated_tree'
 require_relative '../../tools/lib/erx/board_tree'
-require_relative '../../tools/fuzz/run_pack'
+require_relative '../../tools/lib/erx/pack_fuzz'
 
 # erx-gate: sanitizers
 

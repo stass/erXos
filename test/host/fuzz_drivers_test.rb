@@ -29,15 +29,13 @@ class FuzzDriversTest < Minitest::Test
     commands
   end
 
-  def helper?(path) = File.foreach(path).any? { |line| line.chomp == '# erx-gate: fuzz helper' }
-
   def test_check_fuzz_runs_every_fuzz_driver
     run_scripts = check_fuzz_commands.filter_map do |command|
       script = command.fetch(:argv)[1]
       script.delete_prefix("#{Erx::ROOT}/") if command.fetch(:argv)[0] == RbConfig.ruby
     end
     drivers = DIRECTORIES.flat_map { |directory| Dir.glob("#{directory}/*.rb", base: Erx::ROOT) }
-                         .reject { |path| path.end_with?('_target.rb') || helper?(File.join(Erx::ROOT, path)) }
+                         .reject { |path| path.end_with?('_target.rb') }
     assert_empty drivers.sort - run_scripts, 'fuzz drivers check-fuzz never runs'
   end
 
@@ -59,11 +57,11 @@ class FuzzDriversTest < Minitest::Test
   end
 
   # Adding a driver is adding its file: each kind's command, deadline and
-  # name follow from its one line; helpers and native declarations run nothing.
+  # name follow from its one line; native declarations run nothing.
   def test_each_declared_driver_is_planned_from_its_own_line
     runs = plan('new_parser.rb' => "# erx-gate: fuzz seeded deadline=420\n",
                 'clock_fuzz.rb' => "# erx-gate: fuzz timed\n",
-                'rules_fuzz.rb' => "# erx-gate: fuzz fixed\n", 'seeds.rb' => "# erx-gate: fuzz helper\n",
+                'rules_fuzz.rb' => "# erx-gate: fuzz fixed\n",
                 'lane_target.rb' => "Erx::PackFuzz.declare_target\n")
     assert_equal [
       Erx::FuzzDrivers::Run.new('fuzz-clock', 'tools/fuzz/clock_fuzz.rb', %w[--seconds 5 --seed 9], 35),
@@ -91,6 +89,12 @@ class FuzzDriversTest < Minitest::Test
     assert_refused({ 'erx_new.rb' => "# erx-gate: fuzz fixed\n# erx-gate: fuzz fixed\n" },
                    'has 2 `# erx-gate: fuzz` lines')
     assert_refused({ 'erx_new.rb' => "# erx-gate: fuzzy seeded deadline=9\n" }, 'has 0 `# erx-gate: fuzz` lines')
+  end
+
+  # A library lives outside the driver directories, so no file in them can
+  # leave the gate by calling itself a helper.
+  def test_a_file_declaring_itself_a_helper_is_refused
+    assert_refused({ 'seeds.rb' => "# erx-gate: fuzz helper\n" }, 'tools/fuzz/seeds.rb declares kind "helper"')
   end
 
   def test_malformed_declarations_are_refused

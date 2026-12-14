@@ -1,13 +1,12 @@
 # Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
-# erx-gate: fuzz helper
 
-require_relative '../lib/erx/display_domain'
-require_relative '../lib/erx/platform'
-require_relative '../../test/fixtures/manifest_context'
-require_relative '../lib/erx/abi'
-require_relative '../lib/erx/manifest'
+require_relative '../../tools/lib/erx/display_domain'
+require_relative '../../tools/lib/erx/platform'
+require_relative 'manifest_context'
+require_relative '../../tools/lib/erx/abi'
+require_relative '../../tools/lib/erx/manifest'
 
 module Erx
   # The seeds of the targets that read a system manifest: the bytes the packer writes.

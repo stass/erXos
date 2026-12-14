@@ -7,8 +7,10 @@ require_relative 'error'
 module Erx
   # The Ruby fuzz drivers `tools/erx check-fuzz` runs: every *.rb file in
   # tools/fuzz and test/fuzz except the native targets' KIND_target.rb
-  # declarations, which PackFuzz owns. Each file says how it is run in one
-  # line of its own, so adding a driver is adding its file:
+  # declarations, which PackFuzz owns. A library the drivers load lives
+  # elsewhere (tools/lib/erx, test/fixtures), so every other file there is a
+  # driver and none can leave the gate. Each says how it is run in one line
+  # of its own, so adding a driver is adding its file:
   #
   #   # erx-gate: fuzz seeded deadline=SECONDS [targets=CONSTANT]
   #       ruby FILE [--target NAME] --seed SEED, under its own deadline: a
@@ -19,8 +21,6 @@ module Erx
   #   # erx-gate: fuzz fixed
   #       ruby FILE, under FIXED_DEADLINE seconds: a driver with its own
   #       iteration count and seed
-  #   # erx-gate: fuzz helper
-  #       not run from here: a library the drivers or tools/erx load
   #
   # targets= names the driver's own constant (a Hash whose keys, or an Array
   # whose elements, are its --target names); the file is loaded to read it,
@@ -38,8 +38,7 @@ module Erx
     KINDS = {
       'seeded' => { allowed: %w[deadline targets], required: %w[deadline] },
       'timed' => { allowed: %w[targets], required: [] },
-      'fixed' => { allowed: [], required: [] },
-      'helper' => { allowed: [], required: [] }
+      'fixed' => { allowed: [], required: [] }
     }.freeze
     DECLARATION = /\A# erx-gate: fuzz\b(?<rest>.*)\z/
     PAIR = /\A(?<key>[a-z]+)=(?<value>\S+)\z/
@@ -58,7 +57,6 @@ module Erx
     # order of the driver's table; two runs never share a name.
     def runs(root:, seconds:, seed:, directories: DIRECTORIES)
       plan = drivers(root: root, directories: directories)
-             .reject { |driver| driver.kind == 'helper' }
              .flat_map { |driver| driver_runs(driver, seconds: seconds, seed: seed) }
       shared = plan.map(&:name).tally.select { |_name, count| count > 1 }.keys
       raise Error, "fuzz drivers: two runs are each named #{shared.join(', ')}" unless shared.empty?
@@ -66,7 +64,7 @@ module Erx
       plan
     end
 
-    # Every declared file under root, helpers included, sorted by path.
+    # Every driver under root, sorted by path.
     def drivers(root:, directories: DIRECTORIES)
       paths = directories.flat_map { |directory| Dir.glob("#{directory}/*.rb", base: root) }
                          .reject { |path| path.end_with?('_target.rb') }.sort

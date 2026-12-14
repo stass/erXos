@@ -361,7 +361,7 @@ module Erx
     # What the discovered gates run, one line each, for a reader or a diff.
     def self.gates(arguments)
       no_arguments(arguments)
-      require_relative 'fuzz/run_pack'
+      require_relative 'lib/erx/pack_fuzz'
       SanitizerTests.discover(root: ROOT).each { |test| Terminal.puts("sanitizer test: #{test}") }
       serial = Dir.glob('test/{host,integration}/*_test.rb', base: ROOT).sort
                   .select { |test| TestPool.serial?(File.join(ROOT, test)) }
@@ -424,7 +424,7 @@ module Erx
                    name: 'explore-pipe-core', deadline: 2100, chdir: ROOT,
                    env: environment.merge('ERX_PIPE_EXPLORE' => 'full'))
       end
-      require_relative 'fuzz/run_pack'
+      require_relative 'lib/erx/pack_fuzz'
       Terminal.puts('ABI and Erlang manifest fuzz targets and full explorations passed')
       Terminal.puts("native fuzz targets passed: #{PackFuzz.targets.map(&:kind).join(' ')}")
       Terminal.puts("Ruby fuzz drivers passed: #{plan.map(&:name).join(' ')}")
@@ -434,12 +434,12 @@ module Erx
     end
 
     def self.fuzz_c(runner:, environment:, runs:, seed:)
-      require_relative 'fuzz/run_pack'
+      require_relative 'lib/erx/pack_fuzz'
       FuzzWorkspace.run(root: ROOT, name: 'abi', maximum_input: 65_536) do |directory, artifacts|
         corpus = File.join(directory, 'corpus')
         Dir.mkdir(corpus, 0o700)
         program = File.join(directory, 'abi-fuzz')
-        runner.run([RbConfig.ruby, File.join(ROOT, 'test/fuzz/abi_corpus.rb'), corpus],
+        runner.run([RbConfig.ruby, File.join(ROOT, 'test/fixtures/abi_corpus.rb'), corpus],
                    name: 'abi-fuzz-corpus', deadline: 30, chdir: ROOT, env: environment)
         runner.run([environment.fetch('ERX_CLANG'), '-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic',
                     '-O1', '-g', '-fsanitize=fuzzer,address,undefined', '-fno-omit-frame-pointer',
@@ -452,7 +452,7 @@ module Erx
                     "-artifact_prefix=#{artifacts}/", corpus],
                    name: 'abi-fuzz', deadline: 180, chdir: ROOT, env: environment)
       end
-      runner.run([RbConfig.ruby, File.join(ROOT, 'tools/fuzz/run_pack.rb')],
+      runner.run([RbConfig.ruby, File.join(ROOT, 'tools/lib/erx/pack_fuzz.rb')],
                  name: 'pack-elf-fuzz', deadline: PackFuzz.deadline, chdir: ROOT,
                  env: environment.merge('RUNS' => runs.to_s))
     end

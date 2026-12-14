@@ -4,7 +4,7 @@
 
 require 'minitest/autorun'
 require 'tmpdir'
-require_relative '../../tools/fuzz/run_pack'
+require_relative '../../tools/lib/erx/pack_fuzz'
 require_relative '../../tools/lib/erx/chokepoint_rules'
 require_relative '../../tools/lib/erx/sanitizer_tests'
 

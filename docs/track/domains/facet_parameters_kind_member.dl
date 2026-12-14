@@ -5,7 +5,7 @@ item(id: :facet_parameters_kind_member, title: "facet parameters, the `member` k
     C view and the NIF. Extend `test/host/facet_parameters_test.rb` and `test/erlang/erx_facet_parameters_tests.erl`
     with a files facet stating `rights ro` (its limits carry `rights := ro`) and forged rows refused (scalar 0 and 4,
     kind u64 under key 1), with seeds for an off-by-one bound and a dropped `- minimum`, and give
-    `tools/fuzz/manifest_seeds.rb` a files facet with `rights` so the fuzz target reaches the member case.
+    `test/fixtures/manifest_seeds.rb` a files facet with `rights` so the fuzz target reaches the member case.
     """).
   tag(name: :bug).
 }

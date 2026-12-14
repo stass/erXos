@@ -12,7 +12,7 @@ require_relative '../../tools/lib/erx/abi'
 require_relative '../../tools/lib/erx/abi_binary'
 require_relative '../../tools/lib/erx/boot_file'
 require_relative '../../tools/lib/erx/runner'
-require_relative '../../tools/fuzz/run_pack'
+require_relative '../../tools/lib/erx/pack_fuzz'
 require_relative '../fixtures/generated_tree'
 
 # The single bootable file: the packer's writer, and erx_boot_locate over what

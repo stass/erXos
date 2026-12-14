@@ -1,9 +1,8 @@
 # Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
-# erx-gate: fuzz helper
 
-require_relative '../lib/erx/app_package'
+require_relative '../../tools/lib/erx/app_package'
 
 module Erx
   # App package files for erx_pkg_header's tests and fuzz target, their headers written by
@@ -26,7 +25,7 @@ module Erx
     SALT = "\x5a".b * 32
     ROOT_HASH = "\xa5".b * 32
     ERLANG = AppPackage::Declaration.new(name: 'dashboard', needs: %w[display data], gatt: %w[nus],
-                                         start: AppPackage::Applications.new(names: %w[erx_dashboard erx_charts]),
+                                         start: AppPackage::Applications.new(names: %w[erx_panel erx_charts]),
                                          license: 'BSD-2-Clause', memory: 67_108_864, version: 3, serves: :svc)
     # An Erlang app on BeamAsm, whose header's kind is erlang_jit.
     JIT = ERLANG.with(name: 'solver', start: AppPackage::Applications.new(names: %w[erx_solver], runtime: :jit))

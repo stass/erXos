@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-require_relative 'manifest_seeds'
+require_relative '../../test/fixtures/manifest_seeds'
 
 # The system manifest's generated C reader, and the domain library's boot view
 # over what it accepts.

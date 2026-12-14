@@ -2,7 +2,7 @@ item(id: :fuzz_target_it_calls_with_six_arguments, title: "`device_trb_form` fuz
   body(text: """
     `device_trb_form` fuzz target (`tools/fuzz/device_trb_form_fuzz.c:367`): it calls
     `erx_trb_form_complete` with six arguments, but `otp/erts/emulator/nifs/erxos/erx_device_trb_form.h:320` takes a
-    seventh, `erx_dma_sequence_t *memory`, so the target does not compile and `tools/fuzz/run_pack.rb`, which builds every
+    seventh, `erx_dma_sequence_t *memory`, so the target does not compile and `tools/lib/erx/pack_fuzz.rb`, which builds every
     native target, stops there before reaching the targets after it. Pass the target a memory sequence and check what the
     form writes through it.
     """).

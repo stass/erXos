@@ -2,11 +2,10 @@
 # Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
-# erx-gate: fuzz helper
 
 require 'fileutils'
 require_relative '../../tools/lib/erx/runner'
-require_relative '../fixtures/abi_manifest_fixture'
+require_relative 'abi_manifest_fixture'
 
 begin
   abort('usage: abi_corpus.rb DIRECTORY') unless ARGV.size == 1

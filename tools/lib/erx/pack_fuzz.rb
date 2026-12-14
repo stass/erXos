@@ -1,16 +1,15 @@
 # Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
-# erx-gate: fuzz helper
 
 require 'fileutils'
 require 'open3'
 require 'tmpdir'
-require_relative '../lib/erx/declaration_files'
-require_relative '../lib/erx/runner'
-require_relative '../lib/erx/generated'
-require_relative '../lib/erx/host_p256'
-require_relative '../lib/erx/output_directory'
+require_relative 'declaration_files'
+require_relative 'runner'
+require_relative 'generated'
+require_relative 'host_p256'
+require_relative 'output_directory'
 
 module Erx
   # Each native fuzz run owns fresh work and artifact directories. Only small
@@ -138,7 +137,7 @@ module Erx
       declared.map { |kind, declaration| Target.new(kind: kind, **declaration) }.freeze
     end
 
-    def targets = (@targets ||= load_targets(__dir__))
+    def targets = (@targets ||= load_targets(File.expand_path('../../fuzz', __dir__)))
 
     # The command that builds target's fuzz program into program, public so a
     # target's own test builds it as the gate does. objects are the extra objects
@@ -266,7 +265,7 @@ module Erx
 end
 
 if $PROGRAM_NAME == __FILE__
-  root = File.expand_path('../..', __dir__)
+  root = File.expand_path('../../..', __dir__)
   # The fuzzer compiles the ABI reader from build/gen.
   Erx::Generated.ensure(root: root)
   runner = Erx::Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs/pack-fuzz'))

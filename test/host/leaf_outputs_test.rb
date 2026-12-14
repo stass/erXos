@@ -5,7 +5,7 @@
 require 'minitest/autorun'
 require 'tmpdir'
 require_relative '../../tools/import_origins'
-require_relative '../../tools/fuzz/run_pack'
+require_relative '../../tools/lib/erx/pack_fuzz'
 load File.expand_path('../../tools/erx', __dir__) unless defined?(Erx::CLI)
 
 class LeafOutputsTest < Minitest::Test
@@ -78,7 +78,7 @@ class LeafOutputsTest < Minitest::Test
       runner.define_singleton_method(:run) do |argv, **options|
         LeafOutputsTest.answer_triple(options)
         if options.fetch(:name) == 'abi-fuzz-corpus'
-          actual.run([RbConfig.ruby, File.join(REPOSITORY, 'test/fuzz/abi_corpus.rb'), argv.last],
+          actual.run([RbConfig.ruby, File.join(REPOSITORY, 'test/fixtures/abi_corpus.rb'), argv.last],
                      name: 'write-abi-corpus', deadline: 30)
         end
         if options.fetch(:name) == failure
@@ -110,7 +110,7 @@ class LeafOutputsTest < Minitest::Test
   def test_direct_abi_seed_writer_refuses_an_existing_final_symlink
     corpus = old_corpus('abi', directory: 'corpus', seed: 'manifest')
     error = assert_raises(Erx::CommandError) do
-      @runner.run([RbConfig.ruby, File.join(REPOSITORY, 'test/fuzz/abi_corpus.rb'), corpus],
+      @runner.run([RbConfig.ruby, File.join(REPOSITORY, 'test/fixtures/abi_corpus.rb'), corpus],
                   name: 'direct-seed-writer', deadline: 30)
     end
     assert_includes File.binread(error.result.fetch('log')), 'cannot create ABI corpus'

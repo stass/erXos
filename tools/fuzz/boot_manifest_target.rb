@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-require_relative 'manifest_seeds'
+require_relative '../../test/fixtures/manifest_seeds'
 
 # What the boot information page takes from the system manifest, then the page it makes.
 Erx::PackFuzz.declare_target(

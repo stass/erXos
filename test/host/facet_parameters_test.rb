@@ -6,7 +6,7 @@ require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
-require_relative '../../tools/fuzz/manifest_seeds'
+require_relative '../fixtures/manifest_seeds'
 require_relative '../../tools/lib/erx/generated'
 require_relative '../../tools/lib/erx/host_os'
 

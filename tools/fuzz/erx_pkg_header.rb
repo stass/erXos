@@ -9,7 +9,7 @@ require 'tmpdir'
 require_relative '../lib/erx/generated'
 require_relative '../lib/erx/fuzz_seed'
 require_relative '../lib/erx/fuzz_warm'
-require_relative 'package_seeds'
+require_relative '../../test/fixtures/package_seeds'
 
 # The fuzz target of erx_pkg_header, the package decoder (test/erlang/erx_pkg_header_fuzz.erl):
 # well-formed package files written through the ABI codec (Erx::PackageSeeds), Erlang and

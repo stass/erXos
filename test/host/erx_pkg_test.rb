@@ -7,7 +7,7 @@ require 'open3'
 require 'openssl'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/generated'
-require_relative '../../tools/fuzz/package_seeds'
+require_relative '../fixtures/package_seeds'
 require_relative '../fixtures/erlang_build'
 
 # Runs test/erlang/erx_pkg_tests.erl, the EUnit cases of the package process at boot

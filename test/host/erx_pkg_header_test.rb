@@ -10,7 +10,7 @@ require 'tmpdir'
 require_relative '../../tools/lib/erx/app_pack'
 require_relative '../../tools/lib/erx/generated'
 require_relative '../../tools/lib/erx/runner'
-require_relative '../../tools/fuzz/package_seeds'
+require_relative '../fixtures/package_seeds'
 require_relative '../fixtures/elf_fixture'
 require_relative '../fixtures/erlang_build'
 
@@ -103,7 +103,7 @@ class ErxPkgHeaderTest < Minitest::Test
 
   def cases
     @cases ||= begin
-      accepted = [[erlang, expected(Seeds::ERLANG, start: Tuple.new([:applications, %w[erx_dashboard erx_charts]]))],
+      accepted = [[erlang, expected(Seeds::ERLANG, start: Tuple.new([:applications, %w[erx_panel erx_charts]]))],
                   [Seeds.sample('native', declaration: Seeds::NATIVE, image_blocks: 3, tree_blocks: 1),
                    expected(Seeds::NATIVE, start: Tuple.new([:program, 'bin/doom', ['-iwad', '', '/app/share/freedoom1.wad']]))],
                   [Seeds.sample('jit', declaration: Seeds::JIT, image_blocks: 3, tree_blocks: 1),

@@ -9,4 +9,5 @@ item(id: :check_fuzz_ruby_drivers_driver_can_leave, title: "check-fuzz, Ruby dri
     path edits follow, each failing loudly when missed.
     """).
   tag(name: :bug).
+  closed(as: :done, note: "the helper kind is deleted and the four libraries moved out of the driver directories (tools/lib/erx/pack_fuzz.rb, test/fixtures/manifest_seeds.rb, package_seeds.rb and abi_corpus.rb), so a file in tools/fuzz or test/fuzz declaring itself a helper stops the plan (test/host/fuzz_drivers_test.rb)").
 }
