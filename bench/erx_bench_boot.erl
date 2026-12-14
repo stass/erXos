@@ -15,10 +15,12 @@ command line starts it in the system domain with
 entry's last two command line words: with no such flag, or a value that is not
 thirty-two lowercase hexadecimal digits, it writes `erx: bench: no boot name` and
 resets, as the bench root does. Otherwise it writes `erx: bench: boot NAME`, then runs
-the plan's work in a process it monitors: the work waits for the storage node to run
-`erx_storage`, loads the guests' object code there, writes the kernel log's lines that
-hold the plan's driver prefix (the block driver's start line), and runs
-`erx_bench_hist:run/1` at that node with the plan's arguments. Each line of its answer
+the plan's work in a process it monitors: the work waits for the plan's node to run the
+plan's application (`erx_storage` at the storage node for blk, `erx_domain` at the system
+domain's own node for erl-start), loads the guests' object code there, writes the kernel
+log's lines that hold any of the plan's log filters (the block driver's start line for
+blk; erl-start names none, so its boot reads no log), and runs `erx_bench_hist:run/1` at
+that node with the plan's arguments. What differs between benchmarks is the plan's data. Each line of its answer
 is written followed by the naming line, then `erx: bench: boot NAME done`. With no
 answer by the plan's deadline it writes the `deadline` form instead; a work that ends
 without an answer is reported by its crash report, and the `done` form follows. Every
@@ -42,7 +44,7 @@ in any build but a development one.
 -export([main/0, announce/0]).
 
 -ifdef(TEST).
--export([run/1, announce/1, driver_lines/2, naming/1]).
+-export([run/1, announce/1, work/2, log_lines/2, naming/1]).
 -endif.
 
 -define(NAME_DIGITS, 32).
@@ -126,24 +128,26 @@ boot(Naming, Line, Plan = #{deadline_ms := Deadline}, Work) ->
     end.
 
 %% The work at the plan's node: its guests' object code loaded there once the node runs
-%% erx_storage, the driver's start lines written, then the guests' answer.
-work(#{node := Node, guests := Guests, arguments := Arguments, log_filter := Filter, deadline_ms := Deadline}, Line) ->
-    wait_storage(Node),
+%% the plan's application, the kernel log's lines that hold a filter written, then the
+%% guests' answer.
+work(#{node := Node, application := Application, guests := Guests, arguments := Arguments, log_filters := Filters,
+       deadline_ms := Deadline}, Line) ->
+    wait_running(Node, Application),
     lists:foreach(fun(Guest) -> load(Node, Guest, Deadline) end, Guests),
-    lists:foreach(Line, driver_lines(kernel_log(), Filter)),
+    lists:foreach(Line, log_lines(Filters, fun kernel_log/0)),
     erpc:call(Node, erx_bench_hist, run, [Arguments], Deadline).
 
-%% The storage domain is asked only for a boolean, as erx_blk_check asks it: the system
-%% domain decodes its answers in safe mode. The plan's deadline ends a node that never
-%% runs erx_storage.
-wait_storage(Node) ->
-    Running = try erpc:call(Node, application_controller, is_running, [erx_storage], ?POLL_MS)
+%% The node is asked only for a boolean, as erx_blk_check asks the storage domain: the
+%% system domain decodes its answers in safe mode. The plan's deadline ends a node that
+%% never runs the application.
+wait_running(Node, Application) ->
+    Running = try erpc:call(Node, application_controller, is_running, [Application], ?POLL_MS)
               catch
                   _:_ -> false
               end,
     case Running of
         true -> ok;
-        false -> timer:sleep(?POLL_MS), wait_storage(Node)
+        false -> timer:sleep(?POLL_MS), wait_running(Node, Application)
     end.
 
 load(Node, Guest, Deadline) ->
@@ -166,6 +170,8 @@ read_log(Fd, Pieces) ->
             end
     end.
 
-%% The lines of Log that hold Filter, in order, without their ends.
-driver_lines(Log, Filter) ->
-    [Line || Line <- binary:split(Log, <<"\n">>, [global, trim_all]), binary:match(Line, Filter) =/= nomatch].
+%% The lines of the log Read answers that hold any of Filters, in order, without their
+%% ends; with no filter the log is not read.
+log_lines([], _Read) -> [];
+log_lines(Filters, Read) ->
+    [Line || Line <- binary:split(Read(), <<"\n">>, [global, trim_all]), binary:match(Line, Filters) =/= nomatch].

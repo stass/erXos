@@ -65,10 +65,11 @@ module Erx
     RUN_LINE_BYTES = 70
     BOOT_NAME = /\A[0-9a-f]{32}\z/
     REFUSED = 'a system set runs test code, which only a development test image carries'
-    # A benchmark the system set runs: the module that owns its cells (asked, arguments,
-    # its driver prefix and its deadline), its guests under bench/ in load order, and the
-    # node they run at.
-    Declared = Data.define(:owner, :guests, :node)
+    # A benchmark the system set runs: the module that owns its cells (asked, arguments
+    # and its deadline), its guests under bench/ in load order, the node they run at, the
+    # application that node runs before the work starts, and the prefixes of the kernel
+    # log's lines the boot writes, none for a benchmark whose boot reads no log.
+    Declared = Data.define(:owner, :guests, :node, :application, :log_filters)
     ERLC_DEADLINE = 120
 
     module_function
@@ -77,7 +78,10 @@ module Erx
 
     def declared(name) = declarations.fetch(name) { raise Error, "bench: #{name} is not a system benchmark" }
 
-    def declarations = { BlkBench::BENCHMARK => Declared.new(owner: BlkBench, guests: BlkBench::MODULES, node: BlkBench::NODE_NAME) }.freeze
+    def declarations
+      { BlkBench::BENCHMARK => Declared.new(owner: BlkBench, guests: BlkBench::MODULES, node: BlkBench::NODE_NAME,
+                                            application: 'erx_storage', log_filters: [BlkBench::START_QUERY]) }.freeze
+    end
 
     def typed?(name) = TYPED.include?(name)
 
@@ -164,8 +168,9 @@ module Erx
         plan() ->
             \#{guests => [#{declared.guests.join(', ')}],
               node => '#{declared.node}',
+              application => #{declared.application},
               arguments => [{#{declared.guests.last}, #{owner.arguments(asked)}}],
-              log_filter => <<"#{owner::START_QUERY}">>,
+              log_filters => [#{declared.log_filters.map { |filter| "<<\"#{filter}\">>" }.join(', ')}],
               deadline_ms => #{owner::ERPC_SECONDS * 1000}}.
       ERLANG
     end

@@ -13,13 +13,16 @@ require_relative '../fixtures/erlang_build'
 # Seeded: the reset asked as off, which on the board would halt it; a line written in two
 # calls, its text and its newline, which a log line could land between; and the
 # deadline's timer not started (an infinite timeout, which max/2 makes of any number), so a stalled guest would hold the boot until the walk's
-# end deadline.
+# end deadline; the work waiting for a fixed erx_storage whatever the plan names; and the
+# empty filter list's clause taken out, so a boot that names no filter reads the log.
 class ErxBenchBootTest < Minitest::Test
   STARTER = 'bench/erx_bench_boot.erl'
   TESTS = [STARTER, 'test/erlang/erx_bench_boot_tests.erl'].freeze
   RESET = 'Machine(reset, <<"root">>)'
   WHOLE = 'Write([<<"\n">>, Text, <<"\n">>])'
   DEADLINE = 'after Deadline ->'
+  AWAITED = 'wait_running(Node, Application),'
+  NO_FILTER = "log_lines([], _Read) -> [];\n"
   ANNOUNCED = 'announce(#{argument := Argument, write := Write}) ->'
   NAMED = 'a_named_boot_writes_each_line_whole_and_resets_as_root_test'
   SEEDS = {
@@ -27,7 +30,10 @@ class ErxBenchBootTest < Minitest::Test
     'a line written in two calls' => [WHOLE, 'Write([<<"\n">>, Text]), Write(<<"\n">>)', NAMED],
     'announce built on the boot path' => [ANNOUNCED, "announce(Map) -> _ = fun announce_old/1, run(Map).\nannounce_old(\#{argument := Argument, write := Write}) ->",
                                            'announce_writes_the_naming_line_once_and_asks_no_reset_test'],
-    "the deadline's timer not started" => [DEADLINE, 'after max(Deadline, infinity) ->', 'a_work_that_never_answers_meets_the_deadline_test']
+    "the deadline's timer not started" => [DEADLINE, 'after max(Deadline, infinity) ->', 'a_work_that_never_answers_meets_the_deadline_test'],
+    'the work waiting for a fixed erx_storage' => [AWAITED, '_ = Application, wait_running(Node, erx_storage),',
+                                                   'the_work_starts_once_the_node_runs_the_plans_application_test'],
+    'the empty filter lists clause taken out' => [NO_FILTER, '', 'an_empty_filter_list_reads_no_log_test']
   }.freeze
 
   def test_the_starter_cases_pass_under_eunit

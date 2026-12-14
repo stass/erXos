@@ -144,6 +144,8 @@ class SystemBenchTest < Minitest::Test
     assert_includes source, "arguments => [{erx_blk_bench, #{Erx::BlkBench.arguments(Erx::BlkBench.asked)}}]"
     assert_includes source, 'guests => [erx_bench_hist, erx_blk_bench]'
     assert_includes source, "node => 'storage@erxos'"
+    assert_includes source, 'application => erx_storage,'
+    assert_includes source, 'log_filters => [<<"erx_blk: ">>],'
     assert_includes source, "deadline_ms => #{Erx::BlkBench::ERPC_SECONDS * 1000}"
     assert(source.ascii_only?)
     assert_equal %w[erx.arg=-pa erx.arg=/test/bench erx.arg=-run erx.arg=erx_bench_boot erx.arg=main], Erx::SystemBench.start_words
