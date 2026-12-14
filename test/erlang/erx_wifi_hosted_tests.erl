@@ -180,33 +180,39 @@ an_open_impostor_is_refused_while_the_holder_is_unavailable_test_() ->
 
 %% A WPA3 join over the scripted air: the station's SAE commit and confirm, through the
 %% firmware's external authentication, each answered by the access point's, then the
-%% 4-way handshake under the exchange's PMK with PMF, the pairwise key, the GTK and the
-%% IGTK each installed once, and the port open.
+%% 4-way handshake under the exchange's PMK, the pairwise key, the GTK and the IGTK each
+%% installed once (indexes 0, 1 and 4), and the port open. PMF is required: the chip's
+%% `mfp` is set to required and the station's RSN element offers MFPC and MFPR.
 a_wpa3_join_opens_the_port_after_sae_and_the_4_way_handshake_test_() ->
     domain_test(#{scenario => wpa3(#{retransmit => 1000}), conf => conf(<<"DE">>, <<"SAE">>)},
                 fun(#{card := Card, aps := Air}) ->
         ?assertMatch(#{joined := #{bss := #{bssid := ?AP}}}, erx_wifi_station:view(?WAIT)),
         ?assertEqual([{commit, ?AP}, {confirm, ?AP}, {message_2, ?AP}, {message_4, ?AP}], seen(Air, 4)),
-        ?assertEqual(3, length(installs(Card)))
+        ?assertEqual([0, 1, 4], lists:sort([Index || <<Index:32/little, _/binary>> <- installs(Card)])),
+        Log = erx_bwfm_fake:log(Card),
+        ?assert(lists:member({set, <<"mfp">>, <<?ERX_BWFM_MFP_REQUIRED:32/little>>}, Log)),
+        [<<_:18/binary, Caps:16/little>>] = [Rsn || {set, <<"wpaie">>, <<48, 20, Rsn/binary>>} <- Log],
+        Pmf = ?ERX_IEEE80211_RSN_CAP_MFPC bor ?ERX_IEEE80211_RSN_CAP_MFPR,
+        ?assertEqual(Pmf, Caps band Pmf)
     end).
 
 %% WPA3 at four access points of the network, each an impostor that answers the
 %% station's SAE commit and is silent after its confirm: each exchange ends `secret` at
 %% its deadline, since the confirm tested a guess of the secret, and after the third, at
 %% the third access point, the network's secret is held: the fourth is `secret_failed`,
-%% never joined.
+%% never tried, and each of the three saw one exchange.
 a_silent_sae_impostor_is_secret_failed_after_the_third_exchange_test_() ->
     Aps = [(wpa3_ap(Bssid, Signal))#{silent => confirm} || {Bssid, Signal} <- [{?AP, -50}, {?AP2, -55}, {?AP3, -60}, {?AP4, -65}]],
     domain_test(#{scenario => wpa3(#{aps => Aps}), conf => conf(<<"DE">>, <<"SAE">>), up => false},
                 fun(#{aps := Air}) ->
         ?assertMatch({held, secret_failed, _},
                      verdict(?AP4, fun({held, secret_failed, _}) -> true; (_) -> false end, 2000)),
-        ?assertEqual([?AP, ?AP2, ?AP3], lists:uniq([Bssid || {confirm, Bssid} <- erx_wifi_air:seen(Air)]))
+        ?assertEqual([?AP, ?AP2, ?AP3], [Bssid || {commit, Bssid} <- erx_wifi_air:seen(Air)])
     end).
 
 %% WPA3 at one access point that deauthenticates the station 3 s after each port opens:
 %% the link goes down, and the BSS is held as a short link, its port open less than
-%% `wifi_short_link`, so no join follows.
+%% `wifi_short_link`.
 a_wpa3_link_deauthenticated_3_s_after_the_port_opens_is_held_as_short_test_() ->
     domain_test(#{scenario => wpa3(#{rules => [{deauth, 3000}], retransmit => 1000}), conf => conf(<<"DE">>, <<"SAE">>)},
                 fun(#{ref := Ref}) ->
@@ -593,7 +599,7 @@ verdict(Bssid, Wanted, Tries) ->
         false -> timer:sleep(20), verdict(Bssid, Wanted, Tries - 1)
     end.
 
-%% The station's EAPOL-Key frames the air has seen once it has seen Count of them.
+%% The station's SAE and EAPOL-Key frames the air has seen once it has seen Count of them.
 seen(Air, Count) ->
     seen(Air, Count, 100).
 

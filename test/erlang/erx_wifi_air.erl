@@ -95,7 +95,7 @@ holder(#{holder := Secrets}, Dir) when is_map(Secrets) ->
     {ok, Empty} = erx_wpa_holder:loaded(absent),
     {_Store, Bytes} =
         maps:fold(fun(Ssid, Passphrase, {Store, _Written}) ->
-                          {U1, U2} = erx_sae_peer:hashed_values(Ssid, Passphrase, <<>>),
+                          {ok, {U1, U2}} = erx_wpa_secret:sae(Passphrase, Ssid, none),
                           Sae = #{u1 => U1, u2 => U2, identifier => none},
                           Set = {wpa_admin, {set, #{ssid => Ssid, pmk => pmk(Passphrase, Ssid), sae => Sae}}},
                           {publish, Written, Pending} = erx_wpa_holder:request(Set, Store),
