@@ -1819,7 +1819,8 @@ recount(State) ->
 %% volume of 60 GiB, about 30 k sections, after 16 one-block writes,
 %% committed/3 reads at most segs_per_sec entries for each section of a
 %% segment the epoch changed and each log's section, which the mount
-%% withheld, and the checkpoint folds the SIT never.
+%% withheld (a fresh mount moves no log, so the logs' sections now are the
+%% ones it withheld), and the checkpoint walks the SIT never.
 a_commit_reads_the_sit_entries_of_its_candidates_only_test_() ->
     {timeout, 300, fun commit_reads/0}.
 
@@ -1833,7 +1834,7 @@ commit_reads() ->
     Candidates = lists:usort([Segno div S || Segno <- Dirty] ++
                                  [(A - Main) div ?SEG div S || A <- erx_f2fs_core:logs(Written)]),
     Get = {erx_f2fs_sit, get, 2},
-    Fold = {erx_f2fs_sit, fold, 3},
+    Walks = [{erx_f2fs_sit, fold, 3}, {erx_f2fs_sit, to_list, 1}],
     #{Get := Reads} = calls([Get], fun() -> erx_f2fs_core:committed(Written, Header, 0) end),
     ?assertMatch({R, Bound} when R =< Bound, {Reads, S * length(Candidates)}),
-    ?assertEqual(#{Fold => 0}, calls([Fold], fun() -> checkpoint(Written, Medium) end)).
+    ?assertEqual(maps:from_keys(Walks, 0), calls(Walks, fun() -> checkpoint(Written, Medium) end)).

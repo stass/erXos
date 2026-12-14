@@ -460,8 +460,9 @@ header(#{volume := #{superblock := #{main_blkaddr := Main}, checkpoint := Commit
     Positions = [{(A - Main) div ?BLOCKS_PER_SEG, (A - Main) rem ?BLOCKS_PER_SEG} || A <- Logs],
     {Data, Node} = lists:split(?LOGS_PER_KIND, Positions),
     %% The segments with no valid block, less the logs' among them ([T 74]).
-    Free = erx_f2fs_sit:empty(Sit) - length([Segno || Segno <- lists:usort([S || {S, _} <- Positions]),
-                                                      maps:get(valid_blocks, erx_f2fs_sit:get(Segno, Sit)) =:= 0]),
+    LogSegments = lists:usort([Segno || {Segno, _} <- Positions]),
+    EmptyLogs = [Segno || Segno <- LogSegments, maps:get(valid_blocks, erx_f2fs_sit:get(Segno, Sit)) =:= 0],
+    Free = erx_f2fs_sit:empty(Sit) - length(EmptyLogs),
     maps:merge(Committed,
                %% The next version, modulo 2^64 as versions wrap ([F 22]).
                Counts#{checkpoint_ver => (Version + 1) band (1 bsl 64 - 1),

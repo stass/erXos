@@ -1737,9 +1737,8 @@ block the durable view references:
   so the section is a candidate.
 
 So a commit reads at most `segs_per_sec` SIT entries for each candidate
-section, and the header reads one for each log, where both read every
-entry of the volume before: about 30,000 each on the Pi 4's 59 GiB
-`/data`, whatever the epoch changed. In `erx_f2fs_plan_tests`,
+section, and the header reads one for each log, whatever the volume's
+size. In `erx_f2fs_plan_tests`,
 `the_free_set_and_count_are_the_recount_after_every_commit_test_`
 runs random writes, truncates, `fsync`s, checkpoints and remounts, with
 sections of one segment and of two, and after every commit compares the

@@ -140,8 +140,8 @@ class ErxF2fsPlanTest < Minitest::Test
              replacement: 'noted(State#state{nodes = maps:without(Nids -- Nids, Nodes),',
              case_name: 'a_record_writes_the_commit_block_over_its_pre_image_and_leaves_the_file_clean_test'),
     Seed.new(fault: "an SIT entry's update copying the whole table", file: SIT,
-             anchor: "    setelement(Chunk, Sit, setelement(Segno rem ?CHUNK + 1, element(Chunk, Sit), Entry)).\n",
-             replacement: "    from_list(tuple_to_list(setelement(Segno + 1, list_to_tuple(to_list(Sit)), Entry))).\n",
+             anchor: "     setelement(Chunk, Chunks, setelement(Segno rem ?CHUNK + 1, element(Chunk, Chunks), Entry))}.\n",
+             replacement: "     element(2, from_list(tuple_to_list(setelement(Segno + 1, list_to_tuple(to_list(Sit)), Entry))))}.\n",
              case_name: 'a_valid_bit_change_copies_a_chunk_of_the_sit_not_the_table_test_'),
     Seed.new(fault: "the room rule's need allocating the epoch's blocks one by one", file: PLAN,
              anchor: "    Running = erx_f2fs_core:taken(State, ?WARM_DATA, Files) + " \
@@ -239,8 +239,8 @@ class ErxF2fsPlanTest < Minitest::Test
                           '[] -> []; [_ | Secs] -> Secs end),',
              case_name: 'the_free_set_and_count_are_the_recount_after_every_commit_test_'),
     Seed.new(fault: "the SIT's count of empty entries not updated by a put", file: SIT,
-             anchor: '    {Empty + emptied(Valid) - emptied(Was),',
-             replacement: '    {Empty + 0 * (emptied(Valid) - emptied(Was)),',
+             anchor: '    {Empty + no_valid_block(Valid) - no_valid_block(Was),',
+             replacement: '    {Empty + 0 * (no_valid_block(Valid) - no_valid_block(Was)),',
              case_name: 'the_free_set_and_count_are_the_recount_after_every_commit_test_')
   ].freeze
 

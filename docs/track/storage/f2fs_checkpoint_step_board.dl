@@ -1,0 +1,12 @@
+item(id: :f2fs_checkpoint_step_board, title: "an F2FS checkpoint's core step on the Pi 4 after the commit tests only its candidates is unmeasured", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    A checkpoint's commit tests only the sections the epoch changed or the last commit withheld, and the header
+    takes the free segment count the SIT keeps, so on a host model of the Pi 4's 59 GiB `/data` the checkpoint's
+    core step went from 3.6 ms to 0.18 ms (Apple M3 Max, stock OTP 29 JIT). The board's step was about 46 ms
+    before (`KVSLOWD 620`), and is projected at about 2 to 3 ms at the host-to-board ratio of 12, unmeasured.
+    Settled by the kv-fsync bench row's checkpoint step on the Pi 4, with the worst bucket of the row.
+    The record is ~/erxos-history/bench-investigations/2026-12-15-f2fs-core-profile/README.md.
+    """).
+  see(target: "docs/design-f2fs.md#checkpoints").
+}

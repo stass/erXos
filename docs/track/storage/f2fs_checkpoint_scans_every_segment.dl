@@ -15,4 +15,5 @@ item(id: :f2fs_checkpoint_scans_every_segment, title: "an F2FS checkpoint walks 
     The record is ~/erxos-history/bench-investigations/2026-12-15-f2fs-core-profile/README.md (erxos-history commit e649de88).
     """).
   see(target: "docs/design-f2fs.md#checkpoints").
+  closed(as: :done, note: "a commit keeps the free set the epoch left and tests only its candidates, the sections of the segments in sit_dirty and the sections the mount or the last commit withheld, and erx_f2fs_sit keeps its count of empty entries, from which the header's free_segment_count follows (docs/design-f2fs.md, \"Checkpoints\"); the host core step of a checkpoint on the 59 GiB model went from 3640 us to 183 us (median of 6 rounds, Apple M3 Max, stock OTP 29 JIT, +S 1), as the two hacks together measured; the board's step is f2fs_checkpoint_step_board. The record's addendum is ~/erxos-history/bench-investigations/2026-12-15-f2fs-core-profile/README.md.").
 }

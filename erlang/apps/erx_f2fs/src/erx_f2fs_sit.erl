@@ -30,7 +30,7 @@ representation.
 -doc "The SIT of Entries, the main segments' entries in segment order.".
 -spec from_list([erx_f2fs_codec:sit_entry()]) -> sit().
 from_list(Entries) ->
-    {lists:sum([emptied(Valid) || #{valid_blocks := Valid} <- Entries]), list_to_tuple(chunks(Entries))}.
+    {lists:sum([no_valid_block(maps:get(valid_blocks, Entry)) || Entry <- Entries]), list_to_tuple(chunks(Entries))}.
 
 chunks([]) -> [];
 chunks(Entries) ->
@@ -58,12 +58,12 @@ get(Segno, {_Empty, Chunks}) -> element(Segno rem ?CHUNK + 1, element(Segno div 
 put(Segno, #{valid_blocks := Valid} = Entry, {Empty, Chunks} = Sit) ->
     #{valid_blocks := Was} = get(Segno, Sit),
     Chunk = Segno div ?CHUNK + 1,
-    {Empty + emptied(Valid) - emptied(Was),
+    {Empty + no_valid_block(Valid) - no_valid_block(Was),
      setelement(Chunk, Chunks, setelement(Segno rem ?CHUNK + 1, element(Chunk, Chunks), Entry))}.
 
-%% 1 for an entry of Valid valid blocks that has none, else 0.
-emptied(0) -> 1;
-emptied(_Valid) -> 0.
+%% 1 for an entry of Valid valid blocks when it has none, else 0.
+no_valid_block(0) -> 1;
+no_valid_block(_Valid) -> 0.
 
 -doc "Fun(Segno, Entry, Acc) folded over every segment in segment order.".
 -spec fold(fun((non_neg_integer(), erx_f2fs_codec:sit_entry(), Acc) -> Acc), Acc, sit()) -> Acc.
