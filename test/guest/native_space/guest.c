@@ -861,11 +861,13 @@ case_gate_empty(void)
  */
 #define PACED_LATE_NS	UINT64_C(10000000)
 /*
- * The most of one receive and one take that gate_held's bound counts: 1.8 ms was seen under
- * TCG slowed by background scheduling, and a wait that found its record by polling the take
- * every 10 ms or more fails. Also how long after the release gate_deadline's held wait may
- * end: 1.3 ms was seen under TCG where the same receive, timed just after, took 0.07 ms, so
- * one timed receive does not bound it, and a fire dropped while held sleeps out 13 s.
+ * How long after a hold's release its wait may end, in gate_held and gate_deadline. The hold
+ * and the release's stamp run on the waiting thread itself, so only that thread's own receive
+ * (and gate_held's take) lies between, which a loaded TCG host stretches past any receive
+ * timed beside it: 1.8 ms was seen in gate_held, and 1.3 ms in gate_deadline where the same
+ * receive, timed just after, took 0.07 ms. A trigger dropped while held sleeps out the wait's
+ * deadline (10 s, 13 s), and a wait that found its record by polling the take every 10 ms or
+ * more fails.
  */
 #define RECEIVE_TAKE_MAX_NS	UINT64_C(10000000)
 /* How long the firing thread sleeps before it fires, so the wait is in its receive by then. */
@@ -969,17 +971,6 @@ prompt_within(uint64_t since, uint64_t ended, uint64_t allowance)
 	return (since != 0 && ended >= since && ended - since <= allowance);
 }
 
-/*
- * How long after a hold's release its wait may end: SHORT_NS beyond the receive (and take)
- * measured_ns that the thread's own wait for a delivery already queued took on this machine,
- * counted up to RECEIVE_TAKE_MAX_NS.
- */
-static uint64_t
-released_allowance(uint64_t measured_ns)
-{
-	return (SHORT_NS + (measured_ns < RECEIVE_TAKE_MAX_NS ? measured_ns : RECEIVE_TAKE_MAX_NS));
-}
-
 /* Whether the last wait, which ended now, ended within SHORT_NS of since. */
 static bool
 prompt_since(uint64_t since)
@@ -1034,11 +1025,10 @@ gate_empty_bell(void)
 /*
  * A trigger before the receive: the gate's thread is held after an empty take while a task
  * faults and its record's post triggers the notice, which Fiasco keeps pending at the thread
- * outside its receive; released, the wait returns the record within SHORT_NS beyond one
- * receive and one take. The task's exit record follows its stop, and the thread's
- * wait for it measures that receive and take on this machine, up to RECEIVE_TAKE_MAX_NS: on a
- * slow TCG host one take alone is most of SHORT_NS. The seed's released wait sleeps to its
- * deadline and gets nothing.
+ * outside its receive; released, the wait returns the record after the release and within
+ * RECEIVE_TAKE_MAX_NS of it: the hold runs on the thread itself, so only its one receive and
+ * one take lie between. The task's exit record follows its stop. The seed's released wait
+ * sleeps to its deadline and gets nothing.
  */
 static void
 case_gate_held(void)
@@ -1046,7 +1036,7 @@ case_gate_held(void)
 	uint64_t gate = ERX_CAP_NULL, label;
 	erx_fault_t record;
 	int64_t status;
-	uint64_t released = 0, ended = 0, queued_ns = 0;
+	uint64_t released = 0, ended = 0;
 	bool got = false, stopped = false, joined = false;
 	bool passed = erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK;
 	const bool made = passed && task_make_gated(&hold_space, gate, HOLD_LABEL);
@@ -1069,28 +1059,17 @@ case_gate_held(void)
 	atomic_store(&erx_fiasco_test_hold, NULL);
 	/* Stopped and joined whatever the record step found, so no task outlives the case. */
 	if (made) {
-		/*
-		 * The stop's later steps post the exit record within SETTLE_NS, so its wait is one
-		 * receive and one take; were it not queued yet, RECEIVE_TAKE_MAX_NS bounds what that
-		 * adds to the record step's bound. The join comes after: it withdraws the task's records.
-		 */
-		stopped = erx_space_stop(hold_space, 6) == ERX_OK && settled();
-		if (stopped) {
-			const uint64_t asked = erx_fiasco_clock_ns();
-
-			stopped = record_wait(asked + WAIT_NS, &record, &label) && exit_record_is(&record, HOLD_LABEL, label, 6);
-			if (stopped)
-				queued_ns = erx_fiasco_clock_ns() - asked;
-		}
+		/* The join comes after the exit record: it withdraws the task's records. */
+		stopped = erx_space_stop(hold_space, 6) == ERX_OK && settled() &&
+		    record_wait(erx_fiasco_clock_ns() + WAIT_NS, &record, &label) && exit_record_is(&record, HOLD_LABEL, label, 6);
 		joined = erx_fiasco_task_join(hold_space, &status) == ERX_OK;
 	}
-	if (passed && !(got && prompt_within(released, ended, released_allowance(queued_ns)))) {
+	if (passed && !(got && prompt_within(released, ended, RECEIVE_TAKE_MAX_NS))) {
 		/* Which failed: the record, the release's stamp or its promptness, on one line. */
 		say("erx: space: gate_held: record");
 		say_field("got", got);
 		say_field("released_ns", released);
 		say_field("ended_ns", ended);
-		say_field("queued_ns", queued_ns);
 		say("\n");
 		passed = false;
 	}
