@@ -8,4 +8,5 @@ item(id: :n_0_2_on_fiasco_system_call_fuzz, title: "0.2 on Fiasco, the system-ca
     Fiasco's `.S` files is covered only by the QEMU suites until then.
     """).
   tag(name: :major_initiative).
+  closed(as: :done, note: "syscall_fuzz_full at the milestone gate's budget (1800 rounds a cell) on erXos 2c26412613, its release test kernel built by clang 23.1.7 with the integrated assembler: hvf-1cpu, hvf-4cpu and tcg-1cpu clean, 179,944,673 calls, every one of the 28 seeds reached at least 585,064 times, the corpus replayed clean, no finding to triage (~/erxos-history/fuzz/2026-12-15-syscall-baseline/README.md, erxos-history commit 1304802c). The first release build's 24-hour HVF and 4-hour TCG budgets stay with that build.").
 }
