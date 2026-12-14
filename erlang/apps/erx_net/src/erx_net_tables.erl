@@ -15,8 +15,8 @@ deletion of a stopped writer's rows.
   `{{Prefix, Plen}, Pid, Since, Row}` for one root added, whose key is its prefix alone so
   the table holds one manual route of a prefix whichever interface wrote it
   (claim_route/2): the addresses and routes each interface publishes, a route with the
-  moment its interface first published a route of that prefix (publish_routes/2), by
-  which the configuration ranks equal routes;
+  moment its interface first published a route of that prefix from the same source
+  (publish_routes/2), by which the configuration ranks equal routes;
 * `erx_net_neigh`, `{{Pid, Ip}, LinkAddr, fresh | stale, Hints}`: the neighbours an
   interface's transmitters may address, and how many transmitters hinted a stale one since
   the interface wrote it, so that one hint is in flight per row;
@@ -127,16 +127,18 @@ generation() ->
 -doc """
 Writes interface Pid's complete `erx_net_routes` rows; called by the interface itself, which
 moves the configuration generation after. A learnt route keeps the moment its interface
-first published a route of its prefix, through a renewal or a changed gateway, and a new
-one takes a moment after every other's (docs/design-network-stack.md, "Addresses and
-routes"). A manual route's row is the one its claim wrote (claim_route/2), which this
-keeps and never writes, so it never touches a row another interface claimed. The
-interface's other rows are deleted last.
+first published a route of its prefix from the same source, through a renewal or a
+changed gateway; a new one, or one whose source changed, takes a moment after every
+other's, so a lease's classless static route (DHCP option 121) of a subnet hands no
+moment to the `connected` route of that subnet published later
+(docs/design-network-stack.md, "Addresses and routes"). A manual route's row is the one
+its claim wrote (claim_route/2), which this keeps and never writes, so it never touches a
+row another interface claimed. The interface's other rows are deleted last.
 """.
 -spec publish_routes(pid(), [erx_net_route:row()]) -> ok.
 publish_routes(Pid, Routes) ->
     {Manual, Learnt} = lists:partition(fun(#{source := Source}) -> Source =:= manual end, Routes),
-    Rows = [{Key, Pid, since(Key), Row}
+    Rows = [{Key, Pid, since(Key, Row), Row}
             || #{prefix := Prefix, plen := Plen} = Row <- Learnt, Key <- [{Pid, Prefix, Plen}]],
     true = ets:insert(?ROUTES, Rows),
     Keep = sets:from_list([Key || {Key, _, _, _} <- Rows] ++ [manual_key(Row) || Row <- Manual],
@@ -159,10 +161,12 @@ claim_route(Pid, #{source := manual} = Row) ->
 
 manual_key(#{prefix := Prefix, plen := Plen}) -> {Prefix, Plen}.
 
-since(Key) ->
+%% The moment of learnt row Row under Key: the stored row's when it has Row's source, a
+%% fresh one otherwise.
+since(Key, #{source := Source}) ->
     case ets:lookup(?ROUTES, Key) of
-        [{_, _, Since, _}] -> Since;
-        [] -> erlang:unique_integer([monotonic])
+        [{_, _, Since, #{source := Source}}] -> Since;
+        _ -> erlang:unique_integer([monotonic])
     end.
 
 -doc "The configuration generation and the snapshot of the rows read after it.".

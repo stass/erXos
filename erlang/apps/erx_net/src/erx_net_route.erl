@@ -24,8 +24,9 @@ destination, and among the rows of that prefix the one ranked first
 (`rank/2`): an address's own subnet route (`connected`), so a link's own
 traffic stays on it; then the route root added; then the lowest metric;
 then the lowest stamp, which erx_net_tables gives each row as the moment
-its interface first published a route of that prefix, so the first
-interface to install a route keeps carrying its traffic, as the first
+its interface first published a route of that prefix from the same
+source, so the first interface to install a route keeps carrying its
+traffic, as the first
 DHCP interface to bind keeps the default route on FreeBSD
 (docs/design-network-stack.md, "Addresses and routes"). The rank is the
 row's own, so no order of puts or reads bears on it. `lookup/3` looks

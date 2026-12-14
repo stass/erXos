@@ -2376,9 +2376,13 @@ so a link's own traffic stays on it; then the route root added
 route a lease or a router advertisement puts on the link, without a
 gateway, among them; among those the lowest metric wins,
 and among equal metrics the row installed first: each route row carries the moment its
-interface first published a route of that prefix, kept while the
-interface keeps one, through renewals and a link that goes down and
-comes up again, and a restarted interface process installs its routes afresh, after
+interface first published a route of that prefix from the same source,
+kept while the interface keeps one, through renewals and a link that
+goes down and comes up again; a route whose source changes, as a
+lease's classless static route (DHCP option 121) of a subnet does when
+the interface later puts an address there and publishes the subnet as
+`connected`, takes a fresh moment, so it inherits no place; and a
+restarted interface process installs its routes afresh, after
 those of the interfaces that kept theirs. So with two interfaces on
 DHCP, the default route of the first to bind carries the traffic, as on
 FreeBSD, where `dhclient-script` adds a default route only when no
@@ -2587,17 +2591,28 @@ sees its own address change in the step that makes it.
 **Which interface.** The network domain chooses the interface as
 FreeBSD's `ifa_ifwithnet` does (`sys/net/if.c:1933-2015`): the one
 with an address whose subnet holds the gateway, the most specific mask
-winning, and between two subnets of one mask the first match, which in
-erXos is the interface that published its route of that subnet first,
-as the route table ranks the two rows ([Addresses and
-routes](#addresses-and-routes)). The first-published subnet wins, not
-the rightful one: a route's moment belongs to its interface, prefix
-and length, so a rogue lease whose classless static route (DHCP
-option 121) for the subnet was published before the real interface's
-hands that earlier moment to the subnet's connected route when it
-later puts an address there, and a restart or lease lapse of the real
-interface, or a rogue lease that wins the DHCP exchange at boot, also
-leaves the rogue first. A
+winning. Between two subnets of one mask erXos differs: the interface
+that published its route of that subnet first wins, as the route table
+ranks the two rows ([Addresses and routes](#addresses-and-routes)),
+where `ifa_ifwithnet` keeps its first match in the order the
+interfaces attached (`if.c:447`, `:945`, `:1956`). That gains one
+rule for both choices, the route a packet takes and the interface a
+route add asks, so the two never disagree. FreeBSD's can: its prefix
+route follows the order the addresses were configured, since a second
+address of a subnet installs no prefix route of its own
+(`in_addprefix`, `sys/netinet/in.c:1055-1115`), while `ifa_ifwithnet`
+follows attach order. What it breaks is only a machine with two
+interfaces in one subnet, whose route adds through that subnet go
+where its traffic goes rather than to the interface attached first. A route's moment holds only while its
+source stays the same, so a lease's classless static route (DHCP
+option 121) of the subnet, published before the real interface's
+route, gives no head start to the subnet's connected route that lease
+publishes when it later puts an address there. The first-published
+subnet is still not always the rightful one: after a restart or lease
+lapse of the real interface, or when a rogue lease wins the DHCP
+exchange at boot, the rogue's subnet route is first, so the subnet's
+own traffic leaves through the rogue's interface and root's route adds
+through gateways in that subnet go to it too. A
 gateway that no address's subnet holds is refused with
 `enetunreach`, even one a route on the link reaches, such as the host
 route a lease with a /32 address installs to its router: FreeBSD's

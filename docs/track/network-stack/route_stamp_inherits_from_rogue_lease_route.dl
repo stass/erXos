@@ -19,4 +19,5 @@ item(id: :route_stamp_inherits_from_rogue_lease_route, title: "a route-add gatew
     """).
   see(target: "docs/design-network-stack.md#routes-root-adds").
   tag(name: :bug).
+  closed(as: :done, note: "erx_net_tables gives a learnt route row a fresh moment when its source changes, so an early option-121 route passes no moment to the subnet's connected row (in_addprefix, sys/netinet/in.c:1055-1115, inherits nothing either); erx_net_tables_tests' an_early_classless_route_hands_no_moment_to_the_subnet, with a seed that drops the source comparison. The restart, lease-lapse and boot-race cases remain, the accepted residual of design-network-stack.md, Which interface.").
 }

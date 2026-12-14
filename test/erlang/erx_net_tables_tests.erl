@@ -422,6 +422,32 @@ a_lease_inside_another_subnet_ties_by_first_published_test() ->
         ?assertEqual(wlan0, ifname_toward(Dst))
     end).
 
+%% A route row keeps its moment only while its source stays the same, so a rogue lease's
+%% classless static route (DHCP option 121) for genet0's subnet, published before genet0 is
+%% configured, gives the rogue's later `connected` row of that subnet no head start: when
+%% wlan0's address moves into the subnet, its subnet route is published after genet0's, and
+%% genet0 keeps both the subnet's traffic and the gateways root's route add names in it. On
+%% FreeBSD nothing passes on either: an address installs its prefix route only when no other
+%% address holds one (in_hasrtprefix, in_addprefix, sys/netinet/in.c:1055-1115).
+an_early_classless_route_hands_no_moment_to_the_subnet_test() ->
+    Rogue = <<10, 0, 0, 77>>,
+    RogueGw = <<10, 0, 0, 66>>,
+    Dst = <<10, 0, 0, 9>>,
+    with_two(fun(Wlan, Genet) ->
+        interface(wlan0, Wlan, ?WLAN_ADDR),
+        Classless = #{prefix => <<10, 0, 0, 0>>, plen => 24, ifname => wlan0,
+                      gateway => ?WLAN_GW, metric => 0, source => dhcp},
+        ok = erx_net_tables:publish_routes(Wlan, lease(wlan0, ?WLAN_ADDR, ?WLAN_GW) ++ [Classless]),
+        interface(genet0, Genet, ?GENET_ADDR),
+        ok = erx_net_tables:publish_routes(Genet, lease(genet0, ?GENET_ADDR, ?GENET_GW)),
+        true = ets:delete(erx_net_addrs, {Wlan, ?WLAN_ADDR}),
+        interface(wlan0, Wlan, Rogue),
+        ok = erx_net_tables:publish_routes(Wlan, lease(wlan0, Rogue, RogueGw)),
+        ?assertEqual(genet0, ifname_toward(Dst)),
+        {_Gen, Snap} = erx_net_tables:configuration(),
+        ?assertEqual({ok, Genet}, erx_net_frame:on_link(RogueGw, Snap))
+    end).
+
 %% One prefix advertised on two links for autoconfiguration: each interface puts it on its
 %% link as a learnt route at one metric, and the tie falls to the order of first
 %% publication, as for the IPv4 subnet route above.

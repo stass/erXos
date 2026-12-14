@@ -64,6 +64,14 @@ class ErxNetAddrRouteTest < Minitest::Test
        '[{Plen, subnet_stamp(Subnet, Plen, Ifname, Routes), Ifname}'],
       /the_gateways_interface_is_the_most_specific_address/
     ],
+    # A route row that keeps its moment when its source changes: a lease's early classless
+    # route hands its moment to the subnet's connected row.
+    a_moment_kept_across_sources: [
+      :erx_net_tables_tests, 'erx_net_tables',
+      ['[{_, _, Since, #{source := Source}}] -> Since;',
+       '[{_, _, Since, _}] when is_atom(Source) -> Since;'],
+      /an_early_classless_route_hands_no_moment_to_the_subnet/
+    ],
     # A manual key that includes the interface: two interfaces both claim one prefix.
     a_manual_key_with_the_interface: [
       :erx_net_tables_tests, 'erx_net_tables',
@@ -109,7 +117,8 @@ class ErxNetAddrRouteTest < Minitest::Test
   # A route row that takes a fresh moment each time it is published moves behind the
   # other interface's at every renewal.
   def test_republished_route_losing_its_place_is_caught
-    fault = ['[{_, _, Since, _}] -> Since;', '[{_, _, _, _}] -> erlang:unique_integer([monotonic]);']
+    fault = ['[{_, _, Since, #{source := Source}}] -> Since;',
+             '[{_, _, _, #{source := Source}}] -> erlang:unique_integer([monotonic]);']
     output = refute_erx_net_eunit(:erx_net_tables_tests, fault: { 'erx_net_tables' => fault })
     assert_match(/first_default_route_carries_the_traffic/, output)
   end
