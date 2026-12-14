@@ -1254,6 +1254,9 @@ dentry block as its value under its slot, the node holding the slot
 and the index in it, with `NEW_ADDR` in a hole's slot so the block
 counts in `i_blocks` and `valid_block_count` from the change, and with
 no address until a plan writes it ([Directories](#directories)). A
+dirty block's slot therefore never holds `NULL_ADDR`: a truncate,
+which drops the dirty blocks of the slots it clears, need not look past
+the last slot that does not ([Performance](#performance)). A
 regular file's data block is held the same way, in the same map of the
 epoch's **dirty file blocks**, which only `put_block/3` adds to. Each
 value holds the block's kind, data or dentry, read once from its
@@ -4004,6 +4007,16 @@ splits it into words and packs them back one at a time. Its counting
 test, `an_inode_encode_packs_no_address_word_test` in
 `test/erlang/erx_f2fs_codec_tests.erl`, counts fewer packed integers in
 an encode than the area has words.
+
+A truncate reads the slots past its cut only up to the last that is not
+`NULL_ADDR`, and clears only those that hold an address or `NEW_ADDR`:
+a dirty file block's slot never holds `NULL_ADDR` ([Dirty file
+blocks](#dirty-file-blocks)), so the empty slots after them hold
+nothing to free or drop, and a cut near a short file's start costs its
+held slots, not the inode's 923. Its counting test,
+`a_truncate_visits_only_the_held_slots_past_the_cut_test` in
+`test/erlang/erx_f2fs_plan_tests.erl`, counts one `maps:remove/2` of
+the dirty file blocks for each held slot past the cut.
 
 Whether the cleaner is due is kept between requests ("The cleaner"), so
 K reads, walks or `getattr`s of a read-write volume plan no checkpoint

@@ -592,6 +592,31 @@ a_truncate_drops_the_dirty_blocks_it_cuts_off_test() ->
     {State, _, _} = pruned(changed(Dirty, [{setattr, F, #{size => ?BLOCK}}]), F, 1),
     ?assertEqual([{{F, 0}, data, F, block_of($k)}], erx_f2fs_core:file_blocks(State, data)).
 
+%% A truncate visits only the slots past the cut that hold an address or
+%% NEW_ADDR, never the inode's empty slots after them, and frees exactly
+%% those (docs/design-f2fs.md, "Performance"): a file of three written
+%% blocks, the last of them rewritten and dirty, and a dirty block over
+%% the hole between them, cut to one block, clears its three slots past
+%% the cut, one maps:remove/2 of the dirty file blocks each, and drops
+%% both of its dirty blocks.
+a_truncate_visits_only_the_held_slots_past_the_cut_test() ->
+    {F, {State0, Cache, Medium}} = made(world(), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
+    State1 = lists:foldl(fun(Block, S) -> written_block(Cache, S, F, Block, Medium) end, State0, [0, 2, 3]),
+    Dirty = lists:foldl(fun({Slot, Over}, W) -> dirty_block(W, Slot, block_of($d), Over) end,
+                        {State1, Cache, Medium}, [{{F, 3}, written}, {{F, 1}, hole}]),
+    Cut = changed(Dirty, [{setattr, F, #{size => ?BLOCK}}]),
+    {inode, #{addresses := <<First:32/little, _/binary>> = Before, i_blocks := Blocks}} = inode_in(Cut, F),
+    Remove = {maps, remove, 2},
+    Prune = fun() -> put(pruned, change(Cut, {prune, F, 1})) end,
+    ?assertEqual(#{Remove => 3}, calls([Remove], Prune)),
+    {done, {State, _, _}} = erase(pruned),
+    {inode, #{addresses := After, i_blocks := Left}} = inode_in({State, Cache, Medium}, F),
+    ?assertEqual(<<First:32/little, 0:((byte_size(Before) - 4) * 8)>>, After),
+    ?assertEqual(Blocks - 3, Left),
+    ?assertEqual([], [Slot || {{Owner, _} = Slot, _, _, _} <- erx_f2fs_core:file_blocks(State, all), Owner =:= F]).
+
+inode_in({State, _Cache, _Medium}, Ino) -> proplists:get_value(Ino, maps:get(nodes, erx_f2fs_core:epoch(State))).
+
 %% A dirty file block's kind is held with the block, not read from its
 %% file's inode: a dentry block of the root's under a direct node drains
 %% as a dentry block, and no data drain takes it, while the root's inode

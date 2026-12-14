@@ -2666,8 +2666,7 @@ pruned(State0, Ino, From, Blocks) ->
     case inode_of(State0, Ino) of
         #{addresses := Addresses, i_nid := Nids} ->
             Count = byte_size(Addresses) div 4,
-            Kept = min(From, Count),
-            State1 = cleared(State0, Ino, lists:enumerate(Kept, words(Addresses, Kept)), Blocks),
+            State1 = cleared(State0, Ino, used_slots(Addresses, min(From, Count)), Blocks),
             Trees = lists:zip3(lists:seq(0, length(Nids) - 1), Nids, ?TREE_DEPTHS),
             pruned_trees(State1, Ino, From, Trees, Count, 1, ?FREE_NODES, Blocks);
         #{} ->
@@ -2704,8 +2703,7 @@ pruned_node(State, Ino, Parent, Nid, 1, Offset, First, From, Budget, Blocks) whe
      Budget - 1};
 pruned_node(State, Ino, _Parent, Nid, 1, Offset, First, From, Budget, Blocks) ->
     Addresses = node(direct_node, view(State), Ino, Nid, Offset, Blocks),
-    Past = lists:nthtail(From - First, lists:enumerate(0, words(Addresses, 0))),
-    case [Slot || {_Index, Address} = Slot <- Past, Address =/= ?ERX_F2FS_NULL_ADDR] of
+    case used_slots(Addresses, From - First) of
         [] -> {kept, State, Budget};
         Held -> {kept, cleared(dirty_node(State, direct, Ino, Nid, Offset, Blocks), Nid, Held, Blocks), Budget}
     end;
@@ -2747,17 +2745,30 @@ unlinked(State0, Ino, {Above, AboveOffset, K}, Blocks) ->
     {indirect, Nids, Footer} = maps:get(Above, State#state.nodes),
     put_node(State, Above, {indirect, replace_word(Nids, K, 0), Footer}).
 
-%% State with the slots Slots, {Index, Address} each, of dirty node Owner
-%% cleared through set_slot/5, and any dirty file block of a cleared
-%% slot dropped, so no drain places it.
-cleared(State, Owner, Slots, Blocks) ->
-    lists:foldl(fun({Index, Address}, #state{blocks = FileBlocks} = S) ->
+%% The indexes of the slots of Words, a node's words or an inode's address
+%% array, from word From on that hold an address or NEW_ADDR, read only up
+%% to the last word that is not NULL_ADDR. A dirty file block's slot holds
+%% NEW_ADDR or an address, never NULL_ADDR (docs/design-f2fs.md, "Dirty
+%% file blocks"), so no slot past that word holds a block to free or a
+%% dirty block to drop. binary:longest_common_suffix/1 finds the run of
+%% NULL_ADDR words at the end in one pass over its bytes; a word only
+%% partly in it is still read.
+used_slots(Words, From) ->
+    Nulls = binary:copy(<<?ERX_F2FS_NULL_ADDR:32/little>>, byte_size(Words) div 4),
+    Trailing = binary:longest_common_suffix([Words, Nulls]),
+    Used = max(From, (byte_size(Words) - Trailing + 3) div 4),
+    Part = binary:part(Words, From * 4, (Used - From) * 4),
+    [Index || {Index, Address} <- lists:enumerate(From, [Word || <<Word:32/little>> <= Part]),
+              Address =/= ?ERX_F2FS_NULL_ADDR].
+
+%% State with the slots Indexes of dirty node Owner, each holding an
+%% address or NEW_ADDR (used_slots/2), cleared through set_slot/5, and
+%% any dirty file block of a cleared slot dropped, so no drain places it.
+cleared(State, Owner, Indexes, Blocks) ->
+    lists:foldl(fun(Index, #state{blocks = FileBlocks} = S) ->
                         Dropped = S#state{blocks = maps:remove({Owner, Index}, FileBlocks)},
-                        case Address of
-                            ?ERX_F2FS_NULL_ADDR -> Dropped;
-                            _ -> ok(set_slot(Dropped, Owner, Index, ?ERX_F2FS_NULL_ADDR, Blocks))
-                        end
-                end, State, Slots).
+                        ok(set_slot(Dropped, Owner, Index, ?ERX_F2FS_NULL_ADDR, Blocks))
+                end, State, Indexes).
 
 %% State with the slots Addresses of node Owner, freed with it, given up:
 %% each takes one from inode Ino's i_blocks, and a NEW_ADDR slot, or a real

@@ -11,4 +11,5 @@ item(id: :f2fs_truncate_visits_every_slot, title: "an F2FS truncate visits every
     measured. The record is ~/erxos-history/bench-investigations/2026-12-15-f2fs-core-profile/README.md (erxos-history commit e649de88).
     """).
   see(target: "docs/design-f2fs.md").
+  closed(as: :done, note: "a truncate reads its slots past the cut only to the last non-NULL_ADDR word (erx_f2fs_core:held/2) and clears only the held ones: the setattr's core step on the same host model went from 57.4 to 35.6 us (stepped/2 medians, 63.4 before both fixes); the record's addendum on the encode and the truncate, ~/erxos-history/bench-investigations/2026-12-15-f2fs-core-profile/README.md").
 }
