@@ -4410,7 +4410,13 @@ other difference fails it.
 behind the `sdio` interface (CCCR, backplane, firmware read-back, SDPCM,
 BCDC, events and frames, from synthetic firmware, NVRAM and CLM bytes)
 runs the whole WiFi domain in hosted mode and on QEMU `virt`, whose
-storage domain offers the fake through the same interface. A join runs
+storage domain offers the fake through the same interface: in the test
+image only, it runs a stand-in host registered as `erx_sdio_host`, the
+name the facet looks up at each attach, which checks each list with
+the real `check/2` and `commands/2` and answers it from the card
+model hosted mode runs over, while the mint and the proxy stay the
+real ones and the real host never starts, `virt` having no `sdio`
+record. A join runs
 end to end against the air, whose access point answers DHCP, ping and
 UDP echo itself, with no bridge to a peer, and the port test sends a
 frame both ways before and after the keys. Seeded: data frames
