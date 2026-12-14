@@ -5602,7 +5602,7 @@ fault that must fail it:
 | the queue (`Netboot.prepare` and `point`, HTTP form) | two sets and four entries, the way back an empty entry last: each set is copied once, each entry's `boot.img` holds its set's files byte for byte (`FatVolume` reads back `kernel8.img`'s placement and every root file with a short name, `cmdline.txt` among them; the test extracts the rest with fsimg) and a `cmdline.txt` ending ` erx.arg=` and its name, each `boot.sig` verifies against the key's public half, the names differ, and the last entry holds no pair, so the server answers it 404; `point` at the queue and back leaves the found target's files unchanged and named by the link | the last entry given a pair: the server answers it instead of 404; the found target removed as a stale sibling at `point`, as `stage` removes them: the point back fails |
 | the signing key | a mode-0600 regular file of the user signs; the same key through a symbolic link, at mode 0640, and a directory are each refused, naming which, and no refusal holds a byte of the file | the file opened following links: the linked key signs; the permission test dropped: the mode-0640 key signs |
 | the cycle counter (on the board) | `cycles_per_tick` times the counter's frequency lies within 2% of the `arm_clock` that `/proc/sensors/status` reported just before the run | the probe built to read the system counter twice instead: the count is 1,000 thousandths and the board check fails |
-| the walk on the board | a two-entry `nullcall` run on the desk's board ends with both entries run, `returned` `unknown` and `restored` true, which also settles that the bootloader's requests fit `Web::Http`'s subset | the last entry made from the queue's first entry instead of the empty way back: the board boots that entry again, and the walk ends on the repeated name |
+| the walk on the board | a two-entry `nullcall` run on the desk's board ends with both entries run, `returned` `unknown` and `restored` true, which also settles that the bootloader's requests fit `Web::Http`'s subset and that the way back's 404 moves the bootloader on to the card | the last entry made from the queue's first entry instead of the empty way back: the board boots that entry again, and the walk ends on the repeated name |
 
 **Sensitivity runs** check, on a real environment, that a benchmark
 moves when the cost it watches moves. They are experiments, not proofs:
@@ -5907,7 +5907,21 @@ computes it. A different reading changes only that one function.
 The board comes back by itself: every bench boot ends with the machine's
 reset, and the queue's last entry is empty, so the last bench boot's
 reset gets a 404 from the boot server, the bootloader falls back to the
-card, and the board returns on its card build. The way back is not the
+card, and the board returns on its card build. That a 404 moves the
+bootloader on to the card, the next mode of the board's `0xf17`, is
+unverified: Raspberry Pi's bootloader documentation
+(`github.com/raspberrypi/documentation` at `20d5b6f5`) says the modes of
+`BOOT_ORDER` are attempted in order (`eeprom-bootloader.adoc`, SHA-256
+`a2fe847e...88070`, "BOOT_ORDER") and offers HTTP as "a fall-back boot
+method" (`boot-http.adoc`, `674e1eb2...4f3a0`, "HTTP boot"), and its
+second stage continues to the next mode after a failed SD card, network
+or NVMe load but lists no HTTP mode (`bootflow-eeprom.adoc`,
+`ce56f935...6c461`, "Second stage bootloader"); the bootloader's release
+notes (`firmware-2711/release-notes.md` of
+`github.com/raspberrypi/rpi-eeprom` at `47a606a6`, `9238979c...e4088`)
+say an unexpected HTTP status is an error (2026-10-22) and a 429 or 503
+is retried at most three times (2026-10-30). None says what a 404 does;
+the walk on the board settles it ([Verification](#verification)). The way back is not the
 pair the link named before the walk: that link names whatever was staged
 last, in practice a stale netboot image, not what the board runs, and
 booting it would boot a stale build. A power cycle is left to a
