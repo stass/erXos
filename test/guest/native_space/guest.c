@@ -869,7 +869,7 @@ case_gate_empty(void)
  * after the fire: there another thread's fire wakes the receive, a wake that may cross CPUs,
  * which a loaded TCG host stretches at least as far. A trigger dropped while held sleeps out
  * the wait's deadline (10 s, 13 s), a fire lost sleeps out 13 s, and a wait that found its
- * record by polling the take every 10 ms or more fails.
+ * record by polling the take every well over 10 ms fails.
  */
 #define RECEIVE_TAKE_MAX_NS	UINT64_C(10000000)
 /* How long the firing thread sleeps before it fires, so the wait is in its receive by then. */
@@ -1085,8 +1085,9 @@ case_gate_held(void)
 /*
  * A shortened deadline: a thread bound to a fault gate and to a doorbell waits against a
  * deadline DEADLINE_WAIT_NS away, and the doorbell fired from another thread of the task ends
- * the wait within RECEIVE_TAKE_MAX_NS of the fire, a wake that may cross CPUs. One fired while the hold keeps the thread before its receive
- * ends the wait after the release and within RECEIVE_TAKE_MAX_NS of it: the thread's one
+ * the wait within RECEIVE_TAKE_MAX_NS of the fire, a wake that may cross CPUs. One fired
+ * while the hold keeps the thread before its receive ends the wait after the release and
+ * within RECEIVE_TAKE_MAX_NS of it: the thread's one
  * receive of a doorbell already pending, which a slow TCG host can stretch past what a
  * receive timed on it shows. Then the service queues a notice at every empty take for the first
  * PACE_ROUNDS * PACE_NS of a wait EMPTY_WAIT_NS long, with no record posted: each receive

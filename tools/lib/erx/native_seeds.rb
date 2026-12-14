@@ -259,11 +259,13 @@ module Erx
                    "\treply->second = entry.data_off;\n"],
              suite: :space, cpus: 1, expected: /space: slices FAILED/),
       # A slice's write is refused twice, each refusing alone: by the map body's check of the
-      # handle's rights, since a slice's (abi/kernel.txt) hold no WRITE, and by vm_rules.c's
-      # slice rule. With both gone, slices' writable map is no longer ERX_ERIGHTS, and no case
-      # before it maps with rights it lacks.
+      # handle's rights, since a slice's rights (abi/kernel.txt's image_slice, generated into
+      # erx/abi.h) hold no WRITE, and by vm_rules.c's slice rule. The seed mints slices with
+      # WRITE rather than dropping the map's check, which passing's read-only handle would fail
+      # first, and with the rule gone too slices' writable map is no longer ERX_ERIGHTS.
       "a slice mapped with write" =>
-        seed(Plant[TASK, "\tif ((erx_fiasco_arg_rights(mem) & needed) != needed)\n\t\treturn (ERX_ERIGHTS);\n", "\t(void)needed;\n"],
+        seed(Plant['build/gen/include/erx/abi.h', "\t\t[ERX_KIND_IMAGE_SLICE] = ERX_HR_CHILD |\n",
+                   "\t\t[ERX_KIND_IMAGE_SLICE] = ERX_HR_WRITE | ERX_HR_CHILD |\n"],
              Plant["liberx/backend/fiasco/vm_rules.c", "\t\treturn (prot == ERX_PROT_R ? ERX_OK : ERX_ERIGHTS);\n",
                    "\t\treturn (ERX_OK);\n"],
              suite: :space, cpus: 1, expected: /space: slices FAILED/),
