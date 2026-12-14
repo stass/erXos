@@ -10,6 +10,7 @@ require_relative 'error'
 require_relative 'boot_partition'
 require_relative 'bounded_file'
 require_relative 'json_input'
+require_relative 'line_escape'
 require_relative 'netboot_entry'
 require_relative 'no_follow'
 
@@ -41,10 +42,11 @@ module Erx
   # holding each distinct boot set's files once under sets/ and its entries numbered from
   # 1, each a signed image of one set (NetbootEntry); the boot server (NetbootServer) hands
   # the n-th download entry n. prepare writes a queue without touching the link, point
-  # renames the link to a queue, the found target or nothing, and stage_http is prepare of
-  # a one-entry queue, point and the removal of stale siblings, under the same lock. A
-  # board run (docs/design-bench.md, "The walk") calls prepare and point under the lock it
-  # holds (locked).
+  # renames the link to a queue or the found target, withdrawing removes a queue and the
+  # link while it names the queue, and stage_http is prepare of a one-entry queue, point
+  # and the removal of stale siblings, under the same lock. A board run
+  # (docs/design-bench.md, "The walk") calls prepare, point and withdrawing under the
+  # lock it holds (locked).
   module Netboot
     # The board netboot stages for when no --platform names another.
     PLATFORM = 'raspi4b'
@@ -70,6 +72,15 @@ module Erx
     # The found target of a board run (docs/design-bench.md, "The walk"): the directory the
     # link named when the run began, or nil when it named none.
     Found = Data.define(:target)
+    # A queue, or the link naming it, that withdrawing could not remove; its message says
+    # the commands that finish the removal.
+    Withdrawal = Class.new(Error)
+    # What withdrawing answers: the block's value, whether the link was removed, and the
+    # Withdrawal of a removal that failed, or nil.
+    Withdrawn = Data.define(:value, :link_removed, :failure) do
+      # The value, once a failed removal, if there was one, is raised.
+      def check! = failure ? raise(failure) : value
+    end
 
     module_function
 
@@ -176,19 +187,40 @@ module Erx
       queue
     end
 
-    # Renames the link at root to target, a directory beside it, or removes the link when
-    # target is nil. Nothing but a link or nothing at root is replaced.
+    # Renames the link at root to target, a directory beside it. Nothing but a link or
+    # nothing at root is replaced.
     def point(root:, target:)
       link = File.expand_path(root)
       check_link(link)
-      return FileUtils.rm_f(link) if target.nil?
-
       unless File.directory?(target) && !File.symlink?(target) &&
              File.realpath(File.dirname(target)) == File.realpath(File.dirname(link))
         raise Error, "netboot: #{target} is not a directory beside #{link}"
       end
 
       swap(link, target)
+    end
+
+    # Runs the block over queue, a queue prepare made beside the link at root, and then
+    # withdraws the queue however the block ends: the link first, only while it names
+    # queue, so an interruption anywhere, even between point and the block's next line,
+    # leaves no link to a removed queue, and a link naming another queue is left alone.
+    # Answers Withdrawn: the block's value, whether the link was removed and the
+    # Withdrawal of a removal that failed, which leaves the queue in place while the link
+    # names it and which the caller raises (Withdrawn#check!) once it has kept what it must.
+    # When the block raised, its exception is what goes on, and a failed removal's message
+    # is handed to out instead.
+    def withdrawing(root:, queue:, out:)
+      link = File.expand_path(root)
+      value = yield
+      removed, failure = withdraw(link, queue)
+      withdrawn = Withdrawn.new(value: value, link_removed: removed, failure: failure)
+    ensure
+      # Only an exception, from the block or before withdrawn is made, reaches here
+      # without it; withdrawing again is harmless where the first had begun.
+      if withdrawn.nil? && link
+        failure = withdraw(link, queue).last
+        out.call(failure.message) if failure
+      end
     end
 
     # Runs the block holding the lock file beside link, so stages and board runs never
@@ -313,6 +345,24 @@ module Erx
       end
     end
 
+    # Removes link when it names queue, then queue; answers whether it removed the link and
+    # the Withdrawal of a removal that failed (nil when none did). The link is removed
+    # first, so a failure leaves no link naming a removed queue.
+    def withdraw(link, queue)
+      named = names?(link, queue)
+      File.unlink(link) if named
+      FileUtils.rm_r(queue) if File.exist?(queue)
+      [named, nil]
+    rescue SystemCallError => e
+      left = named && File.symlink?(link)
+      finish = [(['rm', link] if left), ['rm', '-r', queue]].compact.map { |words| shell_line(words) }
+      [named && !left, Withdrawal.new("netboot: the queue could not be withdrawn (#{LineEscape.escape(e.message)}); " \
+                                      "finish with: #{finish.join(' && ')}")]
+    end
+
+    # Whether link is a symbolic link naming queue, as swap writes it: the sibling's name.
+    def names?(link, queue) = File.symlink?(link) && File.readlink(link) == File.basename(queue)
+
     # Points link at directory, its sibling, in one rename, over whatever link was.
     def swap(link, directory)
       temporary = "#{directory}.link"
@@ -323,6 +373,6 @@ module Erx
     end
 
     private_class_method :read_record, :check_directories, :check_link, :staged_path, :stale_siblings, :staged, :copy_sets,
-                         :copy, :open_listed, :swap
+                         :copy, :open_listed, :swap, :withdraw, :names?
   end
 end

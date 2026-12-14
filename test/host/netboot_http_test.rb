@@ -31,6 +31,7 @@ class NetbootHttpTest < Minitest::Test
   end
 
   def teardown
+    FileUtils.chmod_R(0o755, @scratch)
     FileUtils.rm_rf(@scratch)
   end
 
@@ -55,6 +56,78 @@ class NetbootHttpTest < Minitest::Test
     assert_equal File.realpath(queue), File.realpath(@root)
     Erx::Netboot.point(root: @root, target: found.target)
     assert_equal [found.target, before], [File.realpath(@root), digests(found.target)]
+  end
+
+  # A run withdraws its queue however it ends: the link first, while it names the queue.
+  def test_withdrawing_removes_the_link_naming_the_queue_and_then_the_queue
+    queue = queue_dir('a')
+    withdrawn = withdrawing(queue) do
+      Erx::Netboot.point(root: @root, target: queue)
+      :walked
+    end
+    assert_equal [:walked, true, nil, false, false],
+                 [withdrawn.check!, withdrawn.link_removed, withdrawn.failure, File.symlink?(@root), File.exist?(queue)]
+  end
+
+  # An interruption at once after point still removes the link with the queue: no link is
+  # left naming a removed queue.
+  def test_an_interrupted_run_leaves_no_link_to_a_removed_queue
+    queue = queue_dir('a')
+    assert_raises(Interrupt) do
+      withdrawing(queue) do
+        Erx::Netboot.point(root: @root, target: queue)
+        raise Interrupt
+      end
+    end
+    assert_equal [false, false], [File.symlink?(@root), File.exist?(queue)]
+  end
+
+  def test_a_link_naming_another_runs_queue_is_left_alone
+    other = queue_dir('other')
+    queue = queue_dir('a')
+    Erx::Netboot.point(root: @root, target: other)
+    withdrawn = withdrawing(queue) { nil }
+    assert_equal [false, File.realpath(other), false], [withdrawn.link_removed, File.realpath(@root), File.exist?(queue)]
+  end
+
+  # The run keeps its walk first; check! then raises the failed removal.
+  def test_a_failed_removal_raises_a_withdrawal_and_keeps_the_queue_the_link_names
+    queue = queue_dir('a')
+    withdrawn = withdrawing(queue) do
+      Erx::Netboot.point(root: @root, target: queue)
+      File.chmod(0o555, @scratch)
+      :walked
+    end
+    assert_equal [:walked, false], [withdrawn.value, withdrawn.link_removed]
+    error = assert_raises(Erx::Netboot::Withdrawal) { withdrawn.check! }
+    assert_match(/finish with: rm #{Regexp.escape(@root)} && rm -r #{Regexp.escape(queue)}\z/, error.message)
+    assert_equal File.realpath(queue), File.realpath(@root)
+  end
+
+  def test_a_queue_that_cannot_be_removed_after_its_link_is_said_alone
+    queue = queue_dir('a')
+    Dir.mkdir(File.join(queue, '1'))
+    withdrawn = withdrawing(queue) do
+      Erx::Netboot.point(root: @root, target: queue)
+      File.chmod(0o555, queue)
+    end
+    assert_equal [true, false], [withdrawn.link_removed, File.symlink?(@root)]
+    assert_match(/finish with: rm -r #{Regexp.escape(queue)}\z/, withdrawn.failure.message)
+  end
+
+  def test_a_failed_removal_does_not_hide_the_runs_own_failure
+    queue = queue_dir('a')
+    said = []
+    error = assert_raises(RuntimeError) do
+      Erx::Netboot.withdrawing(root: @root, queue: queue, out: said.method(:push)) do
+        Erx::Netboot.point(root: @root, target: queue)
+        File.chmod(0o555, @scratch)
+        raise 'the walk failed'
+      end
+    end
+    assert_equal 'the walk failed', error.message
+    assert_equal 1, said.size
+    assert_match(/\Anetboot: the queue could not be withdrawn .*finish with: rm /, said.first)
   end
 
   # The link names whatever was staged last, not what the board runs, so a walk's way back
@@ -152,6 +225,11 @@ class NetbootHttpTest < Minitest::Test
   private
 
   def tools = { runner: @runner, fsimg: FSIMG }
+
+  def withdrawing(queue, &) = Erx::Netboot.withdrawing(root: @root, queue: queue, out: method(:flunk), &)
+
+  # A directory beside the link, as prepare's queue is, named tag.
+  def queue_dir(tag) = File.join(@scratch, "http.#{tag}").tap { |path| Dir.mkdir(path) }
 
   # The boot files of build tag: kernel8.img of several clusters, the firmware's, a
   # long name and an overlay, each its build's own.

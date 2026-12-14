@@ -1321,13 +1321,18 @@ with `--http DIR` the served link that `tools/erx netboot --http` stages and
    record is written; a line longer than a `BENCH` line's 64 KiB is cut
    there and refused, and the rest of it, to its newline, goes to the log
    alone.
-6. **At the end** it removes the link and then the queue, so every later
-   download is answered 404 and a power cycle boots the card, never the
-   stale found target; reads
+6. **At the end**, however the walk ends, an interruption included, it
+   removes the link, only while it names the run's queue, and then the
+   queue (`Netboot.withdrawing`), so every later download is answered 404
+   and a power cycle boots the card, never the stale found target; reads
    `/proc/sensors/status` again once ssh answers; and writes the record
-   from the log and the walk's outcomes. A failed removal is said with
-   the command that removes the link, and the queue is left in place: the link still names it, and its last entry
-   is the way back.
+   from the log and the walk's outcomes. A removal that fails leaves the
+   queue in place while the link names it, so no link is left naming a
+   removed queue; the walk and its record are kept first, with
+   `link_removed` false while the link stays, and then the run ends with
+   an error that says the commands that finish the removal. When the run
+   is already failing, or was interrupted, its own error goes on and the
+   failed removal is said beside it.
 
 **The pieces.** `Netboot`'s HTTP form has two steps:
 `prepare(root:, sets:, names:, key:, way_back:)` writes a queue as a fresh sibling
@@ -1387,8 +1392,8 @@ of its record and makes the comparison inconclusive:
   run and after the return, each named for when it was read and kept
   line by line through `LineEscape` (unknown in an import, which has
   none); how the walk ended; and two facts kept
-  apart: `restored`, whether the link was removed at the run's end (on
-  the host), and `returned`, what the board booted
+  apart: `link_removed`, whether the run removed the link at its end (on
+  the host; false when the link no longer named its queue), and `returned`, what the board booted
   after the last entry (`unknown` when a banner came, `not_seen` when
   none did);
 * **boots**: each of the set's entries, at its position in the queue,
@@ -1414,8 +1419,8 @@ was made from (the set's directory, its build record's SHA-256 and its
 root's flags, which the build record does not hold); the walk's outcomes, `walk.json`, are written
 beside it as the walk ends: each entry's outcome (`ended`,
 `ended_unseen`, `stopped` by the walk's ending, `timed_out` for a typed
-entry, or `not_run`), how the walk ended, `restored` and `returned`
-(`BoardFiles`); without it, how the walk ended, `restored` and each
+entry, or `not_run`), how the walk ended, `link_removed` and `returned`
+(`BoardFiles`); without it, how the walk ended, `link_removed` and each
 entry's outcome are recorded as unknown. A typed entry's end is the
 walk's, not the board's ([The program rows on the board](#the-program-rows-on-the-board)),
 so `walk.json` is the only record that one timed out, and a run that
@@ -5543,7 +5548,8 @@ from it, and the board's `boot.img` request would then be answered 404.
 | `erx_peer_bench` or `erx_erl_bench` given a name that is not thirty-two lowercase hexadecimal digits, or a word it does not take | its usage line, and no run |
 | a typed walk given more than one `--set` | refused before anything is built: `a typed walk takes one set` |
 | a boot's bytes over 64 MiB, or the console closing | the walk ends as above, saying which; a line over 64 KiB is refused and the walk goes on |
-| a link that cannot be removed at the end | not a refusal: the run says so with the command that removes it, `restored` is false, and the queue stays served |
+| a link that cannot be removed at the end | the walk and its record are kept, then the run ends with an error that says the commands that finish the removal (`rm` of the link, then of the queue); the queue stays while the link names it; a run already failing or interrupted keeps its own error and says the failed removal |
+| a link that names another queue at the end | left alone: only the run's own queue is removed, and `link_removed` is false |
 | `bench import` of an erXos log without `--queue` | refused: only the queue's names tie the log's lines to boots |
 
 ## Verification
@@ -5597,7 +5603,7 @@ fault that must fail it:
 | the queue (`Netboot.prepare` and `point`, HTTP form) | two sets and four entries, the way back an empty entry last: each set is copied once, each entry's `boot.img` holds its set's files byte for byte (`FatVolume` reads back `kernel8.img`'s placement and every root file with a short name, `cmdline.txt` among them; the test extracts the rest with fsimg) and a `cmdline.txt` ending ` erx.arg=` and its name, each `boot.sig` verifies against the key's public half, the names differ, and the last entry holds no pair, so the server answers it 404; `point` at the queue and back leaves the found target's files unchanged and named by the link | the last entry given a pair: the server answers it instead of 404; the found target removed as a stale sibling at `point`, as `stage` removes them: the point back fails |
 | the signing key | a mode-0600 regular file of the user signs; the same key through a symbolic link, at mode 0640, and a directory are each refused, naming which, and no refusal holds a byte of the file | the file opened following links: the linked key signs; the permission test dropped: the mode-0640 key signs |
 | the cycle counter (on the board) | `cycles_per_tick` times the counter's frequency lies within 2% of the `arm_clock` that `/proc/sensors/status` reported just before the run | the probe built to read the system counter twice instead: the count is 1,000 thousandths and the board check fails |
-| the walk on the board | a two-entry `nullcall` run on the desk's board ends with both entries run, `returned` `unknown` and `restored` true, which also settles that the bootloader's requests fit `Web::Http`'s subset and that the way back's 404 moves the bootloader on to the card | the last entry made from the queue's first entry instead of the empty way back: the board boots that entry again, and the walk ends on the repeated name |
+| the walk on the board | a two-entry `nullcall` run on the desk's board ends with both entries run, `returned` `unknown` and `link_removed` true, which also settles that the bootloader's requests fit `Web::Http`'s subset and that the way back's 404 moves the bootloader on to the card | the last entry made from the queue's first entry instead of the empty way back: the board boots that entry again, and the walk ends on the repeated name |
 
 **Sensitivity runs** check, on a real environment, that a benchmark
 moves when the cost it watches moves. They are experiments, not proofs:

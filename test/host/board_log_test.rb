@@ -32,7 +32,7 @@ class BoardLogTest < Minitest::Test
   end
 
   def walk(outcomes, ending:, returned: 'not_seen')
-    Erx::BoardFiles::Walk.new(outcomes: outcomes, ending: ending, restored: true,
+    Erx::BoardFiles::Walk.new(outcomes: outcomes, ending: ending, link_removed: true,
                               returned: Erx::BoardFiles::Returned.new(status: returned))
   end
 

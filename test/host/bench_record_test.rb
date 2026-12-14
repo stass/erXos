@@ -460,7 +460,7 @@ class BenchRecordTest < Minitest::Test
     record(boots: [boot(position: 1, details: { 'outcome' => 'ended' }),
                    boot(position: 3, cells: [cell(status: 'not_run', histogram: [])], clock: {},
                         details: { 'outcome' => 'not_run' })],
-           run: run_facts(details: { 'ending' => 'returned', 'restored' => true }))
+           run: run_facts(details: { 'ending' => 'returned', 'link_removed' => true }))
   end
 
   def test_a_record_of_two_boots_reads_back

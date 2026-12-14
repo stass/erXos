@@ -67,7 +67,7 @@ class BoardRecordTest < Minitest::Test
   end
 
   def walk(outcomes = %w[ended ended ended], clients: nil)
-    Erx::BoardFiles::Walk.new(outcomes: outcomes, ending: 'returned', restored: true,
+    Erx::BoardFiles::Walk.new(outcomes: outcomes, ending: 'returned', link_removed: true,
                               returned: Erx::BoardFiles::Returned.new(status: 'unknown'), clients: clients)
   end
 
@@ -98,7 +98,7 @@ class BoardRecordTest < Minitest::Test
     assert_equal Time.utc(2026, 11, 25, 0, 15, 0), record.run.date
     assert_equal({ 'before' => ['cpu_temp 41.2'], 'after' => nil }, record.run.details.fetch('sensors'))
     assert_equal ['returned', true, { 'status' => 'unknown' }],
-                 record.run.details.values_at('ending', 'restored', 'returned')
+                 record.run.details.values_at('ending', 'link_removed', 'returned')
     # Each boot's log is its slice of the console, and the slices are the whole log.
     assert_equal Fuzz.board_log.b, made.first.logs.map { |logs| logs.fetch(:serial) }.join
   end
@@ -142,7 +142,7 @@ class BoardRecordTest < Minitest::Test
   def test_an_import_without_the_walk_records_its_run_facts_as_unknown
     record = recorded(queue([set_directory('wake', kernel: '11' * 32)], [0, 0, 0]), walk: nil,
                                                                                    readings: { 'before' => nil, 'after' => nil }).first.record
-    assert_equal [nil, nil, { 'status' => 'unknown' }], record.run.details.values_at('ending', 'restored', 'returned')
+    assert_equal [nil, nil, { 'status' => 'unknown' }], record.run.details.values_at('ending', 'link_removed', 'returned')
     assert_equal 1_500_000_000, record.run.details.fetch('arm_clock_hz')
     assert_equal [nil, nil, nil], record.boots.map { |boot| boot.details.fetch('outcome') }
   end

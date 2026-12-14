@@ -114,7 +114,7 @@ class BoardRunTest < Minitest::Test
 
   def test_a_walk_writes_its_queue_and_walk_beside_the_log_and_removes_the_link
     walk = walk_board
-    assert_equal ['returned', %w[ended ended], true], [walk.ending, walk.outcomes, walk.restored]
+    assert_equal ['returned', %w[ended ended], true], [walk.ending, walk.outcomes, walk.link_removed]
     queue = Erx::BoardFiles.read_queue(File.join(run_directory, Erx::BoardFiles::QUEUE))
     assert_equal [@prepared.last.fetch(:names), [1, 2], [0, 0]], [queue.entries.map(&:name), queue.entries.map(&:position), queue.entries.map(&:set)]
     assert_equal Digest::SHA256.hexdigest('image 2'), queue.entries.last.image_sha256

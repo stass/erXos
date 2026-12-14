@@ -123,7 +123,7 @@ module Erx
         date: Time.iso8601(queue.date).utc, started_by: started_by, load: nil, host_cpus: nil, reused_from: nil,
         details: { CardSettings::CLOCK_KEY => arm_clock_hz,
                    'sensors' => readings.transform_values { |text| text&.each_line&.map { |line| LineEscape.escape(line.chomp) } },
-                   'ending' => walk&.ending, 'restored' => walk&.restored,
+                   'ending' => walk&.ending, 'link_removed' => walk&.link_removed,
                    'returned' => { 'status' => read.returned.status } }
       )
     end

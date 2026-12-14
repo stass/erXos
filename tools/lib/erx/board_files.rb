@@ -118,22 +118,22 @@ module Erx
     STOPPING = ['end_deadline', *STOPPED_BY.keys].freeze
     OUTCOMES = %w[ended ended_unseen timed_out stopped not_run].freeze
 
-    # A walk's outcomes: one per bench entry in position order, its ending, restored
+    # A walk's outcomes: one per bench entry in position order, its ending, link_removed
     # (whether the link was removed at the end, on the host), returned, and each
     # entry's Mac client's end (WireChild::ENDS), nil for an entry whose walk started none.
-    Walk = Data.define(:outcomes, :ending, :restored, :returned, :clients) do
-      def initialize(outcomes:, ending:, restored:, returned:, clients: nil)
+    Walk = Data.define(:outcomes, :ending, :link_removed, :returned, :clients) do
+      def initialize(outcomes:, ending:, link_removed:, returned:, clients: nil)
         clients ||= Array.new(outcomes.is_a?(Array) ? outcomes.size : 0)
         BoardFiles.need(outcomes.is_a?(Array) && !outcomes.empty? && outcomes.all? { |outcome| OUTCOMES.include?(outcome) },
                         'an outcome is not one of the outcomes')
         BoardFiles.need(ENDINGS.include?(ending), 'the ending is not one of the endings')
         stopped = outcomes.count('stopped')
         BoardFiles.need(stopped <= 1 && (stopped.zero? || STOPPING.include?(ending)), 'a stopped entry does not match the ending')
-        BoardFiles.need([true, false].include?(restored), 'restored is not a boolean')
+        BoardFiles.need([true, false].include?(link_removed), 'link_removed is not a boolean')
         BoardFiles.need(returned.is_a?(Returned), 'returned is not a return')
         BoardFiles.need(clients.is_a?(Array) && clients.size == outcomes.size &&
                         clients.all? { |client| client.nil? || WireChild.end?(client) }, "a client's end is not one of the ends")
-        super(outcomes: outcomes.freeze, ending: ending, restored: restored, returned: returned, clients: clients.freeze)
+        super(outcomes: outcomes.freeze, ending: ending, link_removed: link_removed, returned: returned, clients: clients.freeze)
       end
 
       # The walk's outcome for the entry at position.
@@ -153,7 +153,7 @@ module Erx
 
     def walk_json(walk)
       JSON.pretty_generate('format' => FORMAT, 'outcomes' => walk.outcomes, 'ending' => walk.ending,
-                           'restored' => walk.restored,
+                           'link_removed' => walk.link_removed,
                            'returned' => { 'status' => walk.returned.status },
                            'clients' => walk.clients)
     end
@@ -176,9 +176,9 @@ module Erx
 
     # The walk file at path (Walk).
     def read_walk(path)
-      keywords(parsed(path)) => { outcomes:, ending:, restored:, returned:, clients: Array => clients, **nil }
+      keywords(parsed(path)) => { outcomes:, ending:, link_removed:, returned:, clients: Array => clients, **nil }
       keywords(returned) => { status:, **nil }
-      Walk.new(outcomes: outcomes, ending: ending, restored: restored,
+      Walk.new(outcomes: outcomes, ending: ending, link_removed: link_removed,
                returned: Returned.new(status: status), clients: clients)
     rescue NoMatchingPatternError, ArgumentError, TypeError
       raise Error, "board files: #{path} is not a walk file"

@@ -250,11 +250,20 @@ module Erx
         names = entries.map { SecureRandom.hex(16) }
         @clients = Array.new(names.size)
         queue_path = @prepare.call(root: @link, sets: entries.map(&:set), names: names, key: key, way_back: true)
-        directory, queue, state, interruption, restored = walked(benchmark, entries, names, queue_path)
-        walk = BoardWalk.walk(state, restored: restored, clients: @clients)
+        withdrawn = Netboot.withdrawing(root: @link, queue: queue_path, out: method(:say)) do
+          walked(benchmark, entries, names, queue_path)
+        end
+        directory, queue, state, interruption = withdrawn.value
+        walk = BoardWalk.walk(state, link_removed: withdrawn.link_removed, clients: @clients)
         ended(directory, queue, walk)
-        raise interruption if interruption
+        # The walk and its record are kept first; an interruption goes on, saying a failed
+        # removal beside it, and otherwise the failed removal ends the run.
+        if interruption
+          say(withdrawn.failure.message) if withdrawn.failure
+          raise interruption
+        end
 
+        withdrawn.check!
         walk
       end
     end
@@ -262,25 +271,16 @@ module Erx
     private
 
     # Writes queue.json and walks the served queue; returns the run's directory, the queue,
-    # the ended state, the interruption that ended it (or nil) and whether the link was
-    # removed. The queue is removed, and the link with it once it was served, whatever
-    # happens here.
+    # the ended state and the interruption that ended it (or nil).
     def walked(benchmark, entries, names, queue_path)
-      served = false
-      restored = nil
       directory = run_directory(benchmark)
       queue = queue_of(benchmark, entries, names, queue_path)
       BoardFiles.write_queue(directory, queue)
-      state, interruption = served_walk(plan_of(benchmark, entries, names), directory, queue_path) { served = true }
-      restored = cleared(queue_path)
-      [directory, queue, state, interruption, restored]
-    ensure
-      if restored.nil?
-        served ? cleared(queue_path) : remove(queue_path)
-      end
+      state, interruption = served_walk(plan_of(benchmark, entries, names), directory, queue_path)
+      [directory, queue, state, interruption]
     end
 
-    # Opens the console, reads the sensors, serves the queue (yielding once it is served)
+    # Opens the console, reads the sensors, serves the queue
     # and walks; returns the ended state and the interruption that ended it, if one did.
     def served_walk(plan, directory, queue_path)
       @directory = directory
@@ -288,7 +288,6 @@ module Erx
       begin
         @before = reading('before')
         Netboot.point(root: @link, target: queue_path)
-        yield
         say("bench: #{LineEscape.escape(@link)} serves the queue of #{plan.names.size} entries; the log is #{File.join(directory, LOG)}")
         walk(plan, console)
       ensure
@@ -413,21 +412,6 @@ module Erx
       BoardFiles.write_walk(directory, walk)
       after = walk.returned.status == 'unknown' ? reading_once_answered : Reading.new(taken: 'after', text: nil)
       @record.call(Ran.new(directory: directory, queue: queue, walk: walk, before: @before, after: after))
-    end
-
-    # Removes the link and then the queue; says what removes the link when that fails.
-    def cleared(queue_path)
-      Netboot.point(root: @link, target: nil)
-      remove(queue_path)
-    rescue Error, SystemCallError => e
-      say("bench: the link could not be removed (#{LineEscape.escape(e.message)}); " \
-          "the queue is left in place; remove the link with: #{Netboot.shell_line(['rm', @link])}")
-      false
-    end
-
-    def remove(queue_path)
-      FileUtils.rm_rf(queue_path)
-      true
     end
 
     # A fresh directory for the run's files under the tree's build/bench-board, whose path

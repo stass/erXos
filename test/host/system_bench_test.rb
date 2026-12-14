@@ -96,7 +96,7 @@ class SystemBenchTest < Minitest::Test
   def log = Fuzz.board_log([*entry_lines(FIRST, 50_000_000), *entry_lines(SECOND, 25_000_000),
                             *Fuzz::FIRMWARE_LINES, Fuzz.banner(**Fuzz::CARD), driver_line(41_666_666)])
 
-  def walk = Erx::BoardFiles::Walk.new(outcomes: %w[ended ended], ending: 'returned', restored: true,
+  def walk = Erx::BoardFiles::Walk.new(outcomes: %w[ended ended], ending: 'returned', link_removed: true,
                                        returned: Erx::BoardFiles::Returned.new(status: 'unknown'))
 
   def recorded(walk)

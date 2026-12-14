@@ -39,7 +39,7 @@ class BoardWalkTest < Minitest::Test
     state = walked(Fuzz.board_lines)
     assert_predicate state, :ended?
     assert_equal ['returned', %w[ended ended ended], 'unknown'], [state.ending, state.outcomes, state.returned.status]
-    assert_equal 'returned', Walk.walk(state, restored: true).ending
+    assert_equal 'returned', Walk.walk(state, link_removed: true).ending
   end
 
   def test_a_paired_walk_of_two_sets_alternating_runs_each_entry_in_order
@@ -165,13 +165,13 @@ class BoardWalkTest < Minitest::Test
     explore = lambda do |state, now, depth|
       assert_operator state.deadline, :<=, bound
       if state.ended?
-        Walk.walk(state, restored: true)
+        Walk.walk(state, link_removed: true)
         events(now).each { |event| assert_same state, Walk.step(small, state, event) }
         next
       end
       final = Walk.step(small, state, Walk::Quiet.new(at: 10**6))
       assert_predicate final, :ended?
-      Walk.walk(final, restored: false)
+      Walk.walk(final, link_removed: false)
       next if depth.zero? || !seen.add?([state, now, depth])
 
       events(now).each { |event| explore.call(Walk.step(small, state, event), event.at, depth - 1) }
