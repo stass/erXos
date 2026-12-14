@@ -28,6 +28,8 @@
 -define(AP, <<2, 0, 0, 0, 0, 9>>).
 -define(AP2, <<2, 0, 0, 0, 0, 10>>).
 -define(BROADCAST, <<16#ff:48>>).
+%% A test passphrase, never a real one.
+-define(PASSPHRASE, <<"correct horse battery">>).
 
 %%% Cases
 
@@ -96,6 +98,17 @@ a_dhcp_offer_comes_through_the_air_test_() ->
         ?assertEqual({erx_ether, Ref, frames, [dhcp(?AP, ?OWN, 2, 16#5EED)]}, from_chip(Ref))
     end).
 
+%% A WPA2 join over the scripted air: its authenticator plays the access point under the
+%% passphrase the key holder holds. The 4-way handshake ends with one message 2 and one
+%% message 4, the pairwise key and the GTK are each installed once, and the port opens.
+a_wpa2_join_opens_the_port_after_the_4_way_handshake_test_() ->
+    domain_test(#{scenario => wpa2(#{retransmit => 1000}), conf => conf(<<"DE">>, <<"WPA-PSK">>)},
+                fun(#{card := Card, aps := Air}) ->
+        ?assertMatch(#{joined := #{bss := #{bssid := ?AP}}}, erx_wifi_station:view(?WAIT)),
+        ?assertEqual([{message_2, ?AP}, {message_4, ?AP}], seen(Air, 2)),
+        ?assertEqual(2, length(installs(Card)))
+    end).
+
 %% The access point deauthenticates the station soon after the join: the link goes down,
 %% the BSS is held as a short link, and the station joins the network's other access
 %% point at once, the link up again.
@@ -157,7 +170,7 @@ an_exception_in_the_event_path_restarts_the_domain_without_state_in_its_report_t
 %% (erx_ns), so a start that did not wait would leave the radio down with no country.
 a_late_grant_is_waited_for_and_the_station_joins_from_the_file_test_() ->
     {timeout, 60, fun() ->
-        Etc = etc(),
+        Etc = etc(conf(<<"DE">>)),
         process_flag(trap_exit, true),
         registry(fun() ->
             Test = self(),
@@ -198,11 +211,13 @@ a_late_grant_is_waited_for_and_the_station_joins_from_the_file_test_() ->
 %%% The domain and the network domain's stand-in
 
 %% Test run over a domain started from a stand-in `wifi_etc` holding the configuration,
-%% the air of Options (one open access point by default), and the test as wlan0's driver
-%% once the link is up; the case gets the card, the supervisor and the link's reference.
+%% the air of Options (one open access point by default, or a scripted air's `scenario`
+%% with the configuration `conf`), and the test as wlan0's driver once the link is up;
+%% the case gets the card, the supervisor, the link's reference and the scripted air's
+%% access points (`aps`).
 domain_test(Options, Test) ->
     {timeout, 60, fun() ->
-        Etc = etc(),
+        Etc = etc(maps:get(conf, Options, conf(<<"DE">>))),
         process_flag(trap_exit, true),
         Domain = start(Options#{etc => Etc}),
         try
@@ -214,17 +229,22 @@ domain_test(Options, Test) ->
         end
     end}.
 
-%% A new directory under the working directory, the runner's own for this run.
-etc() ->
+%% A new directory under the working directory, the runner's own for this run, holding
+%% the configuration Conf.
+etc(Conf) ->
     {ok, Work} = file:get_cwd(),
     Etc = filename:join(Work, "wifi_etc_" ++ integer_to_list(erlang:unique_integer([positive]))),
     ok = file:make_dir(Etc),
-    ok = file:write_file(filename:join(Etc, "wpa_supplicant.conf"), conf(<<"DE">>)),
+    ok = file:write_file(filename:join(Etc, "wpa_supplicant.conf"), Conf),
     Etc.
 
 %% The configuration of Country and the open network.
 conf(Country) ->
-    <<"country=", Country/binary, "\nnetwork={\n\tssid=\"", ?SSID/binary, "\"\n\tkey_mgmt=NONE\n}\n">>.
+    conf(Country, <<"NONE">>).
+
+%% The configuration of Country and the network under KeyMgmt, its key the holder's.
+conf(Country, KeyMgmt) ->
+    <<"country=", Country/binary, "\nnetwork={\n\tssid=\"", ?SSID/binary, "\"\n\tkey_mgmt=", KeyMgmt/binary, "\n}\n">>.
 
 %% Comment lines of Bytes bytes in all, at most 64 each, the last an empty line where one byte is left.
 pad(0) -> [];
@@ -237,25 +257,39 @@ pad(Bytes) ->
 %% supervisor, its station and chip process over them; once the link is lent and up.
 start(#{etc := Etc} = Options) ->
     ?T:capture_log(),
-    _ = [?T:stop(Left) || Left <- [whereis(erx_wifi_sup), whereis(erx_sdio_host)], is_pid(Left)],
+    _ = [?T:stop(Left) || Left <- [whereis(erx_wifi_sup), whereis(erx_sdio_host), whereis(erx_wifi_keys_dev)], is_pid(Left)],
     Test = self(),
-    Card = ?T:cyw43455(#{air => maps:get(air, Options, [open(?AP, -50)]), join => maps:get(join, Options, played)}),
+    {Records, Plan} = case Options of
+                          #{scenario := Scenario} -> {erx_wifi_air:records(Scenario), erx_wifi_air:plan(Scenario)};
+                          #{} -> {maps:get(air, Options, [open(?AP, -50)]), []}
+                      end,
+    Card = ?T:cyw43455(#{air => Records, plan => Plan, join => maps:get(join, Options, played)}),
+    {Air, Holder, Names} = case Options of
+                               #{scenario := Played} ->
+                                   {erx_wifi_air:start(Card, Played), erx_wifi_air:holder(Played, Etc),
+                                    fun erx_wifi_keys:names/0};
+                               #{} -> {none, none, fun names/0}
+                           end,
     Host = ?T:host(Card),
     Net = spawn_link(fun() -> net_facet(Test) end),
     Conf = filename:join(Etc, "wpa_supplicant.conf"),
-    {ok, Sup} = erx_wifi_sup:start_link(stack(Test, fun() -> erx_wifi_station:read_conf(Conf) end, Net)),
+    {ok, Sup} = erx_wifi_sup:start_link(stack(Test, fun() -> erx_wifi_station:read_conf(Conf) end, Net, Names)),
     Ref = receive {lent, Lent} -> Lent after ?WAIT -> error(not_lent) end,
     {erx_ether, Ref, link, down} = from_chip(Ref),
-    Domain = Options#{card => Card, host => Host, net => Net, sup => Sup, ref => Ref},
+    Domain = Options#{card => Card, host => Host, net => Net, sup => Sup, ref => Ref, aps => Air, holder => Holder},
     case Options of
         #{join := held} -> Domain;
         #{} -> {erx_ether, Ref, link, up} = from_chip(Ref), Domain
     end.
 
 %% erx_wifi_sup's options: the station reads its configuration with Conf and asks the key
-%% holder's stand-in; the chip process runs over the test's card and lends wlan0 to Net.
+%% holder's stand-in, or the scripted air's holder through Names; the chip process runs
+%% over the test's card and lends wlan0 to Net.
 stack(Test, Conf, Net) ->
-    #{station => #{conf => Conf, names => fun names/0},
+    stack(Test, Conf, Net, fun names/0).
+
+stack(Test, Conf, Net, Names) ->
+    #{station => #{conf => Conf, names => Names},
       chip => #{facet => fun() -> {ok, ?T:facet(Test)} end, files => fun() -> {ok, ?T:files(70000)} end,
                 pace => {20, 80}, lend => fun() -> Net end,
                 entropy => fun(6) -> <<1, 2, 3, 4, 5, 6>> end}}.
@@ -267,10 +301,17 @@ restart(#{host := Host, net := Net} = Domain, End) ->
     ?T:stop(Host),
     unlink(Net),
     exit(Net, kill),
+    stop_air(Domain),
     start(maps:without([join], Domain)).
 
-stop(#{sup := Sup, host := Host, net := Net}) ->
+stop(#{sup := Sup, host := Host, net := Net} = Domain) ->
     _ = [?T:stop(Pid) || Pid <- [Sup, Host, Net], is_process_alive(Pid)],
+    stop_air(Domain).
+
+%% The scripted air's access points and key holder, where the case has them.
+stop_air(Domain) ->
+    _ = [erx_wifi_air:stop(Air) || #{aps := Air} <- [Domain], is_pid(Air)],
+    _ = [?T:stop(Holder) || #{holder := Holder} <- [Domain], is_pid(Holder), is_process_alive(Holder)],
     ok.
 
 %% Runs Case over a registry of facets as erx_facets keeps it before any install, and a
@@ -412,3 +453,25 @@ dhcp_server(<<_:12/binary, 16#0800:16, 16#45, _:8/binary, 17, _:10/binary, 68:16
     [dhcp(?AP, ?OWN, 2, Xid)];
 dhcp_server(_Frame) ->
     [].
+
+%% A scenario of one WPA2 access point of the network at ?AP, its passphrase the one the
+%% key holder holds, over Over.
+wpa2(Over) ->
+    maps:merge(#{aps => [#{ssid => ?SSID, bssid => ?AP, channel => 36, signal => -50, security => wpa2,
+                           passphrase => ?PASSPHRASE}],
+                 holder => #{?SSID => ?PASSPHRASE}, station => ?OWN},
+               Over).
+
+%% The station's EAPOL-Key frames the air has seen once it has seen Count of them.
+seen(Air, Count) ->
+    seen(Air, Count, 100).
+
+seen(Air, Count, Tries) ->
+    case erx_wifi_air:seen(Air) of
+        Seen when length(Seen) >= Count; Tries =:= 0 -> Seen;
+        _Fewer -> timer:sleep(20), seen(Air, Count, Tries - 1)
+    end.
+
+%% The keys the chip took, one `wsec_key` each, oldest first.
+installs(Card) ->
+    [Value || {set, <<"wsec_key">>, Value} <- erx_bwfm_fake:log(Card)].

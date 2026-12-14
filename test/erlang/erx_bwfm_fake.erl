@@ -38,7 +38,8 @@ and plays nothing). `BWFM_C_DISASSOC` is answered, then followed by `disassoc` o
 reason 8 and the link's loss, as the board's were (it saw them before the answer too); an access point's
 deauthentication is deauth/2's. Of each, only the events the mask the host set asks
 for are sent. Each data frame the host sends goes to `peer`, the access point, whose
-answers are queued behind it. The frames the chip sends, each a
+answers are queued behind it, and so does `{joined, Bssid}` as a join ends (the scripted
+air, erx_wifi_air, starts its handshake there). The frames the chip sends, each a
 whole SDPCM frame with the next sequence number and the window the chip
 grants, are read from a queue as a FIFO: a read takes the head frame's next
 bytes, zeros past its end, and a frame read to its end leaves the queue; a
@@ -274,6 +275,8 @@ info({configure, peer, Peer}, Fw) -> {ok, Fw#{peer := Peer}};
 info({configure, refuse, Bssids}, Fw) -> {ok, Fw#{refuse := Bssids}};
 info({deauth, Reason}, #{joined := Bssid} = Fw) when Bssid =/= none ->
     {ok, play([{?ERX_BWFM_EVENT_DEAUTH_IND, 0, Reason, 0}, {?ERX_BWFM_EVENT_LINK, 0, 0, 0}], Bssid, Fw#{joined := none})};
+%% No join to end: the access point's deauthentication reaches no station.
+info({deauth, _Reason}, Fw) -> {ok, Fw};
 info({held, _Waiter}, #{join := played} = Fw) -> {{error, not_held}, Fw};
 info({held, Waiter}, #{held := none} = Fw) -> {waiting, Fw#{waiter := Waiter}};
 info({held, _Waiter}, #{held := Bssid} = Fw) -> {{held, Bssid}, Fw};
@@ -387,12 +390,19 @@ played(Name, Status, Fw) ->
 %% bit, 59, 75, join (1) and set_ssid last, each of status 0, those the mask asks for.
 %% A BSS that refuses authentication fails the auth and ends the join with a set_ssid of
 %% status 1 and a zero address, as the board's failed authentication did; the auth's
-%% status, 1, and its zero address are the fake's choice.
-join(Bssid, #{refuse := Refusing} = Fw) ->
+%% status, 1, and its zero address are the fake's choice. The association request the
+%% join sent carries the `wpaie` the host set, so `assoc_info` answers its length, the
+%% four bytes of fixed fields counted, and `assoc_req_ies` its elements.
+join(Bssid, #{refuse := Refusing, vars := Vars} = Fw) ->
     case lists:member(Bssid, Refusing) of
-        false -> play([{87, 0, 0, 0}, {?ERX_BWFM_EVENT_AUTH, 0, 0, 0}, {88, 0, 0, 0}, {?ERX_BWFM_EVENT_ASSOC, 0, 0, 0},
-                       {?ERX_BWFM_EVENT_LINK, 0, 0, ?ERX_BWFM_EVENT_FLAG_LINK}, {59, 0, 0, 0}, {75, 0, 0, 0}, {?JOIN, 0, 0, 0},
-                       {?ERX_BWFM_EVENT_SET_SSID, 0, 0, 0}], Bssid, Fw#{joined := Bssid});
+        false ->
+            Ies = maps:get(<<"wpaie">>, Vars, <<>>),
+            Sent = Vars#{<<"assoc_info">> => <<(4 + byte_size(Ies)):32/little, 0:32>>, <<"assoc_req_ies">> => Ies},
+            #{peer := Peer} = Joined =
+                play([{87, 0, 0, 0}, {?ERX_BWFM_EVENT_AUTH, 0, 0, 0}, {88, 0, 0, 0}, {?ERX_BWFM_EVENT_ASSOC, 0, 0, 0},
+                      {?ERX_BWFM_EVENT_LINK, 0, 0, ?ERX_BWFM_EVENT_FLAG_LINK}, {59, 0, 0, 0}, {75, 0, 0, 0}, {?JOIN, 0, 0, 0},
+                      {?ERX_BWFM_EVENT_SET_SSID, 0, 0, 0}], Bssid, Fw#{joined := Bssid, vars := Sent}),
+            queue([{data, Answer} || Answer <- Peer({joined, Bssid})], Joined);
         true -> play([{87, 0, 0, 0}, {?ERX_BWFM_EVENT_AUTH, 1, 0, 0}, {?ERX_BWFM_EVENT_SET_SSID, 1, 0, 0}], <<0:48>>, Fw)
     end.
 

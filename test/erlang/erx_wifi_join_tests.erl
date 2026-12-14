@@ -15,6 +15,7 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 
+-define(AIR, erx_wifi_air).
 -define(SSID, <<"erxos">>).
 -define(AA, <<2, 0, 0, 0, 0, 1>>).
 -define(SPA, <<2, 0, 0, 0, 0, 2>>).
@@ -265,7 +266,7 @@ check_world(#{join := Join, now := Now} = World) ->
     World.
 
 holder(#{akm := Akm}, {ptk, #{ssid := ?SSID, akm := Akm, aa := ?AA, spa := ?SPA, anonce := ANonce, snonce := SNonce}}) ->
-    {ok, erx_wpa_kdf:ptk(suite(Akm), pmk(), ?AA, ?SPA, ANonce, SNonce)};
+    {ok, erx_wpa_kdf:ptk(?AIR:suite(Akm), pmk(), ?AA, ?SPA, ANonce, SNonce)};
 holder(_World, {sae_commit, #{ssid := ?SSID, spa := ?SPA, aa := ?AA}} = Request) ->
     {Answer, _} = erx_sae_peer:holder(Request, sae_holder()),
     Answer;
@@ -362,8 +363,8 @@ proof({eapol, Ref, Frame}, #{ref := Ref, akm := Akm, trace := #{snonce := SNonce
   when SNonce =/= none ->
     case erx_wpa_key:decode(Frame) of
         {ok, #{pairwise := true, ack := true, mic_present := true, nonce := ANonce, mic := Mic} = Key} ->
-            #{kck := Kck} = erx_wpa_kdf:ptk(suite(Akm), pmk(), ?AA, ?SPA, ANonce, SNonce),
-            case erx_wpa_kdf:check_mic(suite(Akm), Kck, erx_wpa_key:mic_input(Key), Mic) of
+            #{kck := Kck} = erx_wpa_kdf:ptk(?AIR:suite(Akm), pmk(), ?AA, ?SPA, ANonce, SNonce),
+            case erx_wpa_kdf:check_mic(?AIR:suite(Akm), Kck, erx_wpa_key:mic_input(Key), Mic) of
                 true -> W#{trace := Trace#{proved := true}};
                 false -> W
             end;
@@ -425,13 +426,13 @@ ap_receive(Frame, #{ap := #{akm := Akm, anonce := ANonce, cand := Cand} = Ap, se
     Input = erx_wpa_key:mic_input(Key),
     case {Pairwise, Nonce} of
         {true, <<0:256>>} when Cand =/= none ->
-            case erx_wpa_kdf:check_mic(suite(Akm), maps:get(kck, Cand), Input, Mic) of
+            case erx_wpa_kdf:check_mic(?AIR:suite(Akm), maps:get(kck, Cand), Input, Mic) of
                 true -> W#{ap := Ap#{phase := done, ptk := Cand}};
                 false -> W
             end;
         {true, SNonce} when SNonce =/= <<0:256>> ->
-            Ptk = erx_wpa_kdf:ptk(suite(Akm), pmk(), ?AA, ?SPA, ANonce, SNonce),
-            case erx_wpa_kdf:check_mic(suite(Akm), maps:get(kck, Ptk), Input, Mic) of
+            Ptk = erx_wpa_kdf:ptk(?AIR:suite(Akm), pmk(), ?AA, ?SPA, ANonce, SNonce),
+            case erx_wpa_kdf:check_mic(?AIR:suite(Akm), maps:get(kck, Ptk), Input, Mic) of
                 true ->
                     ?assertEqual(elements(Sent), Data),
                     W#{ap := Ap#{cand := Ptk, phase := got2,
@@ -445,70 +446,20 @@ elements(#{rsn := Rsn, rsnxe := none}) -> Rsn;
 elements(#{rsn := Rsn, rsnxe := Rsnxe}) -> <<Rsn/binary, Rsnxe/binary>>.
 
 message_1(#{akm := Akm, anonce := ANonce}, Counter) ->
-    frame(Akm, ?ERX_WPA_KEY_INFO_PAIRWISE bor ?ERX_WPA_KEY_INFO_ACK, Counter, ANonce, 0, <<>>, none).
+    ?AIR:key_frame(Akm, ?ERX_WPA_KEY_INFO_PAIRWISE bor ?ERX_WPA_KEY_INFO_ACK, Counter, ANonce, 0, <<>>, none).
 
 message_3(#{akm := Akm, anonce := ANonce, counter := Counter, cand := #{kck := Kck, kek := Kek},
             gtk := Gtk, igtk := Igtk, pmf := Pmf}, Bent) ->
     Rsn = maps:get(rsn, Bent, ap_rsn(Akm)),
-    Plain = <<Rsn/binary, (group_kdes(Gtk, Igtk, Pmf))/binary>>,
+    Plain = <<Rsn/binary, (?AIR:group_kdes(Gtk, Igtk, Pmf))/binary>>,
     Info = ?ERX_WPA_KEY_INFO_PAIRWISE bor ?ERX_WPA_KEY_INFO_ACK bor ?ERX_WPA_KEY_INFO_MIC bor
         ?ERX_WPA_KEY_INFO_INSTALL bor ?ERX_WPA_KEY_INFO_SECURE bor ?ERX_WPA_KEY_INFO_ENCRYPTED,
-    frame(Akm, Info, Counter, maps:get(anonce, Bent, ANonce), 5, wrap(Kek, pad(Plain)), Kck).
+    ?AIR:key_frame(Akm, Info, Counter, maps:get(anonce, Bent, ANonce), 5, ?AIR:wrap(Kek, ?AIR:pad(Plain)), Kck).
 
 group_1(#{akm := Akm, counter := Counter, ptk := #{kck := Kck, kek := Kek}, gtk := Gtk, igtk := Igtk, pmf := Pmf}) ->
     Info = ?ERX_WPA_KEY_INFO_ACK bor ?ERX_WPA_KEY_INFO_MIC bor ?ERX_WPA_KEY_INFO_SECURE bor
         ?ERX_WPA_KEY_INFO_ENCRYPTED,
-    frame(Akm, Info, Counter, <<0:256>>, 9, wrap(Kek, pad(group_kdes(Gtk, Igtk, Pmf))), Kck).
-
-group_kdes({GtkId, Gtk}, {IgtkId, Igtk}, Pmf) ->
-    GtkKde = <<16#dd, 22, ?ERX_IEEE80211_OUI:24, ?ERX_WPA_KDE_TYPE_GTK, (GtkId bor ?ERX_WPA_GTK_KDE_TX), 0, Gtk/binary>>,
-    case Pmf of
-        none -> GtkKde;
-        _ -> <<GtkKde/binary, 16#dd, 28, ?ERX_IEEE80211_OUI:24, ?ERX_WPA_KDE_TYPE_IGTK, IgtkId:16/little, 3:48/little,
-               Igtk/binary>>
-    end.
-
-frame(Akm, Bits, Counter, Nonce, Rsc, Data, Kck) ->
-    Info = Bits bor erx_abi_translations:wpa_akm_key_version(suite(Akm)),
-    Encode = fun(Mic) ->
-                     Fixed = erx_abi_packed:encode(
-                               erx_eapol_key,
-                               #{version => ?ERX_EAPOL_VERSION, type => ?ERX_EAPOL_TYPE_KEY,
-                                 body_length => ?ERX_EAPOL_KEY_SIZE - ?ERX_EAPOL_KEY_OFF_DESCRIPTOR + byte_size(Data),
-                                 descriptor => ?ERX_EAPOL_KEY_DESCRIPTOR_RSN, key_info => Info, key_length => 16,
-                                 replay_counter => Counter, nonce => Nonce, iv => <<0:128>>, rsc => <<Rsc:64/little>>,
-                                 reserved => <<0:64>>, mic => Mic, data_length => byte_size(Data)}),
-                     <<Fixed/binary, Data/binary>>
-             end,
-    Unsigned = Encode(<<0:128>>),
-    case Kck of
-        none -> Unsigned;
-        _ -> Encode(erx_wpa_kdf:mic(suite(Akm), Kck, Unsigned))
-    end.
-
-%% Encrypted key data is padded with 0xdd and zeros to a multiple of 8 bytes, at least
-%% 16, then wrapped with AES key wrap (RFC 3394, section 2.2.1).
-pad(Plain) ->
-    Size = max(16, (byte_size(Plain) + 1 + 7) div 8 * 8),
-    case byte_size(Plain) rem 8 =:= 0 andalso byte_size(Plain) >= 16 of
-        true -> Plain;
-        false -> <<Plain/binary, 16#dd, 0:((Size - byte_size(Plain) - 1) * 8)>>
-    end.
-
-wrap(Kek, Plain) ->
-    R0 = [Block || <<Block:8/binary>> <= Plain],
-    N = length(R0),
-    {A, R} = lists:foldl(
-               fun(J, {A0, Rs}) ->
-                       {A1, Reversed} = lists:foldl(
-                                          fun({I, Block}, {Ai, Acc}) ->
-                                                  <<Msb:64, Lsb:8/binary>> =
-                                                      crypto:crypto_one_time(aes_128_ecb, Kek, <<Ai:64, Block/binary>>, true),
-                                                  {Msb bxor (N * J + I), [Lsb | Acc]}
-                                          end, {A0, []}, lists:zip(lists:seq(1, N), Rs)),
-                       {A1, lists:reverse(Reversed)}
-               end, {?ERX_AES_WRAP_IV, R0}, lists:seq(0, 5)),
-    iolist_to_binary([<<A:64>> | R]).
+    ?AIR:key_frame(Akm, Info, Counter, <<0:256>>, 9, ?AIR:wrap(Kek, ?AIR:pad(?AIR:group_kdes(Gtk, Igtk, Pmf))), Kck).
 
 pmk() ->
     case persistent_term:get({?MODULE, pmk}, none) of
@@ -519,25 +470,16 @@ pmk() ->
         Pmk -> Pmk
     end.
 
-suite(none) -> suite(psk);
-suite(Akm) ->
-    {Akm, Suite} = lists:keyfind(Akm, 1, ?ERX_IEEE80211_AKM_MEMBERS),
-    Suite.
-
 %% The access point's RSN element as its beacon and message 3 carry it, the station's
 %% own, the one the firmware's association request carries, with the PTKSA replay
 %% counter's bits 2-3 set, and a weaker one a forged beacon could have shown.
 ap_rsn(none) -> none;
-ap_rsn(Akm) -> rsn(Akm, 16#c0).
+ap_rsn(Akm) -> ?AIR:rsn(Akm, 16#c0).
 own_rsn(none) -> none;
-own_rsn(Akm) -> rsn(Akm, 16#80).
+own_rsn(Akm) -> ?AIR:rsn(Akm, 16#80).
 sent_rsn(none) -> none;
-sent_rsn(Akm) -> rsn(Akm, 16#8c).
-other_rsn(Akm) -> rsn(Akm, 16#00).
-
-rsn(Akm, Caps) ->
-    <<48, 20, 1:16/little, 0, 16#0f, 16#ac, 4, 1:16/little, 0, 16#0f, 16#ac, 4, 1:16/little,
-      0, 16#0f, 16#ac, (suite(Akm)), Caps, 0>>.
+sent_rsn(Akm) -> ?AIR:rsn(Akm, 16#8c).
+other_rsn(Akm) -> ?AIR:rsn(Akm, 16#00).
 
 %% ---- Liveness ----
 
@@ -679,7 +621,7 @@ firmware_replay_counter_bits_join_test() ->
     Ap = ap_new(psk, capable),
     {Asked, [{keys, Ref, {ptk, Ptk}}]} = erx_wifi_join:step(Keys, {eapol, Ref, message_1(Ap, 1)}, Ctx),
     #{anonce := ANonce, snonce := SNonce} = Ptk,
-    Answer = {ok, erx_wpa_kdf:ptk(suite(psk), pmk(), ?AA, ?SPA, ANonce, SNonce)},
+    Answer = {ok, erx_wpa_kdf:ptk(?AIR:suite(psk), pmk(), ?AA, ?SPA, ANonce, SNonce)},
     {_, [{chip, {eapol, Ref, Message2}}]} = erx_wifi_join:step(Asked, {key, Ref, Answer}, Ctx),
     ?assertMatch({ok, #{data := Sent}}, erx_wpa_key:decode(Message2)).
 
