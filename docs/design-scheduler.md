@@ -538,6 +538,13 @@ typedef struct erx_group_stat {
 } erx_group_stat_t;
 ```
 
+**Deliveries bound wakes.** The group's `epoch` advances once per
+delivery: a trigger of an IRQ object bound to the group, a capacity
+change or an executor's death ([Park and wake](#park-and-wake)). Each
+delivery wakes at most one parked executor, so the wakes deliveries make
+never exceed the epoch's advance, and the status area counts no wakes
+of its own: a doorbell's load is its deliveries.
+
 **Labels.** Every IRQ object bound to a group carries the label its binder
 gave it, which `erx_group_take_ready` reports ([Park and
 wake](#park-and-wake)). The binder is the runtime that reads what the

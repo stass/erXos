@@ -424,8 +424,8 @@ ringer_main(uint64_t unused)
  * ringer on another CPU, the first, fires the doorbell REPEATED_RINGS times while the executor
  * postpones its take, asleep rather than parked. The take then returns the object once. The
  * dispatcher's deliveries, the group's epoch's advance, are the load FD31 publishes, and the
- * case reports them; it reports the wakes unsupported, since no counter counts the wakes a
- * signal makes. Fires that merged into one delivery would show nothing of the listed flag, so
+ * case reports them; it reports the wakes unsupported, since nothing counts them: each
+ * delivery wakes at most one executor, so the deliveries bound them. Fires that merged into one delivery would show nothing of the listed flag, so
  * the case wants two. On one CPU the ringer shares the executor's.
  */
 static void

@@ -7,4 +7,5 @@ item(id: :doorbell_wakes_counted, title: "a doorbell's wakes are not counted", s
     wakes a signal makes, on the group's status page, lets both cases and FD31's published load report them.
     """).
   see(target: "docs/design-fiasco.md#downsides-against-erxoss-kernel").
+  closed(as: :dropped, note: "no counter of wakes: each delivery wakes at most one executor, so the deliveries the group's epoch counts bound the wakes (docs/design-scheduler.md, Data model, Deliveries bound wakes; user decision 2026-12-14)").
 }
