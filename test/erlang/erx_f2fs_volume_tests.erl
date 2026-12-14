@@ -1482,7 +1482,7 @@ definition(Module, Name) ->
 read_only_from_freezes_once_the_header_moved_test() ->
     Medium = fresh(),
     {Mounted, Core} = mounted_core(Medium),
-    {ok, _Plan, Committed} =
+    {ok, _Plan, _Kinds, Committed} =
         on_medium(Medium, Core, fun(Blocks) -> erx_f2fs_plan:checkpoint(Core, ordinary, Blocks) end),
     #{checkpoint := #{checkpoint_ver := Before}} = Mounted,
     #{checkpoint := #{checkpoint_ver := After}} = erx_f2fs_core:view(Committed),
@@ -3437,7 +3437,7 @@ a_rename_takes_the_kind_from_the_inode_test() ->
                                      #{ino := ENid} -> Entry#{file_type := ?ERX_F2FS_FT_REG_FILE};
                                      #{} -> Entry
                                  end || Entry <- Entries],
-                      erx_f2fs_core:put_dentries(Core, {RootNid, 0}, Area#{entries := Typed})
+                      erx_f2fs_core:put_block(Core, {RootNid, 0}, Area#{entries := Typed})
               end,
     {Volume, _Device} = start_on(crafted(Base, Retyped), read_write),
     Links = fun(Node) -> {ok, #{nlink := N}} = erx_f2fs_calls:getattr(Node, Volume), N end,
@@ -4005,7 +4005,7 @@ a_truncate_the_room_rule_stops_keeps_its_size_and_the_next_frees_the_rest_test_(
 
 %% The dirty nodes and dentry blocks of a running volume's state.
 dirty_blocks(Volume) ->
-    #{dirty := Nodes, dirty_dentries := Dentries} = erx_f2fs_core:view(maps:get(core, erx_f2fs_calls:state(Volume))),
+    #{dirty := Nodes, dirty_blocks := Dentries} = erx_f2fs_core:view(maps:get(core, erx_f2fs_calls:state(Volume))),
     map_size(Nodes) + map_size(Dentries).
 
 %% Files q1, q2, ... made in Root until Done() answers true.

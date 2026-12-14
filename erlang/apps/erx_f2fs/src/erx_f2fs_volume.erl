@@ -373,8 +373,8 @@ replayed(#{volume := Volume} = State, Core, Allowance) ->
     Time = erlang:system_time(nanosecond),
     case pooled(fun(C, Given) -> erx_f2fs_core:replay(C, Volume, Time, Given) end, Core, State) of
         {{ok, Replayed}, _Scanned} ->
-            #{nodes := Nodes, dentry_blocks := Dentries} = erx_f2fs_core:charge(Replayed),
-            case erx_f2fs_mount:admit_replay(Volume, Allowance, Nodes + Dentries) of
+            #{nodes := Nodes, file_blocks := Files} = erx_f2fs_core:charge(Replayed),
+            case erx_f2fs_mount:admit_replay(Volume, Allowance, Nodes + Files) of
                 ok -> {ok, Replayed};
                 {error, Over} -> {error, errno(Over)}
             end;
@@ -875,7 +875,7 @@ committed(#{core := Core} = State) ->
 synced(Ino, #{core := Core} = State) ->
     case stepped(fun(Given) -> erx_f2fs_plan:fsync(Core, Ino, Given) end, State) of
         checkpoint -> committed(State);
-        {ok, Plan, Recorded} -> phased(Plan, Recorded, State);
+        {ok, Plan, Kinds, Recorded} -> phased(Plan, Kinds, Recorded, State);
         {unread, _Runs} -> {error, eio};
         {error, Failure} -> {error, failed("an fsync's record", Failure)}
     end.
@@ -1122,8 +1122,8 @@ written_and_adopted(Core, Writes, Reply, State) ->
 %% life (lived/2), else the errno of the plan's failure (errno/1).
 commit(#{core := Core} = State, Kind) ->
     case stepped(fun(Given) -> planned(Core, Kind, Given) end, State) of
-        {ok, Plan, Committed} ->
-            case phased(Plan, Committed, State) of
+        {ok, Plan, Kinds, Committed} ->
+            case phased(Plan, Kinds, Committed, State) of
                 {ok, State2} -> lived(Kind, State2);
                 Failed -> Failed
             end;
@@ -1152,10 +1152,11 @@ lived(ordinary, #{core := Core} = State) ->
 
 %% Plan's phases written, each then flushed, and Core, the state once the
 %% last flush is answered, adopted: {ok, State}, or {error, eio} for a write
-%% or a flush that failed, with nothing adopted.
-phased(Plan, Core, State) ->
-    Kinds = kinds(Core, dentry),
-    case lists:foldl(fun(Phase, {ok, S}) -> flushed(written(Phase, Kinds, S));
+%% or a flush that failed, with nothing adopted. A block of a data segment
+%% enters the cache as the kind Drained, the plan's drain, gives its address.
+phased(Plan, Drained, Core, State) ->
+    KindOf = fun(Address) -> erx_f2fs_core:written_kind(Core, Address, maps:get(Address, Drained, data)) end,
+    case lists:foldl(fun(Phase, {ok, S}) -> flushed(written(Phase, KindOf, S));
                         (_Phase, Failed) -> Failed
                      end, {ok, State}, Plan) of
         {ok, State1} -> {ok, State1#{core := Core}};
@@ -1185,7 +1186,7 @@ written(Writes, Kinds, #{window := Window, max_blocks := MaxBlocks, cache := Cac
                || {First, Count, Bytes, Id} <- Requests],
     lists:foreach(fun({First, _Count, Bytes, {reply, ok}}) ->
                           [erx_blk_cache:written(Cache, Address, Kinds(Address), Block)
-                           || {Address, Block} <- split(First, Bytes)],
+                           || {Address, Block} <- erx_f2fs_plan:blocks([{First, Bytes}])],
                           erx_blk_cache:trim(Cache);
                      ({First, Count, _Bytes, _Refused}) ->
                           erx_blk_cache:discarded(Cache, First, Count)
@@ -1211,12 +1212,19 @@ flushed({ok, #{window := Window} = State}) ->
 flushed(Failed) ->
     Failed.
 
-%% Sorted writes as runs {First, Count, Bytes} of contiguous blocks, each
-%% at most Max long.
+%% Sorted writes as requests {First, Count, Bytes} of at most Max blocks:
+%% single blocks at contiguous addresses joined, and a run a plan's drain
+%% joined already (erx_f2fs_plan:drain/3) cut by reference, never joined
+%% again.
 write_runs([], _Max) -> [];
+write_runs([{First, Bytes} | Rest], Max) when byte_size(Bytes) > ?BLOCK_SIZE ->
+    Count = byte_size(Bytes) div ?BLOCK_SIZE,
+    [{First + At, min(Max, Count - At), binary:part(Bytes, At * ?BLOCK_SIZE, min(Max, Count - At) * ?BLOCK_SIZE)}
+     || At <- lists:seq(0, Count - 1, Max)] ++ write_runs(Rest, Max);
 write_runs([{First, Block} | Rest], Max) -> write_runs(First, 1, [Block], Rest, Max).
 
-write_runs(First, Count, Run, [{Next, Block} | Rest], Max) when Next =:= First + Count, Count < Max ->
+write_runs(First, Count, Run, [{Next, Block} | Rest], Max)
+  when Next =:= First + Count, Count < Max, byte_size(Block) =:= ?BLOCK_SIZE ->
     write_runs(First, Count + 1, [Block | Run], Rest, Max);
 write_runs(First, Count, Run, Rest, Max) ->
     [{First, Count, iolist_to_binary(lists:reverse(Run))} | write_runs(Rest, Max)].
@@ -1282,7 +1290,7 @@ read_blocks(Addresses, #{window := Window, max_blocks := MaxBlocks}) ->
                || {First, Count, Id} <- Requests],
     case [{First, Count} || {First, Count, Answer} <- Answers, not full_read(Answer, Count)] of
         [] ->
-            {ok, lists:append([split(First, Bytes) || {First, _Count, {reply, {ok, Bytes}}} <- Answers])};
+            {ok, erx_f2fs_plan:blocks([{First, Bytes} || {First, _Count, {reply, {ok, Bytes}}} <- Answers])};
         Failed ->
             logger:error("f2fs: reading blocks failed, {first, count} each: ~0p", [Failed]),
             {unread, Failed}
@@ -1290,9 +1298,6 @@ read_blocks(Addresses, #{window := Window, max_blocks := MaxBlocks}) ->
 
 full_read({reply, {ok, Bytes}}, Count) -> byte_size(Bytes) =:= Count * ?BLOCK_SIZE;
 full_read(_Answer, _Count) -> false.
-
-split(_Address, <<>>) -> [];
-split(Address, <<Block:?BLOCK_SIZE/binary, Rest/binary>>) -> [{Address, Block} | split(Address + 1, Rest)].
 
 %% Sorted addresses as runs {First, Count} of contiguous blocks, each at
 %% most Max long.

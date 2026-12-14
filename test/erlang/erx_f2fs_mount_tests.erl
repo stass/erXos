@@ -764,13 +764,13 @@ fresh_volume() ->
                                          sectors => ?CHAIN_PARTITION * (?BLOCK div 512)},
                                        #{version => 16#2468ace1, uuid => binary:copy(<<16#5a>>, 16),
                                          time => 1700000000}),
-    {?CHAIN_PARTITION, maps:from_list(lists:append(Plan))}.
+    {?CHAIN_PARTITION, maps:from_list(erx_f2fs_plan:blocks(lists:append(Plan)))}.
 
 %% The writer's state once a checkpoint of State commits, and its epoch
 %% over the medium the checkpoint leaves, mounted again.
 recorded(checkpoint, {State, #{medium := Medium, cache := Cache} = Epoch}) ->
-    {ok, Plan, Committed} = cached(fun(C) -> erx_f2fs_plan:checkpoint(State, ordinary, C) end, Medium, Cache),
-    Written = maps:merge(Medium, maps:from_list(lists:append(Plan))),
+    {ok, Plan, _Kinds, Committed} = cached(fun(C) -> erx_f2fs_plan:checkpoint(State, ordinary, C) end, Medium, Cache),
+    Written = maps:merge(Medium, maps:from_list(erx_f2fs_plan:blocks(lists:append(Plan)))),
     {ok, Mounted} = chain_mounted(?CHAIN_PARTITION, Written),
     {Committed, Epoch#{mounted := Mounted, medium := Written, cache := cache(Mounted)}}.
 

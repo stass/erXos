@@ -12,8 +12,10 @@ its block's write is answered and the commit block is written only after
 a flush answered after every write it covers (orderings 1 and 2 of "The
 durable view is never overwritten").
 
-The first phase holds, each in address order: the dirty dentry blocks,
-each allocated in the warm data log and set in its directory's slot;
+The first phase holds, each in address order: the dirty file blocks,
+data and dentry blocks alike, which drain/3 allocates in the warm data
+log in file order and sets in their slots, each run of contiguous blocks
+joined once;
 the dirty nodes, direct nodes and inodes before indirect nodes, each
 allocated in the warm node log with its footer completed there: the
 committed version with the committed CRC in its upper 32 bits, the
@@ -29,7 +31,7 @@ logs' three summaries and, at an unmount checkpoint, the current node
 logs' three ([F 20]). The second phase is that last block, the header's copy
 ([F 22]). The volume writes only two logs, warm node and warm data
 (docs/design-f2fs.md, "Scope: features and forms"), so every node goes
-to the first and every dentry block to the second.
+to the first and every file block to the second.
 
 The header carries the version one above the committed one, the
 counters, the six logs' next blocks, every log LFS, CRC_RECOVERY,
@@ -48,9 +50,10 @@ or {space, no_free_section} when a log cannot take a section.
 fsync/3 is an fsync's plan (docs/design-f2fs.md, "fsync"): the decision
 between a record and a checkpoint, fsync_route/1, a pure function of the
 facts erx_f2fs_core:fsync_facts/3 reads from the epoch, and for a record
-its two phases in the warm node log, a flush after each, and the state
-once the second flush is answered. The first phase holds the file's
-dirty direct nodes, unmarked, and at the address its inode block, the
+its two phases, a flush after each, and the state once the second
+flush is answered. The first phase holds the file's dirty data blocks,
+drained into the warm data log, and in the warm node log its dirty
+direct nodes, unmarked, and at the address its inode block, the
 commit block, takes, that block's pre-image: the commit block with every
 bit of its footer's cp_ver inverted, which no walk matches ([R 50]). The
 second phase is the commit block over it, with the fsync mark, and the
@@ -61,11 +64,12 @@ durable its nodes live at its blocks and are clean
 (erx_f2fs_core:recorded/4).
 """.
 
--export([checkpoint/3, need/1, fsync_route/1, fsync/3]).
+-export([checkpoint/3, need/1, fsync_route/1, fsync/3, drain/3, blocks/1]).
 -export_type([plan/0, kind/0]).
 
 -include("generated/erx_abi.hrl").
 
+-define(BLOCK_SIZE, (1 bsl ?ERX_F2FS_LOG_BLOCK_SIZE)).
 -define(BLOCKS_PER_SEG, (1 bsl ?ERX_F2FS_LOG_BLOCKS_PER_SEG)).
 -define(LOG_TYPES, ?ERX_F2FS_SIT_TYPES).
 -define(WARM_DATA, 1).
@@ -80,14 +84,23 @@ unmount writes, after which the volume writes nothing.
 """.
 -type kind() :: ordinary | unmount.
 
--doc "A plan's phases, each the blocks it writes in address order, a flush after each.".
+-doc """
+A plan's phases, a flush after each, each the writes it makes in address
+order: {First, Bytes}, Bytes a whole number of blocks from address First,
+one block or a run a drain joined (drain/3); blocks/1 answers them block
+by block.
+""".
 -type plan() :: [[{non_neg_integer(), binary()}]].
+
+-doc "The kind each block a drain wrote enters the cache as, by address.".
+-type kinds() :: #{non_neg_integer() => data | dentry}.
 
 -doc """
 The free sections the next checkpoint takes, need in the room rule
 (docs/design-f2fs.md, "The room rule"): the larger of those its blocks
-take as checkpoint/2 allocates them, the charge's dentry blocks in the
-warm data log and then its nodes in the warm node log, and those a mount
+take as checkpoint/3 allocates them, the charge's file blocks, data and
+dentry blocks alike, in the warm data log and then its nodes in the warm
+node log, and those a mount
 after a cut during it takes, the warm node log moved past the nodes it
 wrote and the block the walk reads after them (erx_f2fs_core:cut_taken/3),
 the chain the epoch's records left among them, and then what that
@@ -104,8 +117,8 @@ whatever the epoch holds.
 -spec need(erx_f2fs_core:state()) -> non_neg_integer().
 need(State) ->
     Free = erx_f2fs_core:free_count(State),
-    #{nodes := Nodes, dentry_blocks := Dentries, chain := Chain} = erx_f2fs_core:charge(State),
-    Running = erx_f2fs_core:taken(State, ?WARM_DATA, Dentries) + erx_f2fs_core:taken(State, ?WARM_NODE, Nodes),
+    #{nodes := Nodes, file_blocks := Files, chain := Chain} = erx_f2fs_core:charge(State),
+    Running = erx_f2fs_core:taken(State, ?WARM_DATA, Files) + erx_f2fs_core:taken(State, ?WARM_NODE, Nodes),
     Mount = erx_f2fs_core:cut_taken(State, ?WARM_NODE, Nodes + Chain),
     min(Free + 1, max(Running, Mount)).
 
@@ -164,14 +177,15 @@ record_charge(Nodes, Marked) ->
 
 -doc """
 The fsync of inode Ino in State from Blocks, the metadata cache: {ok,
-Plan, Recorded}, a record's two phases and the state once Plan's last
-flush is answered, an empty Plan when no node of the file is dirty;
+Plan, Kinds, Recorded}, a record's two phases, the kinds of the data
+blocks it drains (drain/3) and the state once Plan's last flush is
+answered, an empty Plan when no node of the file is dirty;
 checkpoint when fsync_route/1 answers a checkpoint, or the record's
 state fails the room rule (erx_f2fs_core:room/2) or finds no section;
 {need, Needs}; or {error, Failure}.
 """.
 -spec fsync(erx_f2fs_core:state(), non_neg_integer(), erx_f2fs_core:blocks()) ->
-          {ok, plan(), erx_f2fs_core:state()} | checkpoint | {need, [erx_f2fs_core:need()]} |
+          {ok, plan(), kinds(), erx_f2fs_core:state()} | checkpoint | {need, [erx_f2fs_core:need()]} |
           {error, erx_f2fs_core:failure()}.
 fsync(State, Ino, Blocks) ->
     try
@@ -186,18 +200,20 @@ fsync(State, Ino, Blocks) ->
         throw:{?MODULE, failure, Failure} -> {error, Failure}
     end.
 
-%% A record of Ino's file: its dirty direct nodes, then its inode, each
-%% placed in the warm node log and moved there by set_node/5, so the
-%% epoch read after every placement holds what each block encodes, as a
-%% checkpoint's nodes are.
+%% A record of Ino's file: its dirty data blocks drained, then its dirty
+%% direct nodes and its inode, each placed in the warm node log and moved
+%% there by set_node/5, so the epoch read after every placement holds what
+%% each block encodes, as a checkpoint's nodes are. A file with a dirty
+%% data block has a dirty node, the one holding the block's slot.
 record(State0, Ino, #{created := Created, recorded := Recorded}, Blocks) ->
     #{nodes := Dirty} = erx_f2fs_core:dirty(State0),
     Direct = [Node || {_Nid, direct, Of} = Node <- Dirty, Of =:= Ino],
     case Direct =:= [] andalso not lists:keymember(Ino, 1, Dirty) of
         true ->
-            {ok, [], State0};
+            {ok, [], #{}, State0};
         false ->
-            State1 = held_dirty(State0, Ino, Blocks),
+            {Runs, Kinds, Drained} = drain_blocks(State0, {file, Ino}, Blocks),
+            State1 = held_dirty(Drained, Ino, Blocks),
             {Places, State2} = lists:mapfoldl(fun(N, S) -> node(N, S, Blocks) end, State1,
                                               Direct ++ [{Ino, inode, Ino}]),
             #{volume := #{superblock := Super, checkpoint := Committed}, nodes := Nodes} =
@@ -218,8 +234,8 @@ record(State0, Ino, #{created := Created, recorded := Recorded}, Blocks) ->
             Nids = [Nid || {Nid, _Address, _Next} <- Places],
             Recorded1 = erx_f2fs_core:recorded(State2, Ino, Nids, record_charge(length(Nids), Marked), Marked),
             case erx_f2fs_core:room(Recorded1, step) of
-                true -> {ok, [lists:keysort(1, [{Commit, pre_image(CommitBlock)} | DnodeWrites]),
-                              [{Commit, CommitBlock}]], Recorded1};
+                true -> {ok, [lists:keysort(1, [{Commit, pre_image(CommitBlock)} | Runs ++ DnodeWrites]),
+                              [{Commit, CommitBlock}]], Kinds, Recorded1};
                 false -> checkpoint
             end
     end.
@@ -243,29 +259,27 @@ pre_image(Block) ->
 
 -doc """
 The checkpoint of State of Kind from Blocks, the metadata cache: {ok,
-Plan, Committed}, the state once Plan's last flush is answered, {need,
+Plan, Kinds, Committed}, the kinds of the blocks its drain writes
+(drain/3) and the state once Plan's last flush is answered, {need,
 Needs} naming the NAT and SSA blocks it needs and their kinds, or {error, Failure}.
 """.
 -spec checkpoint(erx_f2fs_core:state(), kind(), erx_f2fs_core:blocks()) ->
-          {ok, plan(), erx_f2fs_core:state()} | {need, [erx_f2fs_core:need()]} |
+          {ok, plan(), kinds(), erx_f2fs_core:state()} | {need, [erx_f2fs_core:need()]} |
           {error, erx_f2fs_core:failure()}.
 checkpoint(State0, Kind, Blocks) ->
     try
-        #{dentries := Slots, nodes := Dirty} = erx_f2fs_core:dirty(State0),
-        {DentryPlaces, State1} = lists:mapfoldl(fun(Slot, S) -> dentry(Slot, S, Blocks) end, State0, Slots),
+        #{nodes := Dirty} = erx_f2fs_core:dirty(State0),
+        {Runs, Kinds, State1} = drain_blocks(State0, all, Blocks),
         {Leaves, Indirect} = lists:partition(fun({_Nid, NodeKind, _Ino}) -> NodeKind =/= indirect end, Dirty),
         {NodePlaces, State2} = lists:mapfoldl(fun(N, S) -> node(N, S, Blocks) end, State1,
                                               Leaves ++ Indirect),
-        %% Placing changes no dirty value but the dentry addresses set in
-        %% their owners: every node moves from NEW_ADDR or a real address to a
+        %% Placing changes no dirty value but the file block addresses set
+        %% in their owners: every node moves from NEW_ADDR or a real address to a
         %% real one, which changes no count, so the epoch read after every
         %% placement holds what each block encodes.
         #{volume := #{superblock := Super, pack := Pack, checkpoint := Committed},
-          dentries := Dentries, nodes := Nodes} = Epoch = erx_f2fs_core:epoch(State2),
-        DentryBlocks = maps:from_list(Dentries),
+          nodes := Nodes} = Epoch = erx_f2fs_core:epoch(State2),
         NodeValues = maps:from_list(Nodes),
-        DentryWrites = [{Address, erx_f2fs_codec:encode_dentry_block(maps:get(Slot, DentryBlocks))}
-                        || {Slot, Address} <- DentryPlaces],
         %% erx-seed: f2fs-node-write-before
         NodeWrites = [{Address, erx_f2fs_core:encode_node(Super, completed(maps:get(Nid, NodeValues),
                                                                            fun(Footer) -> footer(Footer, Committed, Next, 0) end))}
@@ -278,21 +292,77 @@ checkpoint(State0, Kind, Blocks) ->
         PackBlocks = erx_f2fs_codec:encode_pack(Super, Header, maps:get(orphans, Epoch),
                                                 pack_summaries(Epoch, Kind)),
         {Body, [{Last, Copy}]} = lists:split(length(PackBlocks) - 1, lists:enumerate(NewPack, PackBlocks)),
-        Phase1 = lists:keysort(1, DentryWrites ++ NodeWrites ++ NatWrites ++ SitWrites ++
+        Phase1 = lists:keysort(1, Runs ++ NodeWrites ++ NatWrites ++ SitWrites ++
                                   ssa(Epoch) ++ Body),
         {ok, Read} = decode_header(Super, PackBlocks),
         %% erx-seed: f2fs-checkpoint-copy
-        {ok, [Phase1, [{Last, Copy}]], erx_f2fs_core:committed(State2, Read, NewPack)}
+        {ok, [Phase1, [{Last, Copy}]], Kinds, erx_f2fs_core:committed(State2, Read, NewPack)}
     catch
         throw:{?MODULE, need, Addresses} -> {need, Addresses};
         throw:{?MODULE, failure, Failure} -> {error, Failure}
     end.
 
-%% A dirty dentry block's slot given an address in the warm data log:
-%% {Slot, Address}, and the state with the slot set.
-dentry({Owner, Index} = Slot, State, Blocks) ->
+-doc """
+The drain of State from Blocks (docs/design-f2fs.md, "Dirty file
+blocks"), the one plan part that writes dirty file blocks: those Which
+names, every one for all, the data blocks for data and file Ino's data
+blocks for {file, Ino}, each given the warm data log's next address in
+file order, by inode and then by block, and set in its slot by
+erx_f2fs_core:drained/5. {ok, Runs, Kinds, Drained}: each run of
+contiguous addresses the log gave as {First, Bytes}, its blocks joined
+once by join/1, a run ending only where the log moves to another
+section; the kind of each block by address; and the state with every
+block at its address, no longer dirty. Else {need, Needs} or {error,
+Failure}, {space, no_free_section} when the log can take no section.
+""".
+-spec drain(erx_f2fs_core:state(), all | data | {file, non_neg_integer()}, erx_f2fs_core:blocks()) ->
+          {ok, [{non_neg_integer(), binary()}], kinds(), erx_f2fs_core:state()} |
+          {need, [erx_f2fs_core:need()]} | {error, erx_f2fs_core:failure()}.
+drain(State, Which, Blocks) ->
+    try drain_blocks(State, Which, Blocks) of
+        {Runs, Kinds, Drained} -> {ok, Runs, Kinds, Drained}
+    catch
+        throw:{?MODULE, need, Addresses} -> {need, Addresses};
+        throw:{?MODULE, failure, Failure} -> {error, Failure}
+    end.
+
+%% The drain/3 of a plan that holds it, {Runs, Kinds, Drained}, its needs
+%% and failures thrown to that plan's own answer.
+drain_blocks(State0, Which, Blocks) ->
+    {Placed, State} = lists:mapfoldl(fun(Block, S) -> placed(Block, S, Blocks) end, State0,
+                                     erx_f2fs_core:file_blocks(State0, Which)),
+    {[{First, join([Value || {_Address, _Kind, Value} <- Run])} || [{First, _, _} | _] = Run <- runs(Placed)],
+     maps:from_list([{Address, Kind} || {Address, Kind, _Value} <- Placed]), State}.
+
+%% A dirty file block given the warm data log's next address: {Address,
+%% Kind, Value}, and the state with its slot set there and the block
+%% no longer dirty (erx_f2fs_core:drained/5).
+placed({{Owner, Index}, Kind, _Ino, Value}, State, Blocks) ->
     {[Address], State1} = allocate(State, ?WARM_DATA),
-    {{Slot, Address}, result(erx_f2fs_core:set_slot(State1, Owner, Index, Address, Blocks))}.
+    {{Address, Kind, Value}, result(erx_f2fs_core:drained(State1, Owner, Index, Address, Blocks))}.
+
+%% Placed blocks, in the order the log gave their addresses, as runs of
+%% contiguous addresses.
+runs([]) -> [];
+runs([First | Rest]) -> runs([First], Rest).
+
+runs([{Last, _, _} | _] = Run, [{Next, _, _} = Block | Rest]) when Next =:= Last + 1 -> runs([Block | Run], Rest);
+runs(Run, Rest) -> [lists:reverse(Run) | runs(Rest)].
+
+-doc """
+Writes, {First, Bytes} each, Bytes whole blocks from address First, as
+{Address, Block} for each of their blocks, each block a sub-binary of its
+write, not a copy.
+""".
+-spec blocks([{non_neg_integer(), binary()}]) -> [{non_neg_integer(), binary()}].
+blocks(Writes) -> [Block || {First, Bytes} <- Writes, Block <- split(First, Bytes)].
+
+split(_Address, <<>>) -> [];
+split(Address, <<Block:?BLOCK_SIZE/binary, Rest/binary>>) -> [{Address, Block} | split(Address + 1, Rest)].
+
+%% A run's dirty values as the one binary its requests write, the one
+%% place a drain joins blocks.
+join(Values) -> iolist_to_binary([erx_f2fs_core:dirty_bytes(Value) || Value <- Values]).
 
 %% A dirty node given an address in the warm node log: {Nid, Address,
 %% Next}, Next the log's next block, read after the allocation, which its

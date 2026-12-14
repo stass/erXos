@@ -88,12 +88,12 @@ class ErxF2fsPlanTest < Minitest::Test
              replacement: '    case After > max(Before - Before, erx_f2fs_mount:offered(Volume)) of',
              case_name: 'a_write_stays_within_the_space_the_volume_offers_test_'),
     Seed.new(fault: "an epoch's charge one block short", file: CORE,
-             anchor: '#{nodes => map_size(Nodes), dentry_blocks => map_size(Dentries), chain => Chain}.',
-             replacement: '#{nodes => max(0, map_size(Nodes) - 1), dentry_blocks => map_size(Dentries), chain => Chain}.',
+             anchor: '#{nodes => map_size(Nodes), file_blocks => map_size(FileBlocks), chain => Chain}.',
+             replacement: '#{nodes => max(0, map_size(Nodes) - 1), file_blocks => map_size(FileBlocks), chain => Chain}.',
              case_name: 'need_is_what_a_checkpoint_and_a_mount_after_its_cut_take_test_'),
     Seed.new(fault: "an epoch's charge leaving out its dentry blocks", file: CORE,
-             anchor: '#{nodes => map_size(Nodes), dentry_blocks => map_size(Dentries), chain => Chain}.',
-             replacement: '#{nodes => map_size(Nodes), dentry_blocks => 0 * map_size(Dentries), chain => Chain}.',
+             anchor: '#{nodes => map_size(Nodes), file_blocks => map_size(FileBlocks), chain => Chain}.',
+             replacement: '#{nodes => map_size(Nodes), file_blocks => 0 * map_size(FileBlocks), chain => Chain}.',
              case_name: 'the_charge_stays_within_a_segment_and_bounds_the_walk_test'),
     Seed.new(fault: 'a step classified as a cleaning step', file: CORE,
              anchor: 'margin(step) -> ?CLEANING_SECTIONS;',
@@ -144,12 +144,43 @@ class ErxF2fsPlanTest < Minitest::Test
              replacement: "    from_list(tuple_to_list(setelement(Segno + 1, list_to_tuple(to_list(Sit)), Entry))).\n",
              case_name: 'a_valid_bit_change_copies_a_chunk_of_the_sit_not_the_table_test_'),
     Seed.new(fault: "the room rule's need allocating the epoch's blocks one by one", file: PLAN,
-             anchor: "    Running = erx_f2fs_core:taken(State, ?WARM_DATA, Dentries) + " \
+             anchor: "    Running = erx_f2fs_core:taken(State, ?WARM_DATA, Files) + " \
                      "erx_f2fs_core:taken(State, ?WARM_NODE, Nodes),\n",
-             replacement: "    {ok, _, WithDentries} = erx_f2fs_core:allocate(State, ?WARM_DATA, Dentries),\n" \
+             replacement: "    {ok, _, WithDentries} = erx_f2fs_core:allocate(State, ?WARM_DATA, Files),\n" \
                           "    {ok, _, Placed} = erx_f2fs_core:allocate(WithDentries, ?WARM_NODE, Nodes),\n" \
                           "    Running = Free - erx_f2fs_core:free_count(Placed),\n",
-             case_name: 'room_check_counts_the_epoch_and_allocates_no_block_test_')
+             case_name: 'room_check_counts_the_epoch_and_allocates_no_block_test_'),
+    Seed.new(fault: 'a drain ordered by owner nid, not by file', file: CORE,
+             anchor: '    Ordered = [{{Ino, node_offset(Node), Index, Nid}, {Slot,',
+             replacement: '    Ordered = [{{Nid, Index}, {Slot,',
+             case_name: 'a_drain_writes_dirty_file_blocks_in_file_order_test'),
+    Seed.new(fault: 'a drained block left dirty', file: CORE,
+             anchor: '                Placed#state{blocks = maps:remove({Owner, Index}, FileBlocks)}',
+             replacement: '                Placed#state{blocks = FileBlocks}',
+             case_name: 'a_drain_writes_dirty_file_blocks_in_file_order_test'),
+    Seed.new(fault: "every drained block given the dentry block's kind", file: PLAN,
+             anchor: '     maps:from_list([{Address, Kind} || {Address, Kind, _Value} <- Placed]), State}.',
+             replacement: '     maps:from_list([{Address, dentry} || {Address, _Kind, _Value} <- Placed]), State}.',
+             case_name: 'a_checkpoint_writes_dirty_data_in_its_first_phase_test'),
+    Seed.new(fault: "a record's data blocks written in its second phase", file: PLAN,
+             anchor: "                true -> {ok, [lists:keysort(1, [{Commit, pre_image(CommitBlock)} | Runs ++ DnodeWrites]),\n" \
+                     '                              [{Commit, CommitBlock}]], Kinds, Recorded1};',
+             replacement: "                true -> {ok, [lists:keysort(1, [{Commit, pre_image(CommitBlock)} | DnodeWrites]),\n" \
+                          '                              lists:keysort(1, [{Commit, CommitBlock} | Runs])], Kinds, Recorded1};',
+             case_name: 'a_record_carries_its_files_dirty_data_in_its_first_phase_test'),
+    Seed.new(fault: "an fsync's blocks leaving out the data its record drains", file: CORE,
+             anchor: '                  blocks => Valid + Allocated + Drained,',
+             replacement: '                  blocks => Valid + Allocated,',
+             case_name: 'a_record_carries_its_files_dirty_data_in_its_first_phase_test'),
+    Seed.new(fault: "a read taking a written slot's address before its dirty value", file: CORE,
+             anchor: '        #{Key := Value} -> dirty_form(Kind, dirty_bytes(Value));',
+             replacement: '        #{Key := Value} when element(3, Slot) =:= ?ERX_F2FS_NEW_ADDR -> dirty_form(Kind, dirty_bytes(Value));',
+             case_name: 'a_read_answers_dirty_blocks_before_their_addresses_test'),
+    Seed.new(fault: "an epoch's charge leaving out its data blocks", file: CORE,
+             anchor: '#{nodes => map_size(Nodes), file_blocks => map_size(FileBlocks), chain => Chain}.',
+             replacement: '#{nodes => map_size(Nodes), file_blocks => map_size(maps:filter(fun(_, V) -> not is_binary(V) end, FileBlocks)), ' \
+                          'chain => Chain}.',
+             case_name: 'the_charge_stays_within_a_segment_and_bounds_the_walk_test')
   ].freeze
 
   def test_eunit_cases_pass

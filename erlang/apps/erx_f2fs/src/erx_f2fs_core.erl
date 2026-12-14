@@ -61,28 +61,28 @@ here alone, by state/2 from what the mount answers, and changed only by
 allocate/3, which hands out a log's next blocks within whole sections,
 set_slot/5 and set_node/5, which keep the SIT's valid maps, the
 unpublished summaries and the counters, and put_node/3 and
-put_dentries/3, which make a block dirty, write/6, which sets a
+put_block/3, which make a node or a file block dirty, write/6, which sets a
 file's written blocks in their slots, and change/4, which makes a change
 of the namespace ("Directories", "Operations"). erx_f2fs_plan places what
 dirty/1 names, reads the rest through epoch/1 once and hands back the state its checkpoint commits through
 committed/3, the one place sections join the free set. Reads of a
 read-write volume take view/1, the volume as the state holds it: a dirty
-node is read as the value the state holds and a dirty dentry block as the
-slots it holds, and a data
+node is read as the value the state holds and a dirty file block as its
+value, before its slot's address, and a data
 block's owner is judged against the state's summaries, so a read sees
 every change since the checkpoint and no summary a commit replaced. A
 frozen volume, or a read-only mount that replayed its chain, reads\nread_only_view/1, the same volume with nothing to change.
 """.
 
 -export([kinds/1, forms/3, written_kind/3, nat/2, inode/3, file_ref/1, ref_nid/1, presented/3, slot/4, read/5, symlink/3, lookup/4, readdir/4]).
--export([state/2, allocate/3, set_slot/5, set_node/5, put_node/3, put_dentries/3, logs/1,
+-export([state/2, allocate/3, set_slot/5, set_node/5, put_node/3, put_block/3, file_blocks/2, drained/5, dirty_bytes/1, logs/1,
          free_sections/1, free_count/1, charge/1, charge_bound/0, fsync_facts/3, recorded/5, room/2, taken/3, cut_taken/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
          change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, no_holds/0, hold/4, release/4, release_grant/2, walked/2,
          unheld_orphans/2, chain_node/3, replay/4]).
 -export([closed/1, segment/3, held_node/3, value_slot/2, victim/1, put_victim/2, passed/1, pass_over/2]).
 -export([read_only_view/1]).
 -export_type([nat/0, node_ref/0, volume/0, slot/0, dentry/0, failure/0, blocks/0, need/0, state/0, holds/0, node_value/0,
-              epoch/0, change/0, attributes/0, fsync_facts/0, chain_node/0]).
+              epoch/0, change/0, attributes/0, fsync_facts/0, chain_node/0, block_value/0]).
 
 -include("generated/erx_abi.hrl").
 
@@ -143,7 +143,7 @@ frozen volume, or a read-only mount that replayed its chain, reads\nread_only_vi
 %% checkpoint the mount read, from which a mount's epochs count. altered
 %% is the ordset of the files whose data, size or entries the step under
 %% way, a write/6 or a change/4, has altered, which put_node/3 and
-%% put_dentries/3 add to as they make a block dirty; a state between steps
+%% put_block/3 add to as they make a block dirty; a state between steps
 %% holds none. victim is the victim in progress, the section erx_f2fs_clean
 %% is emptying, or none, and passed the sections it passes over, each one
 %% a cleaning step failed on, until the section joins the free set
@@ -152,7 +152,7 @@ frozen volume, or a read-only mount that replayed its chain, reads\nread_only_vi
 %% which a log takes the lowest; its size, which the set keeps itself, is
 %% the count the room rule and the cleaner read, never recounted ("The
 %% cleaner").
--record(state, {volume, logs, free, summaries, sit_dirty, nodes, dentries, counts, orphans,
+-record(state, {volume, logs, free, summaries, sit_dirty, nodes, blocks, counts, orphans,
                 allocated, nid_cursor = 0, pool = gb_sets:new(), pending = gb_sets:new(),
                 retired = 0, retired_unscanned = #{}, mounted_version, altered = [], victim = none, passed = gb_sets:new(),
                 facts = #facts{}}).
@@ -273,7 +273,7 @@ forms(Blocks, Kind, Addresses) ->
 The kind a block a plan of State writes at Address enters the cache as
 (docs/design-storage.md, "The metadata cache"): a NAT or SSA block's;
 in the main area a node segment's block a node, and a data segment's
-Data, dentry for a checkpoint's dentry blocks and data for a file's
+Data, dentry for a drain's dentry blocks and data for a file's
 blocks or the cleaner's moves; data for any other, the checkpoint packs
 and the SIT, which no step reads through the cache.
 """.
@@ -572,12 +572,12 @@ zeros_for_hole(Bytes) -> Bytes.
 file_blocks(Volume, Inode, Range, Kind, Blocks) ->
     slot_blocks(Volume, [find_slot(Volume, Inode, Block, Blocks) || Block <- Range], Kind, Blocks).
 
-%% The form of Kind of each of Slots, or hole: a dirty dentry block's, as
-%% the state holds it until the next checkpoint writes it, else a valid
+%% The form of Kind of each of Slots, or hole: a dirty file block's, as
+%% the state holds it until a drain writes it, before its slot's address, else a valid
 %% data block's whose summary names its slot. none, a NULL_ADDR slot and a
 %% NEW_ADDR slot no dirty block fills are holes.
 slot_blocks(Volume, Slots, Kind, Blocks) ->
-    Dirty = maps:get(dirty_dentries, Volume, #{}),
+    Dirty = maps:get(dirty_blocks, Volume, #{}),
     Key = fun({Nid, Index, _Address}) -> {Nid, Index};
              (none) -> none
           end,
@@ -589,11 +589,19 @@ slot_blocks(Volume, Slots, Kind, Blocks) ->
 
 slot_form(Key, Slot, Kind, Dirty, Data) ->
     case Dirty of
-        #{Key := Dentries} -> dirty_form(Kind, erx_f2fs_codec:encode_dentry_block(Dentries));
+        #{Key := Value} -> dirty_form(Kind, dirty_bytes(Value));
         #{} -> block_bytes(Slot, Data)
     end.
 
-%% A dirty dentry block's form, from the block the next checkpoint writes.
+-doc """
+A dirty file block's bytes, the block a drain writes: a data block's
+value itself, by reference, or a dentry block's slots encoded.
+""".
+-spec dirty_bytes(block_value()) -> binary().
+dirty_bytes(Bytes) when is_binary(Bytes) -> Bytes;
+dirty_bytes(Dentries) -> erx_f2fs_codec:encode_dentry_block(Dentries).
+
+%% A dirty file block's form, from the block a drain writes.
 dirty_form(data, Block) -> Block;
 dirty_form(dentry, Block) -> ok(erx_f2fs_codec:dentry_block(Block)).
 
@@ -708,9 +716,9 @@ extent_under(Volume, Ino, Nid, [{Offset, Index} | Path], Blocks) ->
 
 %% The extent at the head of Slots, node Nid's slots from its slot Index on:
 %% its data block's slot, or the run of empty slots it starts. A slot whose
-%% dentry block the state holds dirty holds data, whatever its address.
+%% file block the state holds dirty holds data, whatever its address.
 slots_extent(Volume, Nid, Index, [Address | _] = Slots) ->
-    Dirty = maps:get(dirty_dentries, Volume, #{}),
+    Dirty = maps:get(dirty_blocks, Volume, #{}),
     Empty = fun({I, Slot}) -> not real(Slot) andalso not is_map_key({Nid, I}, Dirty) end,
     case length(lists:takewhile(Empty, lists:enumerate(Index, Slots))) of
         0 -> {data, checked_slot(Volume, {Nid, Index, Address})};
@@ -850,18 +858,23 @@ counters. Only this module builds or changes it.
 -opaque state() :: #state{}.
 
 -doc """
+A dirty file block's value (docs/design-f2fs.md, "Dirty file blocks"):
+a directory's dentry block's slots, or a regular file's data block's
+4 KiB, a binary of its own that refers into no larger one.
+""".
+-type block_value() :: erx_f2fs_codec:dentries() | <<_:32768>>.
+
+-doc """
 What the next checkpoint writes, from State: the tables, the six logs'
 next blocks by type, the SIT segments and NAT entries changed or kept
 in a journal since the checkpoint, the unpublished summaries, the dirty
-nodes and dentry blocks, the counters and the orphans.
+nodes, the counters and the orphans; the dirty file blocks are dirty/1's.
 """.
 -type epoch() :: #{volume := volume(), logs := [non_neg_integer()],
                    sit_segments := [non_neg_integer()],
                    nat := [{non_neg_integer(), erx_f2fs_codec:nat_entry()}],
                    summaries := [{non_neg_integer(), [erx_f2fs_codec:summary()]}],
                    nodes := [{non_neg_integer(), node_value()}],
-                   dentries := [{{non_neg_integer(), non_neg_integer()},
-                                 erx_f2fs_codec:dentries()}],
                    counts := #{atom() => non_neg_integer()},
                    orphans := [non_neg_integer()]}.
 
@@ -904,7 +917,7 @@ state(#{superblock := #{main_blkaddr := Main, segs_per_sec := S},
                 State0 = #state{volume = Volume, logs = #{}, free = gb_sets:from_ordset(Free), summaries = Summaries,
                                 mounted_version = maps:get(checkpoint_ver, Header),
                                 sit_dirty = lists:usort([Segno || #{segno := Segno} <- Journal]),
-                                nodes = #{}, dentries = #{}, orphans = Orphans, allocated = 0,
+                                nodes = #{}, blocks = #{}, orphans = Orphans, allocated = 0,
                                 counts = maps:with([valid_block_count, valid_node_count,
                                                     valid_inode_count], Header)},
                 lists:foldl(fun(Log, State) -> resume(State, Log, Footprint, LogSections) end,
@@ -1189,20 +1202,21 @@ pass_over(#state{victim = Victim, passed = Passed} = State, Section) ->
 
 -doc """
 The epoch's charge (docs/design-f2fs.md, "The room rule"): its dirty
-nodes and dentry blocks, which the next checkpoint writes into the logs,
+nodes and file blocks, data and dentry blocks alike, which the next
+checkpoint writes into the logs,
 and the chain, the blocks the mount checkpoint after a cut writes for
 the records the epoch wrote. A node a record wrote is clean, so it moves
 from the first part to the chain, and is dirty again only when it changes.
 """.
--spec charge(state()) -> #{nodes := non_neg_integer(), dentry_blocks := non_neg_integer(),
+-spec charge(state()) -> #{nodes := non_neg_integer(), file_blocks := non_neg_integer(),
                            chain := non_neg_integer()}.
-charge(#state{nodes = Nodes, dentries = Dentries, facts = #facts{chain = Chain}}) ->
-    #{nodes => map_size(Nodes), dentry_blocks => map_size(Dentries), chain => Chain}.
+charge(#state{nodes = Nodes, blocks = FileBlocks, facts = #facts{chain = Chain}}) ->
+    #{nodes => map_size(Nodes), file_blocks => map_size(FileBlocks), chain => Chain}.
 
 %% The epoch's charge in blocks, its parts summed.
 charged(State) ->
-    #{nodes := Nodes, dentry_blocks := Dentries, chain := Chain} = charge(State),
-    Nodes + Dentries + Chain.
+    #{nodes := Nodes, file_blocks := Files, chain := Chain} = charge(State),
+    Nodes + Files + Chain.
 
 -doc """
 What an fsync of a file decides on (docs/design-f2fs.md, "fsync"):
@@ -1213,8 +1227,9 @@ freed since, and, when it was created since, whether its parent
 directory was too and whether the committed tree held an entry of its
 name in that parent, and whether a record of it was written since; the
 node blocks its record writes, its dirty direct nodes and its inode
-block; the blocks valid at the checkpoint and those
-allocated in the epoch, and user_block_count; and the epoch's charge.
+block; the blocks valid at the checkpoint, those allocated in the epoch
+and the file's dirty data blocks, which its record drains, and
+user_block_count; and the epoch's charge less those data blocks.
 """.
 -type fsync_facts() :: #{regular := boolean(), inline := boolean(), links := non_neg_integer(),
                          names_changed := boolean(), freed := boolean(),
@@ -1243,11 +1258,12 @@ fsync_facts(#state{volume = #{checkpoint := #{valid_block_count := Valid, user_b
                                   none
                           end,
                 Direct = [Nid || Nid := {direct, _Addresses, #{ino := Of}} <- Nodes, Of =:= Ino],
+                Drained = length(file_blocks(State, {file, Ino})),
                 #{regular => Mode band ?ERX_F2FS_MODE_TYPE_MASK =:= ?ERX_F2FS_MODE_REG,
                   inline => is_map_key(inline_data, Inode), links => Links,
                   names_changed => is_map_key(names_changed, File), freed => is_map_key(freed, File),
-                  created => Created, recorded => is_map_key(recorded, File), record_nodes => length(Direct) + 1, blocks => Valid + Allocated,
-                  user_blocks => User, charge => charged(State)}
+                  created => Created, recorded => is_map_key(recorded, File), record_nodes => length(Direct) + 1,
+                  blocks => Valid + Allocated + Drained, user_blocks => User, charge => charged(State) - Drained}
         end).
 
 -doc """
@@ -1347,11 +1363,11 @@ cut_taken(#state{logs = Logs, volume = #{superblock := #{main_blkaddr := Main, s
 
 -doc """
 Whether State holds a change for the next checkpoint: a dirty node or
-dentry block, or a NAT entry the epoch changed, as a freed node's.
+file block, or a NAT entry the epoch changed, as a freed node's.
 """.
 -spec changed(state()) -> boolean().
-changed(#state{nodes = Nodes, dentries = Dentries, volume = #{nat := Nat}}) ->
-    map_size(Nodes) + map_size(Dentries) + map_size(Nat) > 0.
+changed(#state{nodes = Nodes, blocks = FileBlocks, volume = #{nat := Nat}}) ->
+    map_size(Nodes) + map_size(FileBlocks) + map_size(Nat) > 0.
 
 -doc """
 State with node Nid's value Value dirty, to be written by the next
@@ -1378,18 +1394,33 @@ alters(error, _New) -> false.
 contents(Inode) -> maps:with([i_size, addresses, i_nid, inline_data, inline_dentries], Inode).
 
 -doc """
-State with the dentry block of slot Index of dirty node Owner dirty,
-holding Dentries, and Owner's directory altered unless the block held
-them already; the next checkpoint writes it to the warm data log.
+State with the file block of slot Index of dirty node Owner dirty,
+holding Value, and Owner's file altered unless the block held Value
+already; a drain writes it to the warm data log (docs/design-f2fs.md,
+"Dirty file blocks"). The one writer of the epoch's dirty file blocks.
 """.
--spec put_dentries(state(), {non_neg_integer(), non_neg_integer()}, erx_f2fs_codec:dentries()) ->
-          state().
-put_dentries(#state{nodes = Nodes, dentries = Dentries, altered = Altered} = State, {Owner, _} = Slot, Value) ->
-    State#state{dentries = Dentries#{Slot => Value},
-                altered = case Dentries of
+-spec put_block(state(), {non_neg_integer(), non_neg_integer()}, block_value()) -> state().
+put_block(#state{nodes = Nodes, blocks = FileBlocks, altered = Altered} = State, {Owner, _} = Slot, Value)
+  when not is_binary(Value); byte_size(Value) =:= ?BLOCK_SIZE ->
+    State#state{blocks = FileBlocks#{Slot => Value},
+                altered = case FileBlocks of
                               #{Slot := Value} -> Altered;
                               #{} -> ordsets:add_element(node_ino(maps:get(Owner, Nodes)), Altered)
                           end}.
+
+-doc """
+State with the dirty file block of slot Index of node Owner at Address,
+the warm data log's block a drain gave it (erx_f2fs_plan:drain/3): the
+slot set by set_slot/5 and the block no longer dirty, so the charge is
+smaller by it. A cleaning step's set_slot/5 keeps a dirty block, whose
+value the drain writes later (docs/design-f2fs.md, "Dirty file blocks").
+""".
+-spec drained(state(), non_neg_integer(), non_neg_integer(), non_neg_integer(), blocks()) -> result(state()).
+drained(State, Owner, Index, Address, Blocks) ->
+    run(fun() ->
+                #state{blocks = FileBlocks} = Placed = ok(set_slot(State, Owner, Index, Address, Blocks)),
+                Placed#state{blocks = maps:remove({Owner, Index}, FileBlocks)}
+        end).
 
 %% Fun's {Answer, State} run as one step: {Answer, Altered, State}, Altered
 %% the files whose data, size or entries the step changed.
@@ -1514,11 +1545,11 @@ confirms(#state{volume = #{superblock := Super} = Volume, summaries = Held}, Old
             names(Entries, Offset, Owner, Index)
         end.
 
-%% A freed node is no longer dirty, nor any dentry block in its slots, so
-%% no checkpoint writes it back.
-forget(#state{nodes = Nodes, dentries = Dentries} = State, Nid) ->
+%% A freed node is no longer dirty, nor any file block in its slots, so
+%% no drain writes it.
+forget(#state{nodes = Nodes, blocks = FileBlocks} = State, Nid) ->
     State#state{nodes = maps:remove(Nid, Nodes),
-                dentries = maps:filter(fun({Owner, _}, _) -> Owner =/= Nid end, Dentries)}.
+                blocks = maps:filter(fun({Owner, _}, _) -> Owner =/= Nid end, FileBlocks)}.
 
 %% The NAT entry of Nid, a node the writer's epoch holds, each of which a
 %% read checked or the free nids gave: past the NAT it breaks a rule of
@@ -1602,15 +1633,15 @@ replace(List, Index, Value) ->
 
 -doc """
 The volume as State holds it, for a read-write volume's reads
-(docs/design-f2fs.md, "Inodes"): its tables, its dirty nodes and dentry
+(docs/design-f2fs.md, "Inodes"): its tables, its dirty nodes and file
 blocks, its summaries, which a read takes for a segment they hold over the
 pack's and the SSA's, its counts, which statfs reads in place of the last
 checkpoint's, and writable, which erx_f2fs_request admits mutations on.
 """.
 -spec view(state()) -> volume().
-view(#state{volume = Volume, nodes = Nodes, summaries = Summaries, dentries = Dentries,
+view(#state{volume = Volume, nodes = Nodes, summaries = Summaries, blocks = FileBlocks,
             counts = Counts}) ->
-    Volume#{dirty => Nodes, dirty_dentries => Dentries, held => Summaries, counts => Counts,
+    Volume#{dirty => Nodes, dirty_blocks => FileBlocks, held => Summaries, counts => Counts,
             writable => true}.
 
 -doc """
@@ -1635,6 +1666,17 @@ encode_node(_Super, {indirect, Nids, Footer}) -> erx_f2fs_codec:encode_indirect_
 
 node_ino({inode, #{footer := #{ino := Ino}}}) -> Ino;
 node_ino({_Kind, _Body, #{ino := Ino}}) -> Ino.
+
+%% A node's offset in its file's tree ([F 53]), its footer's, 0 an inode's.
+%% place/1 numbers a tree's nodes before their children, in order, so the
+%% direct nodes' offsets rise with the file blocks their slots hold.
+node_offset({inode, _Inode}) -> 0;
+node_offset({_Kind, _Body, #{flag := Flag}}) -> Flag bsr ?ERX_F2FS_NODE_MARK_BITS.
+
+%% A dirty file block's kind, by its value: a data block's bytes or a
+%% dentry block's slots.
+block_kind(Bytes) when is_binary(Bytes) -> data;
+block_kind(_Dentries) -> dentry.
 
 -doc """
 State with file blocks Placed of regular file Ino, each {Block, Address}
@@ -1708,24 +1750,44 @@ place_block(State0, Ino, Block, Address, Blocks) ->
     ok(set_slot(State, Owner, Index, Address, Blocks)).
 
 -doc """
-What the next checkpoint must place, from State: the dirty dentry blocks'
-slots and the dirty nodes, each with its kind and inode, in order, for a
-plan that allocates their addresses before it reads the epoch once
-(docs/design-f2fs.md, "Every fact is decoded once").
+What the next checkpoint must place, from State: the dirty nodes, each
+with its kind and inode, in order, for a plan that allocates their
+addresses before it reads the epoch once (docs/design-f2fs.md, "Every
+fact is decoded once"); its dirty file blocks are file_blocks/2's.
 """.
--spec dirty(state()) -> #{dentries := [{non_neg_integer(), non_neg_integer()}],
-                          nodes := [{non_neg_integer(), inode | direct | indirect, non_neg_integer()}]}.
-dirty(#state{nodes = Nodes, dentries = Dentries}) ->
-    #{dentries => lists:sort(maps:keys(Dentries)),
-      nodes => lists:sort([{Nid, element(1, Value), node_ino(Value)} || Nid := Value <- Nodes])}.
+-spec dirty(state()) -> #{nodes := [{non_neg_integer(), inode | direct | indirect, non_neg_integer()}]}.
+dirty(#state{nodes = Nodes}) ->
+    #{nodes => lists:sort([{Nid, element(1, Value), node_ino(Value)} || Nid := Value <- Nodes])}.
+
+-doc """
+The dirty file blocks of State that Which names, the one choice of what
+a drain writes (erx_f2fs_plan:drain/3): every one for all, the data
+blocks for data, and inode Ino's data blocks for {file, Ino}. Each comes
+with its slot, kind, inode and value, in file order, by inode and then
+by block, the order a drain gives them the warm data log's addresses in
+(docs/design-f2fs.md, "Dirty file blocks"). Placing a block sets only
+its owner's slot, never its value, so a plan reads the value here.
+""".
+-spec file_blocks(state(), all | data | {file, non_neg_integer()}) ->
+          [{{non_neg_integer(), non_neg_integer()}, data | dentry, non_neg_integer(), block_value()}].
+file_blocks(#state{nodes = Nodes, blocks = FileBlocks}, Which) ->
+    Ordered = [{{Ino, node_offset(Node), Index, Nid}, {Slot, Kind, Ino, Value}}
+               || {Nid, Index} = Slot := Value <- FileBlocks,
+                  Node <- [maps:get(Nid, Nodes)], Ino <- [node_ino(Node)], Kind <- [block_kind(Value)],
+                  selected(Which, Kind, Ino)],
+    [Block || {_Order, Block} <- lists:keysort(1, Ordered)].
+
+selected(all, _Kind, _Ino) -> true;
+selected(data, Kind, _Ino) -> Kind =:= data;
+selected({file, Ino}, Kind, Of) -> Kind =:= data andalso Of =:= Ino.
 
 -doc "What the next checkpoint writes, from State.".
 -spec epoch(state()) -> epoch().
 epoch(#state{volume = #{nat := Nat} = Volume, sit_dirty = Sit, summaries = Summaries, nodes = Nodes,
-             dentries = Dentries, counts = Counts, orphans = Orphans} = State) ->
+             counts = Counts, orphans = Orphans} = State) ->
     #{volume => Volume, logs => logs(State), sit_segments => Sit, nat => lists:sort(maps:to_list(Nat)),
       summaries => lists:sort([{Segno, tuple_to_list(T)} || Segno := T <- Summaries]),
-      nodes => lists:sort(maps:to_list(Nodes)), dentries => lists:sort(maps:to_list(Dentries)),
+      nodes => lists:sort(maps:to_list(Nodes)),
       counts => Counts, orphans => Orphans}.
 
 -doc """
@@ -1750,7 +1812,7 @@ committed(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec :
                                        not lists:member(Sec, LogSections), empty_section(Sit, S, Sec)]),
     State#state{volume = Volume#{checkpoint := Header, pack => Pack, nat := #{}},
                 free = Free, summaries = maps:with(LogSegments, Summaries),
-                sit_dirty = [], nodes = #{}, dentries = #{}, allocated = 0, facts = #facts{},
+                sit_dirty = [], nodes = #{}, blocks = #{}, allocated = 0, facts = #facts{},
                 pool = gb_sets:union(Pool, gb_sets:filter(fun(Nid) -> Nid < Cursor end, Pending)),
                 pending = gb_sets:new(),
                 victim = case gb_sets:is_member(Victim, Free) of
@@ -2161,7 +2223,7 @@ edit_area(State0, Dir, Block, Edit, Blocks) ->
                   ?ERX_F2FS_NULL_ADDR -> ok(set_slot(State, Owner, Index, ?ERX_F2FS_NEW_ADDR, Blocks));
                   _ -> State
               end,
-    put_dentries(Counted, {Owner, Index}, Edit(Area)).
+    put_block(Counted, {Owner, Index}, Edit(Area)).
 
 %%% Nodes
 
@@ -2534,11 +2596,11 @@ unlinked(State0, Ino, {Above, AboveOffset, K}, Blocks) ->
     put_node(State, Above, {indirect, replace(Nids, K, 0), Footer}).
 
 %% State with the slots Slots, {Index, Address} each, of dirty node Owner
-%% cleared through set_slot/5, and any dirty dentry block of a cleared
-%% slot dropped, so no checkpoint places it again.
+%% cleared through set_slot/5, and any dirty file block of a cleared
+%% slot dropped, so no drain places it.
 cleared(State, Owner, Slots, Blocks) ->
-    lists:foldl(fun({Index, Address}, #state{dentries = Dentries} = S) ->
-                        Dropped = S#state{dentries = maps:remove({Owner, Index}, Dentries)},
+    lists:foldl(fun({Index, Address}, #state{blocks = FileBlocks} = S) ->
+                        Dropped = S#state{blocks = maps:remove({Owner, Index}, FileBlocks)},
                         case Address of
                             ?ERX_F2FS_NULL_ADDR -> Dropped;
                             _ -> ok(set_slot(Dropped, Owner, Index, ?ERX_F2FS_NULL_ADDR, Blocks))

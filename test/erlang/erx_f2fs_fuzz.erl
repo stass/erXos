@@ -828,7 +828,7 @@ fresh() ->
     {?COMMIT_PARTITION, written(#{}, Plan)}.
 
 written(Medium, Plan) ->
-    lists:foldl(fun({Address, Block}, M) -> M#{Address => Block} end, Medium, lists:append(Plan)).
+    lists:foldl(fun({Address, Block}, M) -> M#{Address => Block} end, Medium, erx_f2fs_plan:blocks(lists:append(Plan))).
 
 dirty_root(#{root := #{footer := #{ino := Ino}} = Root}, State) ->
     erx_f2fs_core:put_node(State, Ino, {inode, Root}).
@@ -872,7 +872,7 @@ commit(Partition, Medium, Change) ->
         {{ok, State}, Cache} ?=
             shaped(state, need_loop(state, fun(C) -> erx_f2fs_core:state(Mounted, C) end,
                                     Partition, Medium, Cache, ?MOUNT_ROUNDS)),
-        {{ok, Plan, Committed}, Cache} ?=
+        {{ok, Plan, _Kinds, Committed}, Cache} ?=
             shaped(checkpoint, need_loop(checkpoint,
                                          fun(C) -> erx_f2fs_plan:checkpoint(Change(Mounted, State), ordinary, C) end,
                                          Partition, Medium, Cache, ?MOUNT_ROUNDS)),
@@ -883,7 +883,7 @@ commit(Partition, Medium, Change) ->
 
 shaped(mount, {{ok, #{}}, _} = Result) -> Result;
 shaped(state, {{ok, State}, _} = Result) when is_tuple(State) -> Result;
-shaped(checkpoint, {{ok, [_ | _] = Plan, _}, _} = Result) ->
+shaped(checkpoint, {{ok, [_ | _] = Plan, #{}, _}, _} = Result) ->
     lists:all(fun(Phase) -> is_list(Phase) andalso lists:all(fun(W) -> is_tuple(W) andalso
                                                                    tuple_size(W) =:= 2 end, Phase)
               end, Plan) orelse fail(shape, {checkpoint, Plan}),
@@ -924,7 +924,7 @@ commit_case() ->
 %% block and the main area blocks the SIT holds valid) and the walk's
 %% footprint, its end included (docs/design-f2fs.md, "Mount").
 check_plan(Partition, #{superblock := #{segment0_blkaddr := Start}} = Mounted, Plan) ->
-    Writes = lists:append(Plan),
+    Writes = erx_f2fs_plan:blocks(lists:append(Plan)),
     [fail(plan, Address) || {Address, _Block} = Write <- Writes,
                             not written_block(Partition, Start, Write)],
     Addresses = [Address || {Address, _} <- Writes],
@@ -974,7 +974,7 @@ check_remount(Change, Plan, #{superblock := #{main_blkaddr := Main, cp_blkaddr :
            end,
     Version = (OldVersion + 1) band (1 bsl 64 - 1),
     Addresses = [Address || {Address, _} <- Changes],
-    Written = [Inode || {Address, Block} <- lists:append(Plan), Address >= Main,
+    Written = [Inode || {Address, Block} <- erx_f2fs_plan:blocks(lists:append(Plan)), Address >= Main,
                         {ok, Inode} <- [erx_f2fs_codec:inode(Super, Ino, Block)]],
     Want = case {Change, Written} of
                {clean, []} ->

@@ -245,8 +245,8 @@ adopted(#{medium := Medium} = World, State, Writes) ->
     World#{medium := put_all(Writes, Medium), state := State}.
 
 checkpointed(#{state := State, medium := Medium} = World) ->
-    {ok, Plan, Committed} = erx_f2fs_cached:answered(State, fun(B) -> erx_f2fs_plan:checkpoint(State, ordinary, B) end, Medium, ?ROUNDS),
-    adopted(World, Committed, lists:append(Plan)).
+    {ok, Plan, _Kinds, Committed} = erx_f2fs_cached:answered(State, fun(B) -> erx_f2fs_plan:checkpoint(State, ordinary, B) end, Medium, ?ROUNDS),
+    adopted(World, Committed, erx_f2fs_plan:blocks(lists:append(Plan))).
 
 %%% Volumes
 
