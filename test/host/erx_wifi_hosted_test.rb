@@ -62,7 +62,11 @@ class ErxWifiHostedTest < Minitest::Test
               from: SLOTS, to: 'Item <- Offered, slot_key(Slot, Slots) =/= Key orelse true]', case_name: MESSAGE_4),
     Fault.new(name: 'a slot filled only at the confirmation', source: JOIN, from: SLOTS,
               to: 'Item <- Offered, slot_key(Slot, maps:filter(fun(_, #{confirmed := C}) -> C end, Slots)) =/= Key]',
-              case_name: MESSAGE_4)
+              case_name: MESSAGE_4),
+    Fault.new(name: 'the `secret` class never assigned', source: JOIN,
+              from: 'unopened_class(#{proof := tested}, _Reason) -> secret;',
+              to: 'unopened_class(#{proof := tested}, _Reason) -> bss;',
+              case_name: 'a_wrong_passphrase_is_secret_failed_after_the_third_join_test_')
   ].freeze
 
   def test_the_domain_runs_end_to_end

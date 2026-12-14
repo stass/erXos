@@ -27,9 +27,13 @@
 -define(OWN, <<2, 0, 0, 0, 0, 1>>).
 -define(AP, <<2, 0, 0, 0, 0, 9>>).
 -define(AP2, <<2, 0, 0, 0, 0, 10>>).
+-define(AP3, <<2, 0, 0, 0, 0, 11>>).
+-define(AP4, <<2, 0, 0, 0, 0, 12>>).
 -define(BROADCAST, <<16#ff:48>>).
 %% A test passphrase, never a real one.
 -define(PASSPHRASE, <<"correct horse battery">>).
+%% Another test passphrase, an access point's that the key holder does not hold.
+-define(OTHER, <<"staple battery horse">>).
 
 %%% Cases
 
@@ -124,6 +128,27 @@ message_4_dropped_is_sent_again_and_each_key_installed_once_test_() ->
         timer:sleep(400),
         ?assertEqual(2, length(installs(Card))),
         ?assertMatch(#{joined := #{bss := #{bssid := ?AP}}}, erx_wifi_station:view(?WAIT))
+    end).
+
+%% WPA2 at four access points of the network, whose passphrase is not the one the key
+%% holder holds: each join's message 2 fails the access point's MIC check, so it sends
+%% message 1 again until it deauthenticates the station (reason 15), and the join ends
+%% `secret`. After the third such join, at the third access point, the network's secret
+%% is held: the fourth is `secret_failed`, never joined. `wlankey set` with the access
+%% points' passphrase, the holder's `set` and then `ctl names`, forgets the hold, and the
+%% fourth is joined at once.
+a_wrong_passphrase_is_secret_failed_after_the_third_join_test_() ->
+    Scenario = #{aps => [wpa2_ap(Bssid, Signal, ?OTHER) || {Bssid, Signal} <- [{?AP, -50}, {?AP2, -55}, {?AP3, -60}, {?AP4, -65}]],
+                 holder => #{?SSID => ?PASSPHRASE}, station => ?OWN},
+    domain_test(#{scenario => Scenario, conf => conf(<<"DE">>, <<"WPA-PSK">>), up => false},
+                fun(#{ref := Ref, aps := Air}) ->
+        ?assertMatch({held, secret_failed, _}, verdict(?AP4, fun({held, secret_failed, _}) -> true; (_) -> false end)),
+        ?assertEqual([?AP, ?AP2, ?AP3], lists:uniq([Bssid || {message_2, Bssid} <- erx_wifi_air:seen(Air)])),
+        {ok, Pmk} = erx_wpa_secret:pmk(?OTHER, ?SSID),
+        ok = gen_server:call(erx_wifi_keys_dev, {wpa_admin, {set, #{ssid => ?SSID, pmk => Pmk, sae => none}}}),
+        ok = erx_wifi_station:ctl(names),
+        ?assertEqual({erx_ether, Ref, link, up}, from_chip(Ref)),
+        ?assertMatch(#{joined := #{bss := #{bssid := ?AP4}}}, erx_wifi_station:view(?WAIT))
     end).
 
 %% The access point deauthenticates the station soon after the join: the link goes down,
@@ -229,7 +254,8 @@ a_late_grant_is_waited_for_and_the_station_joins_from_the_file_test_() ->
 
 %% Test run over a domain started from a stand-in `wifi_etc` holding the configuration,
 %% the air of Options (one open access point by default, or a scripted air's `scenario`
-%% with the configuration `conf`), and the test as wlan0's driver once the link is up;
+%% with the configuration `conf`), and the test as wlan0's driver once the link is up,
+%% or at once with `up => false`;
 %% the case gets the card, the supervisor, the link's reference and the scripted air's
 %% access points (`aps`).
 domain_test(Options, Test) ->
@@ -296,6 +322,7 @@ start(#{etc := Etc} = Options) ->
     Domain = Options#{card => Card, host => Host, net => Net, sup => Sup, ref => Ref, aps => Air, holder => Holder},
     case Options of
         #{join := held} -> Domain;
+        #{up := false} -> Domain;
         #{} -> {erx_ether, Ref, link, up} = from_chip(Ref), Domain
     end.
 
@@ -474,10 +501,24 @@ dhcp_server(_Frame) ->
 %% A scenario of one WPA2 access point of the network at ?AP, its passphrase the one the
 %% key holder holds, over Over.
 wpa2(Over) ->
-    maps:merge(#{aps => [#{ssid => ?SSID, bssid => ?AP, channel => 36, signal => -50, security => wpa2,
-                           passphrase => ?PASSPHRASE}],
-                 holder => #{?SSID => ?PASSPHRASE}, station => ?OWN},
-               Over).
+    maps:merge(#{aps => [wpa2_ap(?AP, -50, ?PASSPHRASE)], holder => #{?SSID => ?PASSPHRASE}, station => ?OWN}, Over).
+
+%% A WPA2 access point of the network at Bssid and Signal under Passphrase.
+wpa2_ap(Bssid, Signal, Passphrase) ->
+    #{ssid => ?SSID, bssid => Bssid, channel => 36, signal => Signal, security => wpa2, passphrase => Passphrase}.
+
+%% The verdict of the last choice for the BSS at Bssid once Wanted takes it, polled
+%% within ?WAIT; the last one seen otherwise.
+verdict(Bssid, Wanted) ->
+    verdict(Bssid, Wanted, ?WAIT div 20).
+
+verdict(Bssid, Wanted, Tries) ->
+    #{table := Table} = erx_wifi_station:view(?WAIT),
+    Verdict = case [V || {#{bssid := B}, V} <- Table, B =:= Bssid] of [Found | _] -> Found; [] -> none end,
+    case Wanted(Verdict) orelse Tries =:= 0 of
+        true -> Verdict;
+        false -> timer:sleep(20), verdict(Bssid, Wanted, Tries - 1)
+    end.
 
 %% The station's EAPOL-Key frames the air has seen once it has seen Count of them.
 seen(Air, Count) ->
