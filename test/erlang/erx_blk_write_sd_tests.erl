@@ -76,11 +76,16 @@ refused_steps_test_() ->
 %% CMD16 takes only a block length of 512, and CMD49 only the cache rule's three writes.
 argument_test_() ->
     [?_assertMatch({ok, _}, ?W:sd_command({cmd, 16, 512})),
+     ?_assertMatch({ok, _}, ?W:sd_command({cmd, 6, 16#00FFFFF1, {read, 64}})),
+     ?_assertMatch({ok, _}, ?W:sd_command({cmd, 6, 16#80FFFFF1, {read, 64}})),
      ?_assertMatch({ok, _}, ?W:sd_command(?FLUSH_WRITE)),
      ?_assertMatch({ok, _}, ?W:sd_command(?DISABLE_WRITE)),
      ?_assertMatch({ok, _}, ?W:sd_command({cmd, 49, ?EXT(260), {write, <<1, 0:4088>>}}))
      | [?_assertEqual({error, {sd_refused, {argument, cmd, Index}}}, ?W:sd_command(Step))
         || {Index, Step} <- [{16, {cmd, 16, 0}}, {16, {cmd, 16, 1024}},
+                             %% CMD6 on another function of group 1, or on any other group.
+                             {6, {cmd, 6, 16#80FFFFF2, {read, 64}}}, {6, {cmd, 6, 16#80FFFF11, {read, 64}}},
+                             {6, {cmd, 6, 16#80FFFFF3, {read, 64}}}, {6, {cmd, 6, 16#00FFFFF0, {read, 64}}},
                              %% Cache Enable to 2, Flush Cache to 0, another byte.
                              {49, {cmd, 49, ?EXT(260), {write, <<2, 0:4088>>}}},
                              {49, {cmd, 49, ?EXT(261), {write, <<0, 0:4088>>}}},

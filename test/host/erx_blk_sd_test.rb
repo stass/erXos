@@ -35,6 +35,15 @@ class ErxBlkSdTest < Minitest::Test
   # Each fault: the module, the text replaced, its replacement, and the cases that catch it.
   Fault = Data.define(:name, :source, :from, :to, :cases)
   FAULTS = [
+    # CMD6's argument not checked: a step could change the driver strength, the command
+    # system or the power limit.
+    Fault.new(name: "CMD6's argument not checked", source: WRITE,
+              from: 'Arg =:= ?SD_SWITCH_CHECK orelse Arg =:= ?SD_SWITCH_SET;', to: 'true;',
+              cases: 'erx_blk_write_sd_tests'),
+    # Command class 10 not required: a card without the switch function would be sent CMD6.
+    Fault.new(name: 'class 10 not required', source: CARD,
+              from: 'when Spec >= 1, Ccc band ?CCC_SWITCH =/= 0 ->', to: 'when Spec >= 1, Ccc >= 0 ->',
+              cases: 'erx_blk_sd_card_tests'),
     # A stale buffer write ready feeds a block without Buffer Write Enable: the buffer
     # would drop the block's words and the next block would land in its sector.
     Fault.new(name: 'a write block fed at the interrupt, not at space', source: HOST,

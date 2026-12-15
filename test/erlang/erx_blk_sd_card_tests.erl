@@ -633,3 +633,14 @@ switch_status_test() ->
                  erx_blk_sd_card:switch_status(<<16#1234:16, 0:94, 1:1, 0:21, 16#F:4, 0:376>>)),
     ?assertEqual({error, malformed}, erx_blk_sd_card:switch_status(<<0:504>>)),
     ?assertEqual({error, malformed}, erx_blk_sd_card:switch_status(nonsense)).
+
+%% SD_SPEC 2 but no command class 10 in the CSD: the card has no switch function.
+a_card_without_class_10_is_not_asked_test() ->
+    <<V:128>> = <<1:2, 0:6, 16#0E, 0, 16#32, 16#1B5:12, 9:4, 0:6, 0:4, 8191:22, 0:1,
+                  1:1, 16#7F:7, 0:7, 0:1, 0:2, 2:3, 9:4, 0:1, 0:5, 0:4, 0:2, 0:2, 0:7, 1:1>>,
+    ?assertEqual([], switches(#{timing => {high_speed, 800}, csd => V})).
+
+a_set_answer_of_any_shape_sets_the_enable_and_fails_test() ->
+    {Set, _} = at_switch(2),
+    ?assertMatch({_, [high_speed, {fail, {switch_set, _}}]}, erx_blk_sd_card:step(Set, {data, -1, <<>>})),
+    ?assertMatch({_, [high_speed, {fail, {switch_set, _}}]}, erx_blk_sd_card:step(Set, nonsense)).

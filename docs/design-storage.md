@@ -1852,12 +1852,12 @@ writes buffer write ready back once it has seen the enable, so that
 block raises no event of its own, and a poll that runs out waits for the
 next interrupt. A stale interrupt therefore never feeds a block the
 buffer does not take, and a buffer write ready after the last block is
-ignored (Host Controller 1.7, p.21). On the Raspberry Pi 4 this and
-high speed together take a 4 KiB write from 1.948 to 1.788 ms, and
-neither alone pays: at either clock the per-block interrupt round trip,
-about 0.07 ms, hides the bus time (the board measurements of
-2026-12-14, `sd-pio-poll`, `sd-high-speed` and `sd-poll-hs` in the
-bench investigations). Each block is
+ignored (Host Controller 1.7, p.21); the cache flush's one CMD49 block
+and the start's, each the first of its transfer, move at their
+interrupt. Polling pays only with high speed: at either clock the
+per-block interrupt round trip hides the bus time, which the bench
+investigations `sd-pio-poll`, `sd-high-speed` and `sd-poll-hs` measured
+on the Raspberry Pi 4. Each block is
 128 words with the first byte in the low byte of the first word, through
 `data` (facts record, "PIO data transfer") in one FIFO run
 ([design-runtime.md](design-runtime.md#the-device-nif)): a read appends

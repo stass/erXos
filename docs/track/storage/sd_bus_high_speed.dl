@@ -1,7 +1,7 @@
-item(id: :sd_bus_high_speed, title: "the SD bus runs at 25 MHz default speed, with one interrupt a sector", severity: :medium) {
+item(id: :sd_bus_high_speed, title: "high speed with back-to-back SD write blocks awaits its board check", severity: :medium) {
   serves(criterion: "bench").
   body(text: """
-    erXos runs the card at 25 MHz default speed (`erx_blk_sd_card.erl:77`, `:252`); Linux runs it at UHS
+    erXos ran the card at 25 MHz default speed; Linux runs it at UHS
     DDR50, 50 MHz at 1.8 V. The card switches to high speed (CMD6) cleanly, but at 50 MHz alone a 4 KiB
     write saves only 0.087 ms (1.937 to 1.850 ms; the bench row 29.10 to 28.31 ms), because the data phase
     is set by one buffer-ready interrupt round trip per 512-byte sector (about 0.072 ms each, 0.58 ms a
@@ -23,6 +23,9 @@ item(id: :sd_bus_high_speed, title: "the SD bus runs at 25 MHz default speed, wi
     sample, 0.20 ms each), master's 29.10 ms (the sd-high-speed record) to about 26.9 ms; the
     poll + hs counter build's 1.788 ms a write (sd-poll-hs) is the figure a counter build should
     repeat. No SD error on any boot.
+    Open from the review: the effect layer's gate (erx_blk_sd await_space, its write-back and its
+    run-out) has no test of its own and the two cost rows of design-storage.md's table no counting
+    test; an exception after the enable is set still ends in ignore, not a failure.
     The records are ~/erxos-history/bench-investigations/2026-12-14-kv-fsync-linux-writes/README.md (erxos-history commit e539ff9d),
     ~/erxos-history/bench-investigations/2026-12-14-sd-high-speed/README.md (erxos-history commit 6c9c40b1),
     ~/erxos-history/bench-investigations/2026-12-14-sd-pio-poll/README.md (erxos-history commit 28547d08) and

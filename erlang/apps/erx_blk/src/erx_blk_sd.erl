@@ -74,8 +74,8 @@ dropped when no request is in flight.
 -define(IDENTIFICATION_HZ, 400000).
 -define(BLOCK_WORDS, 128).
 %% A write's poll of Buffer Write Enable between its blocks: at most this many reads of
-%% `present`, the bound the board measured (about 4 reads a block at either clock), after
-%% which the block waits for its buffer write ready interrupt.
+%% `present`, a margin of about 500 times the 4 reads a block the board measured at either
+%% clock, after which the block waits for its buffer write ready interrupt.
 -define(SPACE_READS, 2000).
 -define(DEPTH, 12).
 
@@ -107,7 +107,9 @@ start_link(Spec) ->
 %%% The start
 
 %% Any exception of the sequence is one line and no process as well, as erx_blk_virtio's:
-%% the application is permanent, so a raise here would end the boot.
+%% the application is permanent, so a raise here would end the storage domain. Only an
+%% error once the high-speed enable is set stops it on purpose, so its restart runs at
+%% default speed.
 init(Spec) ->
     case try start(Spec) catch Class:Raised -> {error, {Class, Raised}} end of
         {ok, Started} ->

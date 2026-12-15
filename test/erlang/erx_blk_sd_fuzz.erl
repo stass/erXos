@@ -323,6 +323,7 @@ walk_identification(Actions, S, Left) ->
     case lists:last(Actions) of
         {identified, _} -> accepted;
         {refuse, {Phase, _}} when is_atom(Phase) -> refused;
+        {fail, {Phase, _}} when is_atom(Phase) -> refused;
         {issue, _} when Left =:= 0 -> refused;
         {issue, _} ->
             {S1, Next} = ?C:step(S, identification_event()),

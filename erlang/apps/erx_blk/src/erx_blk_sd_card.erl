@@ -199,10 +199,8 @@ step(#id{phase = Phase} = S, {error, {interrupt, Names}} = Error) when Phase =:=
                                                                      Phase =:= switch_set ->
     case lists:member(data_crc, Names) of
         true -> refuse(S, needs_power_cycle);
-        false -> set_failed(S, Error)
+        false -> refuse(S, Error)
     end;
-step(#id{phase = switch_set} = S, Event) when Event =:= timeout; element(1, Event) =:= error ->
-    set_failed(S, Event);
 step(#id{} = S, timeout) ->
     refuse(S, timeout);
 step(#id{} = S, {error, Detail}) ->
@@ -307,9 +305,9 @@ answer(#id{phase = switch_set} = S, {data, R1, Bytes}) when ?IS_WORD(R1) ->
         {{ok, 0}, {ok, #{function := _Kept}}} ->
             app(S#id{timing = {default, refused}}, app_status);
         {{ok, 0}, {error, Why}} ->
-            set_failed(S, {switch_status, Why});
+            refuse(S, {switch_status, Why});
         {{ok, _Errors}, _Status} ->
-            set_failed(S, {r1, R1})
+            refuse(S, {r1, R1})
     end;
 answer(#id{phase = app_status} = S, {response, R1}) ->
     with_r1(S, R1, fun(S1) -> issue(S1, sd_status, [], acmd(13, 0, {read, 64})) end);
@@ -377,17 +375,6 @@ offers_high_speed(#id{attempt = {high_speed, Supply}}, {ok, #{supported := true,
     Current > 0 andalso Current =< Supply;
 offers_high_speed(_S, _Status) ->
     false.
-
-%% The set was sent and its answer failed (an error bit, a timeout, a status that does not
-%% parse; a data CRC error is a refusal above): the card's functions are unknown, so the
-%% controller's high-speed enable is set before the failure, and the restart the failure
-%% brings reads it set and runs at default speed, sending no CMD6 (design, "When high
-%% speed fails").
-set_failed(#id{phase = switch_set} = S, Detail) ->
-    {S1, [Fail]} = refuse(S#id{switched = true}, Detail),
-    {S1, [high_speed, Fail]};
-set_failed(S, Detail) ->
-    refuse(S, Detail).
 
 %% CMD8's answer, echoed or timed out. The first sets the card's kind and
 %% the second must agree with it. A timeout needs the command and data line
@@ -487,6 +474,11 @@ identified(#id{fit = Fit, rca = Rca, ocr = Ocr, cid = Cid, csd = Csd, cmd8 = Cmd
 %% start at default speed (design, "When high speed fails").
 refuse(#id{phase = Phase, switched = true} = S, Detail) ->
     {S#id{phase = finished}, [{fail, {Phase, Detail}}]};
+%% The set was sent and its answer failed, by any event but a data CRC error on its status
+%% block: the card's functions are unknown, so the controller's high-speed enable is set
+%% before the failure, and the restart reads it set and runs at default speed.
+refuse(#id{phase = switch_set} = S, Detail) when Detail =/= needs_power_cycle ->
+    {S#id{phase = finished}, [high_speed, {fail, {switch_set, Detail}}]};
 refuse(#id{phase = Phase} = S, Detail) ->
     {S#id{phase = finished}, [{refuse, {Phase, Detail}}]}.
 
