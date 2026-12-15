@@ -213,6 +213,21 @@ an_exception_at_high_speed_fails_the_start() ->
     ?assert(lists:member({write_field, control0, hispd, 1}, Ops)),
     flush_irqs().
 
+%% The platform record's figure for the slot's 3.3 V supply reaches the start from the
+%% record (`supply_3v3_ma`) and decides over the register: with the controller's word at 8
+%% steps, 32 mA, below the model card's 200 mA check, a figure of 200 mA switches the card.
+the_records_supply_figure_decides_the_start_test_() ->
+    {timeout, 10, fun the_records_supply_figure_decides_the_start/0}.
+
+the_records_supply_figure_decides_the_start() ->
+    {Answers, _Actions} = model_run({high_speed, 200}),
+    Script = card_script(Answers),
+    erx_device:script(Script#{max_current => [8]}),
+    lists:foreach(fun(_) -> self() ! {erx_irq, dev, 0} end, maps:get(interrupt, Script)),
+    {ok, _State} = erx_blk_sd:init((spec())#{supply_3v3_ma => 200}),
+    ?assert(lists:member({write_field, control0, hispd, 1}, [Op || {_Us, Op} <- erx_device:calls()])),
+    flush_irqs().
+
 flush_irqs() ->
     receive {erx_irq, dev, 0} -> flush_irqs() after 0 -> ok end.
 

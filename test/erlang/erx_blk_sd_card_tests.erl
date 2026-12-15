@@ -629,6 +629,18 @@ the_board_cards_check_decides_on_the_supply_test() ->
     ?assertMatch({default, {card, {check, 196, {ok, #{current := 200, support := 16#8003, function := 1}}}}},
                  maps:get(timing, Card)).
 
+%% The comparison is "at most the supply": a platform figure of 200 mA takes the board
+%% card's 200 mA check, and one of 199 mA does not, a figure the register's 4 mA steps
+%% cannot state.
+the_check_decides_at_the_supply_itself_test() ->
+    {At, _} = at_switch(1, 200),
+    ?assertMatch({_, [{issue, {cmd, 6, 16#80FFFFF1, {read, 64}}}]},
+                 erx_blk_sd_card:step(At, {data, 16#900, ?BOARD_STATUS})),
+    {Below, _} = at_switch(1, 199),
+    ?assertMatch({_, [{issue, {cmd, 55, _}}]}, erx_blk_sd_card:step(Below, {data, 16#900, ?BOARD_STATUS})),
+    {{identified, Card}, _, _, _} = run(#{timing => {high_speed, 199}}),
+    ?assertMatch({default, {card, {check, 199, {ok, #{current := 200}}}}}, maps:get(timing, Card)).
+
 a_crc_error_on_either_status_block_refuses_the_card_test() ->
     Crc = {error, {interrupt, [data_crc, error_interrupt]}},
     {Check, _} = at_switch(1),

@@ -56,6 +56,21 @@ class ErxBlkSdTest < Minitest::Test
     Fault.new(name: "the switch's current not held to the supply", source: CARD,
               from: 'Current > 0 andalso Current =< Supply;', to: 'Current > 0;',
               cases: 'erx_blk_sd_card_tests'),
+    # The comparison made strict: a card whose check asks exactly the supply would be held
+    # at default speed.
+    Fault.new(name: "the switch's current held below the supply, not at it", source: CARD,
+              from: 'Current > 0 andalso Current =< Supply;', to: 'Current > 0 andalso Current < Supply;',
+              cases: 'erx_blk_sd_card_tests'),
+    # The platform record's figure ignored in the decision: a board whose record states the
+    # slot's supply would be held to the register's.
+    Fault.new(name: "the platform's supply figure ignored", source: HOST,
+              from: '{_Source, Supply} = supply(MaxCurrent, Platform),',
+              to: '{_Source, Supply} = supply(MaxCurrent, undefined),', cases: 'erx_blk_sd_host_tests'),
+    # The record's figure not handed to the decision: the start would hold the card to the
+    # register whatever the record states.
+    Fault.new(name: "the record's supply figure not read", source: SD,
+              from: 'maps:get(supply_3v3_ma, Spec, undefined)', to: 'undefined',
+              cases: 'erx_blk_sd_read_tests'),
     # The enable found set not read: a card that failed at 50 MHz would be switched again
     # on every restart.
     Fault.new(name: 'the restart reason dropped', source: HOST,

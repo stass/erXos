@@ -120,7 +120,7 @@ and the card's integers, never an atom made from its data.
                | app_status | sd_status | gi_page0 | gi_page1 | pe_read
                | flush_write | flush_poll | disable_write | disable_check
                | enable_write | enable_check | switch_check | switch_set | finished.
-%% The timing the start may try, from the controller (erx_blk_sd_host:timing/3): high speed
+%% The timing the start may try, from the controller (erx_blk_sd_host:timing/4): high speed
 %% within a supply in mA, or default speed and the reason; and the timing a card ran at.
 -type attempt() :: {high_speed, pos_integer()} | {default, host | restart}.
 %% A card at default speed for its own reason names the input that kept it there and the
@@ -187,7 +187,7 @@ and the card's integers, never an atom made from its data.
 -doc """
 The first state and actions of identification: CMD0. `cache` is the option,
 whether the card's cache is wanted on; `timing` the timing the controller lets
-the start try (erx_blk_sd_host:timing/3).
+the start try (erx_blk_sd_host:timing/4).
 """.
 -spec start(#{cache := boolean(), timing := attempt()}) -> {state(), [action()]}.
 start(#{cache := Wanted, timing := Try}) when is_boolean(Wanted) ->

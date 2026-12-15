@@ -44,7 +44,7 @@ longer ends within blk_answer_ms of its acceptance, never issued, or
 
 -export([decode/1, ack_mask/0, enable_mask/0, signalling/1, divider/2]).
 -export([inhibited/2, dat0_high/1, base_clock/2, timeout_counter/1, version/1]).
--export([spec_version/1, timing/3, write_space/1, space_ack/0]).
+-export([spec_version/1, supply/2, timing/4, write_space/1, space_ack/0]).
 -export([command/1, command_step/2, awaited/1]).
 -export([new/1, step/2, step/3, phase/1, deadline/1, dirty/2, flush_kind/1]).
 -export([max_sectors/1]).
@@ -225,27 +225,46 @@ clear_bits() ->
 %%% Register values the start and the issue decide on
 
 -doc """
+The 3.3 V supply in mA the card's check is held to, and its source
+(docs/design-storage.md, "High speed", input 1): `{platform, Platform}` when
+the platform record's row for the controller states the slot's supply,
+Platform mA, and otherwise `{register, Supply}`, the Maximum Current for 3.3 V
+VDD1 of the Maximum Current Capabilities word at `0x48`, bits 7-0 in steps of
+4 mA (Host Controller 2.2.27, Table 2-38, p.111), 0 when the controller states
+none or the read gave no word. The register is what the controller reports,
+not the slot's supply.
+""".
+-spec supply(term(), pos_integer() | undefined) -> {platform | register, non_neg_integer()}.
+supply(_MaxCurrent, Platform) when is_integer(Platform), Platform > 0 ->
+    {platform, Platform};
+supply(MaxCurrent, undefined) when ?IS_WORD(MaxCurrent) ->
+    {register, ?ERX_HW_SDHCI_MAX_CURRENT_VDD_330_GET(MaxCurrent) * ?MAX_CURRENT_STEP_MA};
+supply(_MaxCurrent, undefined) ->
+    {register, 0}.
+
+-doc """
 The timing the start may try (docs/design-storage.md, "High speed", inputs 1
 and 2), from `capabilities`, the Maximum Current Capabilities word at `0x48`
-and `control0` as step 1 of the start reads it, before the reset for all:
-`{default, host}` when the controller does not offer high speed (bit 21,
-CAN_DO_HISPD) or states no supply for 3.3 V (bits 7-0 of the word, in steps of
-4 mA, Host Controller 2.2.27, Table 2-38, p.111); `{default, restart}` when an
-earlier start of this power-on set the high-speed enable (HISPD); otherwise
-`{high_speed, Supply}` with the supply in mA. A value that is not a word gives
-`{default, host}`.
+and `control0` as step 1 of the start reads it, before the reset for all, and
+Platform, the platform record's figure for the slot's 3.3 V supply in mA or
+`undefined` (supply/2): `{default, host}` when the controller does not offer
+high speed (bit 21, CAN_DO_HISPD) or the supply is 0; `{default, restart}`
+when an earlier start of this power-on set the high-speed enable (HISPD);
+otherwise `{high_speed, Supply}` with the supply in mA. A value that is not a
+word gives `{default, host}`.
 """.
--spec timing(term(), term(), term()) -> {high_speed, pos_integer()} | {default, host | restart}.
-timing(Capabilities, MaxCurrent, Control0) when ?IS_WORD(Capabilities), ?IS_WORD(MaxCurrent),
-                                                ?IS_WORD(Control0) ->
-    Supply = ?ERX_HW_SDHCI_MAX_CURRENT_VDD_330_GET(MaxCurrent) * ?MAX_CURRENT_STEP_MA,
+-spec timing(term(), term(), term(), pos_integer() | undefined) ->
+          {high_speed, pos_integer()} | {default, host | restart}.
+timing(Capabilities, MaxCurrent, Control0, Platform) when ?IS_WORD(Capabilities), ?IS_WORD(MaxCurrent),
+                                                          ?IS_WORD(Control0) ->
+    {_Source, Supply} = supply(MaxCurrent, Platform),
     if
         Capabilities band ?ERX_HW_SDHCI_CAPABILITIES_CAN_DO_HISPD_MASK =:= 0 -> {default, host};
         Supply =:= 0 -> {default, host};
         Control0 band ?ERX_HW_SDHCI_CONTROL0_HISPD_MASK =/= 0 -> {default, restart};
         true -> {high_speed, Supply}
     end;
-timing(_Capabilities, _MaxCurrent, _Control0) ->
+timing(_Capabilities, _MaxCurrent, _Control0, _Platform) ->
     {default, host}.
 
 -doc """
