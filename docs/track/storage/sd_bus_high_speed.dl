@@ -1,4 +1,4 @@
-item(id: :sd_bus_high_speed, title: "SD high speed on the Pi 4 waits for a stated slot supply", severity: :medium) {
+item(id: :sd_bus_high_speed, title: "SD high speed on the Pi 4: the board walk", severity: :medium) {
   serves(criterion: "bench").
   body(text: """
     erXos ran the card at 25 MHz default speed; Linux runs it at UHS
@@ -15,48 +15,23 @@ item(id: :sd_bus_high_speed, title: "SD high speed on the Pi 4 waits for a state
     to the board probe's three open questions (design-storage.md, "Risks and open questions"),
     QEMU's `raspi4b` model offers no ADMA2, and polled PIO is what the board measured. Its cost is
     the device process's CPU: about 4 `present` reads a block between a write's blocks, at most
-    2,000. Board check, on a build of this change without counters: the start's log line reads
-    `4-bit bus at 50000000 Hz, high speed` (if it reads `default speed (host)`, EMMC2 states no
-    3.3 V supply in its Maximum Current word and high speed waits for another source of it); then
+    2,000. The board walk of ~/erxos-history/bench/2026-12-15-kv-fsync-f2fs-sd/README.md
+    (erxos-history commit 5140a5e8) read `default speed (card)` on all three boots, and the line
+    naming the input (~/erxos-history/bench-investigations/2026-12-15-sd-speed-reason/README.md,
+    erxos-history commit b9315645) read `CMD6 check current 200 mA, ...` against EMMC2's Maximum
+    Current word of 8 steps, 32 mA: a rule comparing the card's current with that register held
+    the card back. The start compares no current, as FreeBSD's mmc and Linux compare none: it
+    switches on the check's support bit, busy bit and selection alone (design-storage.md, "High
+    speed", input 4), and logs the Maximum Current word on a line of its own for information. The
+    board card's own status switches in erx_blk_sd_card_tests and erx_blk_sd_read_tests with the
+    register at 32 mA. What remains is the board walk, on a build of this change without
+    counters: the start's log line reads `4-bit bus at 50000000 Hz, high speed` (if it reads
+    `default speed (...)`, the line after it names the input); then
     `tools/erx bench erl --env pi4-4gb-erxos --runs 3`, with the board's netboot `--key`, and its
     `erl.kv-fsync` row. Expected: about 2.2 ms a sample under master's row (11.2 SD writes a
     sample, 0.20 ms each), master's 29.10 ms (the sd-high-speed record) to about 26.9 ms; the
     poll + hs counter build's 1.788 ms a write (sd-poll-hs) is the figure a counter build should
     repeat. No SD error on any boot.
-    The board walk of ~/erxos-history/bench/2026-12-15-kv-fsync-f2fs-sd/README.md (erxos-history
-    commit 5140a5e8) read `default speed (card)` on all three boots: the controller offered high
-    speed with a nonzero supply, and a card-side input refused it. The start now logs a second
-    line naming that input and its values (erx_blk_sd:default_speed_line/2). The card's parsers
-    agree with Physical Layer 9.10 (SCR Table 5-17; CSD CCC bits 95-84; switch status Table 4-13,
-    bit 511 first), and the status the board's card returned to the sd-high-speed hack's CMD6
-    (200 mA, group 1 support 8003h, function 1, version 0) passes input 4 at any supply of
-    200 mA or more (erx_blk_sd_card_tests, the_board_cards_check_decides_on_the_supply_test). That
-    leaves EMMC2's Maximum Current word, unread on the board so far, as the likely refusing
-    input: a 3.3 V supply below 200 mA. Board check for the reason (one boot, the card build of
-    this branch is enough): the line after `SD card, ...` reads `SD card at default speed: ...`.
-    If it reads `CMD6 check current 200 mA, ...; host 3.3 V supply N mA` with N below 200, the
-    supply rule of design-storage.md's input 4 holds the card back and is a design decision (keep
-    the rule, or take the register as not stating the slot's supply); if it names `no switch
-    function` with SD_SPEC and the command classes, or a set's answer, that input is the cause.
-    The board's line then read `CMD6 check current 200 mA, ...; host 3.3 V supply 32 mA`
-    (~/erxos-history/bench-investigations/2026-12-15-sd-speed-reason/README.md, erxos-history
-    commit b9315645): EMMC2's register states 8 steps, 32 mA, and the supply rule holds the card
-    at default speed. The rule is kept. The platform record's SD row may state the slot's 3.3 V
-    supply (`supply_3v3_ma`, design-storage.md input 1, design-platforms.md), which decides over
-    the register; the decision (erx_blk_sd_host:supply/2) and the start's reading of
-    `supply_3v3_ma` from its record's map are built and tested, though erx_device_record never
-    fills that key yet, and the second line now names the
-    limit, its source and the whole 0x48 word (erx_blk_sd:default_speed_line/2). What remains:
-    (1) the record's figure has no way to the driver yet: platform_record.rb reads no
-    `supply_3v3_ma`, so it must gain the field, refuse one that is not a positive integer, is
-    above a stated upper bound, or sits on a row whose kind's driver reads none (and, until it is
-    carried, refuse the key rather than drop it), and carry it through erx_mf_device
-    (abi/manifest.txt), the root's device and given records (liberx/backend/core/boot_manifest.c
-    and .h, liberx/system/dom_args.c, liberx/backend/fiasco/runtime_entry.c, the boot fixtures
-    and fuzz target) and erx_device_record.erl's given form, with design-abi.md naming it; and
-    (2) the Pi 4's figure itself: a pinned vendor document stating the slot's 3.3 V supply, or
-    the user's decision to accept an observation in its place. Until both, the Pi 4 stays at
-    default speed.
     The effect layer's gate (erx_blk_sd await_space, its write-back and its run-out) and the two
     cost rows of design-storage.md's table have counting tests on the recording stand-in
     (erx_blk_sd_read_tests), and an exception after the enable is set fails the start.
