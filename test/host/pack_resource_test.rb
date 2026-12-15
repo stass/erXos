@@ -47,7 +47,8 @@ class PackResourceTest < Minitest::Test
                            checker: tools.fetch('checker'), hasher: tools.fetch('hasher'), runner: runner,
                            provenance: KnownProvenance.new)
       assert_raises(Erx::Error) do
-        pack.send(:snapshot, entries, partition: [], workspace: directory, budget: 32_768, build_kind: 'development')
+        pack.send(:snapshot, entries, partition: [], first_stage: nil, workspace: directory, budget: 32_768,
+                                     build_kind: 'development')
       end
     end
   end
@@ -56,6 +57,31 @@ class PackResourceTest < Minitest::Test
   # were judged.
   class ReceiptProvenance < KnownProvenance
     def resolve(receipt:, **_arguments) = [{ 'path' => receipt }.freeze].freeze
+  end
+
+  # The first stage the image's single file starts with, a board's own bootstrap on a
+  # card, lies outside the archive and is judged by its receipt as an entry is, so its
+  # records join the image's notices and build record, and it becomes no row.
+  def test_the_first_stage_is_judged_and_becomes_no_row
+    root = File.expand_path('../..', __dir__)
+    codec = Erx::ABI::Codec.new(Erx::ABI::Generator.plan(root: root).schema)
+    Dir.mktmpdir('pack-first-stage-') do |directory|
+      artifact = File.join(directory, 'file')
+      File.binwrite(artifact, 'bytes')
+      entries = [{ 'path' => 'system/file', 'kind' => codec.member('entry_kind', 'file'), 'flags' => 0,
+                   'artifact' => artifact, 'receipt' => 'system-file', 'id' => 'file' }]
+      first_stage = { 'artifact' => artifact, 'receipt' => 'board-first-stage' }
+      runner = Erx::Runner.new(owner_root: directory, log_dir: File.join(directory, 'logs'))
+      tools = Erx::PackTools.build(root: root, owner_root: directory,
+                                   directory: File.join(directory, 'tools'), runner: runner)
+      pack = Erx::Pack.new(root: root, output_root: directory, codec: codec, planner: TinyLoads.new,
+                           checker: tools.fetch('checker'), hasher: tools.fetch('hasher'), runner: runner,
+                           provenance: ReceiptProvenance.new)
+      rows, records = pack.send(:snapshot, entries, partition: [], first_stage: first_stage, workspace: directory,
+                                                    budget: 1 << 20, build_kind: 'development')
+      assert_equal ['system/file'], rows.map { |row| row.fetch('path') }
+      assert_equal %w[board-first-stage system-file], records.map { |record| record.fetch('path') }
+    end
   end
 
   # A file of the image's system partition that the archive does not hold, an image's
@@ -76,13 +102,14 @@ class PackResourceTest < Minitest::Test
       pack = Erx::Pack.new(root: root, output_root: directory, codec: codec, planner: TinyLoads.new,
                            checker: tools.fetch('checker'), hasher: tools.fetch('hasher'), runner: runner,
                            provenance: ReceiptProvenance.new)
-      rows, records = pack.send(:snapshot, entries, partition: partition, workspace: directory, budget: 1 << 20,
+      rows, records = pack.send(:snapshot, entries, partition: partition, first_stage: nil, workspace: directory, budget: 1 << 20,
                                                     build_kind: 'development')
       assert_equal ['system/file'], rows.map { |row| row.fetch('path') }
       assert_equal %w[package-clock system-file], records.map { |record| record.fetch('path') }
       # A partition file has no kind, flags or id, so it cannot be packed as a row.
       error = assert_raises(Erx::Error) do
-        pack.send(:snapshot, entries + partition, partition: [], workspace: directory, budget: 1 << 20, build_kind: 'development')
+        pack.send(:snapshot, entries + partition, partition: [], first_stage: nil, workspace: directory, budget: 1 << 20,
+                                     build_kind: 'development')
       end
       assert_match(/missing pack artifact field/, error.message)
     end

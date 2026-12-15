@@ -72,15 +72,18 @@ class PackProvenanceTest < Minitest::Test
     refute_equal archive, command[-2]
   end
 
+  # Answers each fresh audit with the report the test gives for the build it names: the
+  # main build's (nil) or a board's own bootstrap's.
   class FixtureFiasco < Erx::PackProvenance
-    attr_accessor :audit_result
-    attr_reader :audit_calls
+    attr_accessor :audit_result, :board_results
+    attr_reader :audit_calls, :audited_builds
 
     private
 
-    def fresh_fiasco_audit
+    def fresh_fiasco_audit(board)
       @audit_calls = (@audit_calls || 0) + 1
-      [[], audit_result, @catalog]
+      (@audited_builds ||= []) << board
+      [[], board ? board_results.fetch(board) : audit_result, @catalog]
     end
   end
 
@@ -118,6 +121,61 @@ class PackProvenanceTest < Minitest::Test
     File.write(receipt, JSON.generate(parsed))
     assert_raises(Erx::Error) { resolver.resolve(receipt: receipt, artifact: @artifact, build_kind: 'development') }
     assert_nil resolver.audit_calls
+  end
+
+  # The first stage of a board with a bootstrap of its own, its receipt and the audit
+  # the receipt binds, as Fiasco#build_board_bootstrap leaves them, with the board's own
+  # platform source in the audit.
+  def board_fiasco_fixture(resolver)
+    image = write('build/fiasco/images/bootstrap-raspi4b.raw', 'the board first stage')
+    write('platform_rpi.c', "/* SPDX-License-Identifier: MIT */\nint board;\n")
+    facts = { 'state' => 'complete', 'image' => { 'artifact' => reference(image) },
+              'sources' => [{ 'path' => 'platform_rpi.c', 'license' => 'MIT' }] }
+    audit = write('build/fiasco/images/bootstrap-raspi4b.provenance.json', Erx::FiascoProvenance.canonical_report(facts))
+    receipt = write('build/fiasco/images/bootstrap-raspi4b.receipt.json',
+                    JSON.generate('version' => 1, 'kind' => 'fiasco', 'artifact' => reference(image), 'audit' => reference(audit)))
+    resolver.board_results = { 'raspi4b' => facts }
+    resolver.instance_variable_set(:@catalog, build_catalog)
+    [receipt, image, audit]
+  end
+
+  # A card boots its board's own first stage, so its notices name the sources of that
+  # board's bootstrap: the board's receipt resolves through a fresh audit of the board's
+  # bootstrap alone, and the main build's receipt still through the main audit.
+  def test_a_boards_first_stage_receipt_names_the_boards_own_bootstrap
+    resolver, receipt, image, _audit = fiasco_fixture
+    board_receipt, board_image, _board_audit = board_fiasco_fixture(resolver)
+    records = resolver.resolve(receipt: board_receipt, artifact: board_image, build_kind: 'development')
+    assert_equal ['platform_rpi.c'], records.map { |record| record.fetch('path') }
+    assert_equal ['raspi4b'], resolver.audited_builds
+    records = resolver.resolve(receipt: receipt, artifact: image, build_kind: 'development')
+    assert_equal ['root.c'], records.map { |record| record.fetch('path') }
+    assert_equal ['raspi4b', nil], resolver.audited_builds
+  end
+
+  # Seeded faults the board's receipt exists for: a receipt that pairs the board's
+  # image with the main audit, or the main image with the board's audit, is refused
+  # before any audit runs; a record the fresh audit no longer equals is stale; and a
+  # first stage swapped after its audit is not the image the receipt binds.
+  def test_a_boards_first_stage_receipt_binds_its_own_image_and_audit
+    resolver, _receipt, image, audit = fiasco_fixture
+    board_receipt, board_image, _board_audit = board_fiasco_fixture(resolver)
+    parsed = JSON.parse(File.read(board_receipt))
+    [parsed.merge('audit' => reference(audit)), parsed.merge('artifact' => reference(image))].each do |mixed|
+      File.write(board_receipt, JSON.generate(mixed))
+      resolver.instance_variable_set(:@catalog, build_catalog)
+      error = assert_raises(Erx::Error) { resolver.resolve(receipt: board_receipt, artifact: board_image, build_kind: 'development') }
+      assert_match(/fixed backend artifact and audit paths/, error.message)
+    end
+    assert_nil resolver.audited_builds
+    File.write(board_receipt, JSON.generate(parsed))
+    resolver.board_results = { 'raspi4b' => resolver.board_results.fetch('raspi4b').merge('sources' => []) }
+    resolver.instance_variable_set(:@catalog, build_catalog)
+    error = assert_raises(Erx::Error) { resolver.resolve(receipt: board_receipt, artifact: board_image, build_kind: 'development') }
+    assert_match(/stale or incomplete/, error.message)
+    File.write(board_image, 'another first stage')
+    resolver.instance_variable_set(:@catalog, build_catalog)
+    assert_raises(Erx::Error) { resolver.resolve(receipt: board_receipt, artifact: board_image, build_kind: 'development') }
   end
 
   def test_a_fiasco_gpl_source_outside_the_closed_table_is_refused

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require 'digest'
 require 'tmpdir'
 require_relative 'error'
 require_relative 'abi_binary'
@@ -52,13 +53,16 @@ module Erx
     end
 
     # The file appears at output whole or not at all: it is written in a
-    # private directory beside output and renamed over it.
-    def write(codec:, first_stage:, archive:, output:, output_root:)
+    # private directory beside output and renamed over it. first_stage_sha256 is
+    # the hash of the first stage the image's receipt bound (Pack#build): the
+    # bytes read from first_stage are written only if they have it, so a first
+    # stage swapped on disk since the pack judged it is refused.
+    def write(codec:, first_stage:, first_stage_sha256:, archive:, output:, output_root:)
       destination = File.expand_path(output)
       directory = OutputDirectory.prepare(root: output_root, path: File.dirname(destination))
       Dir.mktmpdir('.erx-boot-', directory) do |workspace|
         temporary = File.join(workspace, 'boot')
-        assemble(codec, first_stage: first_stage, archive: archive, temporary: temporary)
+        assemble(codec, first_stage: first_stage, first_stage_sha256: first_stage_sha256, archive: archive, temporary: temporary)
         File.rename(temporary, File.join(directory, File.basename(destination)))
       end
     rescue SystemCallError => error
@@ -99,8 +103,9 @@ module Erx
 
     # The archive must be a regular file whose header names this version and
     # its own length, so a wrong input is refused here and not only at boot.
-    def assemble(codec, first_stage:, archive:, temporary:)
+    def assemble(codec, first_stage:, first_stage_sha256:, archive:, temporary:)
       stage = BoundedFile.read(first_stage, maximum: FIRST_STAGE_MAX)
+      raise Error, 'the first stage is not the one its receipt names' unless Digest::SHA256.hexdigest(stage) == first_stage_sha256
       File.open(archive, File::RDONLY | File::NONBLOCK | File::BINARY) do |input|
         raise Error, 'the archive input is not a regular file' unless input.stat.file?
 

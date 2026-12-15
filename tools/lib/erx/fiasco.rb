@@ -174,23 +174,25 @@ module Erx
     end
 
     # A board's own bootstrap (BOARD_BOOTSTRAPS): built from the same imported sources
-    # and boot cores as the main one, in users-NAME, and copied out as board_image, with
-    # the record of the board's link audit (FiascoProvenance's plan for the board)
-    # beside it as board_record. The kernel and sigma0 stay the main build's, which
-    # must have run, and its own receipt records them.
+    # and boot cores as the main one, in users-NAME, and copied out as the board's first
+    # stage (Fiasco.first_stage), with the record of the board's link audit
+    # (FiascoProvenance's plan for the board) and the receipt that binds the two beside
+    # it. The kernel and sigma0 stay the main build's, which must have run, and its own
+    # receipt records them.
     #
-    # The image stays only beside the record of an audit that found every source the
-    # bootstrap links permissive, as the main build's audit finds its own: an earlier
-    # image and record go first, and a build or audit that fails removes both, so a
-    # pack never reads a first stage the audit has not passed. A build whose every
-    # input is unchanged since the last one, with its image and record in place, does
-    # nothing (board_memo_key).
+    # The image stays only beside the record and receipt of an audit that found every
+    # source the bootstrap links permissive, as the main build's audit finds its own:
+    # an earlier image, record and receipt go first, and a build or audit that fails
+    # removes all three, so a pack never reads a first stage the audit has not passed.
+    # A build whose every input is unchanged since the last one, with the three in
+    # place, does nothing (board_memo_key).
     def build_board_bootstrap(name, jobs: 4)
       raise Error, "platform #{name} has no bootstrap build of its own" unless BOARD_BOOTSTRAPS.key?(name)
       raise Error, 'jobs must be between 1 and 64' unless jobs.is_a?(Integer) && jobs.between?(1, 64)
 
-      output = board_image_path(name)
-      outputs = [output, board_record_path(name)]
+      stage = first_stage_files(name)
+      output = stage.image
+      outputs = stage.to_h.values
       memo = BuildMemo.new(root: @root)
       step = "#{MEMO_STEP}-#{name}"
       before_waiting = memo.stamp(step)
@@ -209,12 +211,33 @@ module Erx
       output
     end
 
-    # Where a board's own first stage and the record of its audit lie under build/fiasco.
-    def self.board_image(name) = "images/bootstrap-#{name}.raw"
-    def self.board_record(name) = "images/bootstrap-#{name}.provenance.json"
+    # A build's first stage under build/fiasco: the flat image a machine boots first
+    # (image), the record of the link audit that replayed it (record) and the receipt
+    # that binds the two by hash (receipt), which a pack resolves with a fresh audit
+    # (PackProvenance). board is a board with a bootstrap of its own (BOARD_BOOTSTRAPS),
+    # or nil for the main build's, QEMU virt's.
+    FirstStage = Data.define(:image, :record, :receipt)
 
-    def board_image_path(name) = File.join(@build, self.class.board_image(name))
-    def board_record_path(name) = File.join(@build, self.class.board_record(name))
+    def self.first_stage(board)
+      return FirstStage.new(image: 'images/bootstrap.raw', record: 'provenance.json', receipt: 'receipt.json') unless board
+      raise Error, "platform #{board} has no bootstrap build of its own" unless BOARD_BOOTSTRAPS.key?(board)
+
+      stem = "images/bootstrap-#{board}"
+      FirstStage.new(image: "#{stem}.raw", record: "#{stem}.provenance.json", receipt: "#{stem}.receipt.json")
+    end
+
+    def self.board_image(name) = first_stage(name).image
+    def self.board_record(name) = first_stage(name).record
+
+    def board_image_path(name) = first_stage_files(name).image
+
+    # Fiasco.first_stage(board) as absolute paths.
+    def first_stage_files(board) = FirstStage.new(**self.class.first_stage(board).to_h.transform_values { |path| File.join(@build, path) })
+
+    # The first stage an image for platform boots, with its record and receipt, as
+    # absolute paths: its board's own bootstrap build (BOARD_BOOTSTRAPS), or the main
+    # build's for any other board.
+    def first_stage_of(platform) = first_stage_files(BOARD_BOOTSTRAPS.key?(platform.name) ? platform.name : nil)
 
     # What an image for platform packs: the main build and, for a board with a
     # bootstrap of its own, that bootstrap (first_stage_path).
@@ -223,9 +246,7 @@ module Erx
       build_board_bootstrap(platform.name, jobs: jobs) if BOARD_BOOTSTRAPS.key?(platform.name)
     end
 
-    # The first stage an image for platform boots from: its board's own bootstrap build
-    # (BOARD_BOOTSTRAPS), or the main build's for any other board.
-    def first_stage_path(platform) = BOARD_BOOTSTRAPS.key?(platform.name) ? board_image_path(platform.name) : image_path
+    def first_stage_path(platform) = first_stage_of(platform).image
 
     # Where that first stage loads and runs: its link address, the entry of the ELF file
     # its flat image was made from. Bootstrap never relocates itself
@@ -256,9 +277,7 @@ module Erx
     # The first stage as built: bootstrap's flat image, with neither locator
     # field written (docs/design-kernel.md, "The bootable file"). What boots is
     # this with an archive; BootImage writes both forms.
-    def image_path
-      File.join(@build, 'images/bootstrap.raw')
-    end
+    def image_path = first_stage_files(nil).image
 
     # The kernel and sigma0 the recipe packs, once built: the kernel given to new, or the
     # development kernel.
@@ -378,7 +397,7 @@ module Erx
     # libraries and header trees, and a board's own first stage (BOARD_BOOTSTRAPS). The
     # records beside them name paths of this checkout and are not among them.
     def products(platform)
-      [*main_products, *(BOARD_BOOTSTRAPS.key?(platform.name) ? [board_image_path(platform.name)] : [])]
+      [*main_products, *(BOARD_BOOTSTRAPS.key?(platform.name) ? [first_stage_path(platform)] : [])]
     end
 
     private
@@ -418,7 +437,7 @@ module Erx
     # What build leaves for the image and the native builds (products), and the records
     # that vouch for it: a hit needs each with the bytes the finished build left, the
     # header trees the native compiles include by content (BuildMemo#in_place).
-    def memo_outputs = [*main_products, File.join(@build, 'receipt.json'), File.join(@build, 'provenance.json')]
+    def memo_outputs = [*main_products, first_stage_files(nil).receipt, first_stage_files(nil).record]
 
     def main_products
       [image_path, kernel_path, sigma0_path, boot_core_archive, *USER_LIBRARIES.keys.map { |name| user_library(name) },

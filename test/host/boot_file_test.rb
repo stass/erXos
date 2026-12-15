@@ -6,6 +6,7 @@
 require 'minitest/autorun'
 require 'fileutils'
 require 'tmpdir'
+require 'digest'
 require_relative '../fixtures/first_stage_fixture'
 require_relative '../fixtures/pack_fixture'
 require_relative '../../tools/lib/erx/abi'
@@ -70,8 +71,31 @@ class BootFileTest < Minitest::Test
     stage = File.join(@directory, 'first-stage')
     File.binwrite(stage, FirstStageFixture.bytes)
     output = File.join(@directory, 'single')
-    Erx::BootFile.write(codec: @codec, first_stage: stage, archive: archive, output: output, output_root: @directory)
+    Erx::BootFile.write(codec: @codec, first_stage: stage, first_stage_sha256: Digest::SHA256.file(stage).hexdigest,
+                        archive: archive, output: output, output_root: @directory)
     [File.binread(output), File.binread(archive)]
+  end
+
+  # The first stage is the one the pack judged, by its hash: a first stage swapped on
+  # disk since (another board's, or one rebuilt without its audit) is refused, and no
+  # bootable file is left.
+  def test_a_first_stage_other_than_the_judged_one_is_refused
+    archive = File.join(@directory, 'archive')
+    File.binwrite(archive, PackFixture.valid)
+    stage = File.join(@directory, 'first-stage')
+    File.binwrite(stage, FirstStageFixture.bytes)
+    judged = Digest::SHA256.file(stage).hexdigest
+    swapped = FirstStageFixture.bytes
+    swapped[-1] = (swapped[-1].ord ^ 1).chr
+    File.binwrite(stage, swapped)
+    output = File.join(@directory, 'single')
+    error = assert_raises(Erx::Error) do
+      Erx::BootFile.write(codec: @codec, first_stage: stage, first_stage_sha256: judged, archive: archive, output: output,
+                          output_root: @directory)
+    end
+    assert_match(/first stage is not the one its receipt names/, error.message)
+    refute File.exist?(output)
+    assert_empty Dir.children(@directory).select { |name| name.start_with?('.erx-boot-') }
   end
 
   def test_single_file_changes_only_the_locator_and_the_declared_size
@@ -146,7 +170,8 @@ class BootFileTest < Minitest::Test
     File.binwrite(good_stage, FirstStageFixture.bytes)
     [[stage, archive], [good_stage, not_an_archive]].each do |first_stage, input|
       assert_raises(Erx::Error) do
-        Erx::BootFile.write(codec: @codec, first_stage: first_stage, archive: input, output: output, output_root: @directory)
+        Erx::BootFile.write(codec: @codec, first_stage: first_stage, first_stage_sha256: Digest::SHA256.file(first_stage).hexdigest,
+                            archive: input, output: output, output_root: @directory)
       end
     end
     assert_equal 'earlier', File.binread(output)

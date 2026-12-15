@@ -170,8 +170,11 @@ module Erx
       end
       first_stage_path = File.join(directory, 'first-stage')
       single_path = File.join(directory, 'structural.boot')
-      File.binwrite(first_stage_path, File.binread(first_stage))
-      Erx::BootFile.write(codec: codec, first_stage: first_stage_path, archive: output_path, output: single_path, output_root: root)
+      stage = File.binread(first_stage)
+      File.binwrite(first_stage_path, stage)
+      # A test image's first stage has no receipt: what it boots is the copy taken here.
+      Erx::BootFile.write(codec: codec, first_stage: first_stage_path, first_stage_sha256: Digest::SHA256.hexdigest(stage),
+                          archive: output_path, output: single_path, output_root: root)
       report = { 'kind' => 'structural_test_fixture', 'path' => output_path, 'single_path' => single_path,
                  'single_sha256' => Digest::SHA256.file(single_path).hexdigest,
                  'sha256' => Digest::SHA256.file(output_path).hexdigest, 'size' => File.size(output_path),

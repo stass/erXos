@@ -64,17 +64,19 @@ module Erx
     # (Fiasco::BOARD_BOOTSTRAPS) it reads. The three plans:
     #
     # - a development build's: the kernel, the users and QEMU's image, pinned, and
-    #   check :receipt, the build's receipt for that image;
+    #   check :receipt, the build's receipt for that image, its first stage;
     # - a release's gate: its own kernel, the users and every board's bootstrap,
     #   which build_release_kernel builds first, unpinned, and check :permissive, a
     #   release kernel's pass record;
     # - a board's, in a development pack for that board (Fiasco#build_board_bootstrap):
-    #   the board's bootstrap alone, with the flat image the board boots
-    #   (Fiasco.board_image), unpinned, since the development section pins the main
-    #   build's files only, and check :board_record, the board's audit beside that
-    #   image (Fiasco.board_record); the main build's receipt records the kernel and
-    #   the users.
-    Plan = Data.define(:kind, :kernel, :image, :main, :pinned, :check, :boards)
+    #   the board's bootstrap alone, with the flat image the board boots, unpinned,
+    #   since the development section pins the main build's files only, and check
+    #   :receipt, the receipt for that image, the board's first stage; the main
+    #   build's receipt records the kernel and the users.
+    #
+    # first_stage is what check :receipt records (Fiasco.first_stage): the image the
+    # audit replays, the record of the audit and the receipt binding the two.
+    Plan = Data.define(:kind, :kernel, :image, :main, :pinned, :check, :boards, :first_stage)
     # A flat image, under build/fiasco, and the executable whose bytes it must equal
     # once objcopy makes a flat image of them (audit_image).
     Replay = Data.define(:executable, :path)
@@ -86,14 +88,16 @@ module Erx
         raise Error, "platform #{board} has no bootstrap build of its own" unless Fiasco::BOARD_BOOTSTRAPS.key?(board)
         raise Error, "a board's own bootstrap audit runs only in a development build" unless BuildKind.development?(kind)
 
-        image = Replay.new(executable: "bootstrap-#{board}", path: Fiasco.board_image(board))
-        Plan.new(kind: kind, kernel: kernel, image: image, main: false, pinned: false, check: :board_record, boards: [board])
+        stage = Fiasco.first_stage(board)
+        Plan.new(kind: kind, kernel: kernel, image: Replay.new(executable: "bootstrap-#{board}", path: stage.image),
+                 main: false, pinned: false, check: :receipt, boards: [board], first_stage: stage)
       elsif BuildKind.development?(kind)
-        Plan.new(kind: kind, kernel: kernel, image: Replay.new(executable: 'bootstrap', path: 'images/bootstrap.raw'),
-                 main: true, pinned: true, check: :receipt, boards: [])
+        stage = Fiasco.first_stage(nil)
+        Plan.new(kind: kind, kernel: kernel, image: Replay.new(executable: 'bootstrap', path: stage.image),
+                 main: true, pinned: true, check: :receipt, boards: [], first_stage: stage)
       else
         Plan.new(kind: kind, kernel: kernel, image: nil, main: true, pinned: false, check: :permissive,
-                 boards: Fiasco::BOARD_BOOTSTRAPS.keys)
+                 boards: Fiasco::BOARD_BOOTSTRAPS.keys, first_stage: nil)
       end
     end
 
@@ -264,23 +268,19 @@ module Erx
     end
 
     # Audits the build, refuses it unless its closure passes check_permissive, and
-    # records what its plan's check establishes: a development build's receipt
-    # (record_receipt), a release kernel's pass record (certify_release), or a
-    # board's audit (record_board). Returns the record's path. Only an audit that
-    # reads the kernel captures its construction first.
+    # records what its plan's check establishes: the receipt of a development build's
+    # or a board's first stage (record_receipt), or a release kernel's pass record
+    # (certify_release). Returns the record's path. Only an audit that reads the
+    # kernel captures its construction first.
     def certify
       case @plan.check
       in :receipt
-        capture_construction
+        capture_construction if @plan.main
         report = audit
         check_permissive(report)
         record_receipt(report)
       in :permissive
         certify_release
-      in :board_record
-        report = audit
-        check_permissive(report)
-        record_board(report)
       end
     end
 
@@ -319,32 +319,23 @@ module Erx
       JSON.generate(report) + "\n"
     end
 
+    # Writes the audit report of the plan's first stage and the receipt that binds it
+    # to the image the report replayed (Fiasco.first_stage), once the report is
+    # complete and judged that image, the one the machine boots.
     def record_receipt(report)
-      unless report.fetch('state') == 'complete' && report.fetch('image').fetch('artifact').fetch('path') == 'build/fiasco/images/bootstrap.raw'
+      stage = @plan.first_stage
+      unless report.fetch('state') == 'complete' &&
+             report.fetch('image').fetch('artifact').fetch('path') == File.join('build/fiasco', stage.image)
         raise Error, "cannot record an incomplete Fiasco build receipt: unresolved #{report.fetch('unresolved', []).first(3).inspect}"
       end
       @inputs.verify if @inputs
-      audit_path = File.join(@build, 'provenance.json')
-      receipt_path = File.join(@build, 'receipt.json')
       audit_bytes = self.class.canonical_report(report)
       receipt = { 'version' => 1, 'kind' => 'fiasco', 'artifact' => report.fetch('image').fetch('artifact'),
-                  'audit' => { 'path' => 'build/fiasco/provenance.json', 'sha256' => Digest::SHA256.hexdigest(audit_bytes) } }
-      write_record(audit_path, audit_bytes)
+                  'audit' => { 'path' => File.join('build/fiasco', stage.record), 'sha256' => Digest::SHA256.hexdigest(audit_bytes) } }
+      receipt_path = File.join(@build, stage.receipt)
+      write_record(File.join(@build, stage.record), audit_bytes)
       write_record(receipt_path, JSON.generate(receipt) + "\n")
       receipt_path
-    end
-
-    # Writes the board's audit report beside the image it replayed (Fiasco.board_record),
-    # once the image the report judged is the one the board boots (Fiasco.board_image).
-    def record_board(report)
-      board = @plan.boards.first
-      unless report.fetch('state') == 'complete' &&
-             report.fetch('image').fetch('artifact').fetch('path') == File.join('build/fiasco', Fiasco.board_image(board))
-        raise Error, "cannot record an incomplete audit of #{board}'s bootstrap"
-      end
-      path = File.join(@build, Fiasco.board_record(board))
-      write_record(path, self.class.canonical_report(report))
-      path
     end
 
     # Writes PASS_RECORD, naming the build kind and the bytes of every executable
@@ -378,8 +369,7 @@ module Erx
       raise Error, 'Fiasco source checking has not completed' unless @audit_complete && @inputs
       return @checked_catalog if @checked_catalog
       @inputs.verify
-      fixed = %w[build/fiasco/receipt.json build/fiasco/provenance.json build/fiasco/images/bootstrap.raw]
-      fixed << 'build/fiasco/inputs/RECORD.json'
+      fixed = [*@plan.first_stage.to_h.values.map { |path| File.join('build/fiasco', path) }, 'build/fiasco/inputs/RECORD.json']
       external_notices = @external.values.flat_map { |entry| entry.fetch('notices').map { |notice| notice.fetch('path') } }
       fixed.each { |path| read(File.join(@root, path)) }
       entries = {}

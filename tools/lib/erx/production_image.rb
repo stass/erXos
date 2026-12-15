@@ -819,7 +819,10 @@ module Erx
         # image.boot, its own or an earlier build's, for a later step (tools/build_site.rb) to take.
         unchecked = "#{single}.unchecked"
         FileUtils.rm_f(single)
-        BootFile.write(codec: @codec, first_stage: @fiasco.first_stage_path(machine.platform), archive: archive, output: unchecked, output_root: @root)
+        # The first stage the pack judged by its receipt, by the hash that receipt bound.
+        first_stage = report.fetch('first_stage')
+        BootFile.write(codec: @codec, first_stage: first_stage.fetch('path'), first_stage_sha256: first_stage.fetch('sha256'),
+                       archive: archive, output: unchecked, output_root: @root)
         begin
           machine.check_single_file(File.size(unchecked), load_address: @fiasco.first_stage_address(machine.platform))
           warn "#{directory}: #{Manifest::RootStartup.room_line(report)}"
@@ -849,7 +852,7 @@ module Erx
         build_id = header.fetch('build_id').unpack1('H*')
         DebugBundle.write(root: @root, build_id: build_id, taken: taken)
 
-        Built.new(single: single, archive: archive, first_stage: @fiasco.first_stage_path(machine.platform),
+        Built.new(single: single, archive: archive, first_stage: first_stage.fetch('path'),
                   index_hash: header.fetch('index_hash').unpack1('H*'), build_id: build_id,
                   flags: flags, test_code: marked, report: report, release: release, erofs: erofs, artifacts: artifacts)
       end
@@ -2451,21 +2454,27 @@ module Erx
       writers.each { |writer| writer.call(artifacts) }
       tools = PackTools.build(root: @root, owner_root: @root, directory: File.join(@root, 'build/production-image-tools'),
                               runner: @runner, compiler: @compiler, sanitizers: [])
-      provenance = PackProvenance.new(root: @root, catalog: catalog(root_task, inputs), external: external(erts, jit, added_archives, apps), runner: @runner,
+      first_stage = @fiasco.first_stage_of(machine.platform)
+      provenance = PackProvenance.new(root: @root, catalog: catalog(root_task, inputs, first_stage), external: external(erts, jit, added_archives, apps), runner: @runner,
                                       imports: imports, compiler: @compiler)
       report = Pack.new(root: @root, output_root: @root, codec: @codec, planner: ElfPlanner.new(helper: tools.fetch('planner'), runner: @runner, codec: @codec),
                         checker: tools.fetch('checker'), hasher: tools.fetch('hasher'), runner: @runner, provenance: provenance,
                         domain_planner: DomainPlanner.new(helper: tools.fetch('domains'), runner: @runner))
                    .build(entries: entries, root_path: ROOT_ENTRY_PATH, build_kind: BUILD_KIND, platform: machine.record,
                           artifacts: artifacts, manifest_source: manifest_source, output: output, test_code: test_code,
-                          partition: partition)
+                          partition: partition, first_stage: { 'artifact' => first_stage.image, 'receipt' => first_stage.receipt })
       [report, artifacts]
     end
 
-    def catalog(root_task, inputs)
-      fiasco = [@fiasco.kernel_path, @fiasco.sigma0_path, @fiasco.image_path, File.join(@root, 'build/fiasco/receipt.json'),
-                File.join(@root, 'build/fiasco/provenance.json'), File.join(@root, 'tools/lib/erx/fiasco.rb')]
-      BuildInputs.pack(root: @root, paths: [*root_task.fetch(:inputs), *inputs, *fiasco])
+    # What PackProvenance may read: the root's and the entries' inputs, the kernel and
+    # sigma0 with the main build's first stage, whose receipt vouches for them, and
+    # first_stage, the first stage the image boots (Fiasco#first_stage_of), with its
+    # record and receipt.
+    def catalog(root_task, inputs, first_stage)
+      main = @fiasco.first_stage_files(nil)
+      fiasco = [@fiasco.kernel_path, @fiasco.sigma0_path, *main.to_h.values, *first_stage.to_h.values,
+                File.join(@root, 'tools/lib/erx/fiasco.rb')]
+      BuildInputs.pack(root: @root, paths: [*root_task.fetch(:inputs), *inputs, *fiasco].uniq)
     end
 
     # The sources of the files this build makes for each release (made_files).
@@ -2526,7 +2535,7 @@ module Erx
     # Its artifact is named by artifact and hashed from hashed, a copy of it the build took.
     def assembled_receipt(artifact, name:, directory:, hashed: artifact)
       receipt = { 'version' => 1, 'kind' => 'assembled', 'artifact' => self.class.reference(artifact, root: @root, hashed: hashed),
-                  'components' => [reference(File.join(@root, 'build/fiasco/receipt.json'))],
+                  'components' => [reference(@fiasco.first_stage_files(nil).receipt)],
                   'producer' => reference(File.join(@root, 'tools/lib/erx/fiasco.rb')) }
       path = File.join(directory, "#{name}.receipt.json")
       File.write(path, JSON.pretty_generate(receipt) + "\n")

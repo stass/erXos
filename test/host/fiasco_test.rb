@@ -239,15 +239,19 @@ class FiascoTest < Minitest::Test
 # A development pack for a board with a bootstrap of its own audits that
 # bootstrap's links as the release's gate does, and the record of that audit
 # stays beside the image: a bootstrap the audit refuses fails the build, and
-# neither it nor a record is left where a pack reads its first stage. A pack
-# whose inputs are unchanged reuses the image and record the last build left
-# (BuildMemo).
+# neither it nor its record or receipt is left where a pack reads its first
+# stage. A pack whose inputs are unchanged reuses the image, record and receipt the
+# last build left (BuildMemo).
 def test_a_boards_bootstrap_is_audited_and_a_refused_one_removed
   audited = []
   @fiasco.build
   record = File.join(@directory, 'build/fiasco/images/bootstrap-raspi4b.provenance.json')
+  receipt = File.join(@directory, 'build/fiasco/images/bootstrap-raspi4b.receipt.json')
   accepting = Object.new
-  accepting.define_singleton_method(:certify) { File.write(record, 'the board audit') }
+  accepting.define_singleton_method(:certify) do
+    File.write(record, 'the board audit')
+    File.write(receipt, 'the board receipt')
+  end
   @fiasco.define_singleton_method(:provenance_auditor) do |kind:, board: nil|
     audited << [kind, board]
     accepting
@@ -256,6 +260,7 @@ def test_a_boards_bootstrap_is_audited_and_a_refused_one_removed
   assert_equal [[Erx::BuildKind::DEVELOPMENT, 'raspi4b']], audited
   assert File.file?(image)
   assert_equal 'the board audit', File.read(record)
+  assert_equal 'the board receipt', File.read(receipt)
   if Erx::BuildMemo::REUSE
     assert_equal image, @fiasco.build_board_bootstrap('raspi4b', jobs: 2)
     assert_equal 1, audited.size
@@ -266,12 +271,14 @@ def test_a_boards_bootstrap_is_audited_and_a_refused_one_removed
     assert_equal 2, audited.size
   end
   File.write(record, 'an earlier audit')
+  File.write(receipt, 'an earlier receipt')
   refusing = Object.new
   refusing.define_singleton_method(:certify) { raise Erx::Error, 'the kernel links sources that are not permissive' }
   @fiasco.define_singleton_method(:provenance_auditor) { |kind:, board: nil| refusing }
   assert_raises(Erx::Error) { @fiasco.build_board_bootstrap('raspi4b', jobs: 2) }
   refute File.exist?(image)
   refute File.exist?(record)
+  refute File.exist?(receipt)
 end
 
   # Seeded fault: a defconfig that turns the debugger on, which no build may

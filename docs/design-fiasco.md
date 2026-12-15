@@ -2039,9 +2039,14 @@ links one fails its build as a release kernel does. A development pack for a boa
 `bootstrap` of its own runs the same audit over that `bootstrap` alone, since the development
 build's receipt records the kernel and the users, and replays the first stage the board boots
 (`images/bootstrap-NAME.raw`) from the audited `bootstrap` (`Fiasco#build_board_bootstrap`). That
-first stage stays only beside the audit's report, `images/bootstrap-NAME.provenance.json`: a
-refused or failed build removes both, so no image of the board carries a first stage the audit
-refused. A source the audit cannot attribute fails
+first stage stays only beside the audit's report, `images/bootstrap-NAME.provenance.json`, and
+the receipt that binds the two by hash, `images/bootstrap-NAME.receipt.json`: a refused or failed
+build removes all three, so no image of the board carries a first stage the audit refused. The
+board's image build resolves that receipt as it resolves the development build's: a fresh audit
+of the board's `bootstrap` must equal the report and have replayed the image the receipt names,
+the audited sources join the image's `NOTICES` and build record, and the single bootable file
+takes the first stage only with the hash the receipt bound (`BootFile.write`). A source the audit
+cannot attribute fails
 the build too, and a file without a license passes only as configuration or as one made from
 attributed sources. The audit rests on the
 release build's own compile records, the import records' licenses and the profile's account of

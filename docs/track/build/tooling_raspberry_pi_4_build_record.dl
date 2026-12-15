@@ -14,4 +14,5 @@ item(id: :tooling_raspberry_pi_4_build_record, title: "tooling, the Raspberry Pi
     records NOTICES is built from, and the first stage read through the catalog by hash.
     """).
   tag(name: :stopgap_replacement).
+  closed(as: :done, note: "a board's first stage has a receipt beside it, images/bootstrap-NAME.receipt.json (FiascoProvenance#record_receipt), which ProductionImage hands the pack as the image's first stage; PackProvenance resolves it with a fresh audit of the board's bootstrap alone, so the card's NOTICES and build record name that bootstrap's sources, and BootFile.write takes the first stage only with the hash the receipt bound; test/host/pack_provenance_test.rb, pack_resource_test.rb, boot_file_test.rb").
 }

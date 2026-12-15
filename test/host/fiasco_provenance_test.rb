@@ -310,14 +310,16 @@ class FiascoProvenanceTest < Minitest::Test
     end
   end
 
-  # A board's audit that passes is recorded beside the image it replayed, so the
-  # card's build record can name the first stage the card boots and the audit of
-  # it. It reads no construction of the kernel's or the users', and a report that
-  # judged another image is not recorded as this board's.
+  # A board's audit that passes is recorded beside the image it replayed, with the
+  # receipt that binds the two by hash, which a card's pack resolves with a fresh
+  # audit (PackProvenance), so the card's notices name the first stage the card boots.
+  # It reads no construction of the kernel's or the users', and a report that judged
+  # another image is not recorded as this board's.
   def test_a_boards_audit_is_recorded_beside_its_image
     Dir.mktmpdir do |temporary|
       root = File.realpath(temporary)
       record = File.join(root, 'build/fiasco/images/bootstrap-raspi4b.provenance.json')
+      receipt = File.join(root, 'build/fiasco/images/bootstrap-raspi4b.receipt.json')
       FileUtils.mkdir_p(File.dirname(record))
       certify = lambda do |image|
         auditor = Erx::FiascoProvenance.new(root: root, runner: nil, kind: Erx::BuildKind::DEVELOPMENT, board: 'raspi4b')
@@ -328,11 +330,16 @@ class FiascoProvenanceTest < Minitest::Test
         [auditor.certify, report]
       end
       path, report = certify.call('build/fiasco/images/bootstrap-raspi4b.raw')
-      assert_equal record, path
+      assert_equal receipt, path
       assert_equal Erx::FiascoProvenance.canonical_report(report), File.read(record)
-      FileUtils.rm_f(record)
+      assert_equal({ 'version' => 1, 'kind' => 'fiasco', 'artifact' => report.fetch('image').fetch('artifact'),
+                     'audit' => { 'path' => 'build/fiasco/images/bootstrap-raspi4b.provenance.json',
+                                  'sha256' => Digest::SHA256.file(record).hexdigest } },
+                   JSON.parse(File.read(receipt)))
+      FileUtils.rm_f([record, receipt])
       assert_raises(Erx::Error) { certify.call('build/fiasco/images/bootstrap.raw') }
       refute File.exist?(record)
+      refute File.exist?(receipt)
     end
   end
 
@@ -533,7 +540,7 @@ class FiascoProvenanceTest < Minitest::Test
         pack = Erx::PackProvenance.allocate
         pack.instance_variable_set(:@root, auditor.instance_variable_get(:@root))
         error = constructing(Erx::FiascoToolchain => nil, Erx::FiascoProvenance => auditor) do
-          assert_raises(Erx::Error) { pack.send(:fresh_fiasco_audit) }
+          assert_raises(Erx::Error) { pack.send(:fresh_fiasco_audit, nil) }
         end
         assert_includes error.message, "#{recorded.fetch('src/kern/seeded.cpp')} (GPL-2.0-only)"
       end

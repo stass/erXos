@@ -45,9 +45,12 @@ module Erx
     # files of the image's system partition that the archive does not hold, the image's
     # packages, each its path, artifact and receipt: each receipt is judged as an
     # entry's is, so its records join the notices and the manifest's provenance, and
-    # none becomes a row.
+    # none becomes a row. first_stage, its artifact and receipt, is the first stage the
+    # image's single bootable file starts with (BootFile), outside the archive too: it is
+    # judged the same way, and the report names it by the hash its receipt bound, which
+    # BootFile.write requires of the bytes it reads.
     def build(entries:, root_path:, build_kind:, platform:, artifacts:,
-              manifest_source:, output:, budget: DEFAULT_BUDGET, test_code: false, partition: [])
+              manifest_source:, output:, budget: DEFAULT_BUDGET, test_code: false, partition: [], first_stage: nil)
       require_relative 'manifest'
       require_relative 'manifest_context'
       require_relative 'root_startup'
@@ -60,7 +63,8 @@ module Erx
       directory = OutputDirectory.prepare(root: @output_root, path: File.dirname(destination))
       destination = File.join(directory, File.basename(destination))
       Dir.mktmpdir('.erx-pack-', File.dirname(destination)) do |workspace|
-        rows, records = snapshot(entries, partition: partition, workspace: workspace, budget: budget, build_kind: build_kind)
+        rows, records = snapshot(entries, partition: partition, first_stage: first_stage, workspace: workspace, budget: budget,
+                                          build_kind: build_kind)
         generated_path = @codec.fixed_bytes('system_manifest_path')
         notices_path = 'system/NOTICES'.b
         if rows.any? { |row| [generated_path, notices_path].include?(row.fetch('path')) }
@@ -111,9 +115,14 @@ module Erx
         hash = Digest::SHA256.file(temporary).hexdigest
         size = File.size(temporary)
         File.rename(temporary, destination)
-        return { 'path' => destination, 'sha256' => hash, 'size' => size,
-                 'entries' => rows.size, 'manifest' => checked.report, 'archive_room' => room.to_h,
-                 'provenance' => context.provenance }.freeze
+        report = { 'path' => destination, 'sha256' => hash, 'size' => size,
+                   'entries' => rows.size, 'manifest' => checked.report, 'archive_room' => room.to_h,
+                   'provenance' => context.provenance }
+        if first_stage
+          stage = File.expand_path(first_stage.fetch('artifact'), @root)
+          report['first_stage'] = { 'path' => stage, 'sha256' => @provenance.artifact_hash(stage) }.freeze
+        end
+        return report.freeze
       end
     rescue Errno::ENOENT, Errno::EACCES, Errno::ENOSPC, Errno::EISDIR => error
       raise Error, "cannot build pack: #{error.message}"
@@ -121,7 +130,7 @@ module Erx
 
     private
 
-    def snapshot(entries, partition:, workspace:, budget:, build_kind:)
+    def snapshot(entries, partition:, first_stage:, workspace:, budget:, build_kind:)
       unless entries.is_a?(Array) && entries.size.between?(1, @codec.constant('pack_entries_max') - 2)
         raise Error, 'invalid pack entry count'
       end
@@ -188,6 +197,11 @@ module Erx
         raise Error, 'invalid partition file fields' unless file.is_a?(Hash) && file.keys.sort == %w[artifact path receipt]
 
         judged(file, records, build_kind: build_kind, budget: budget)
+      end
+      if first_stage
+        raise Error, 'invalid first stage fields' unless first_stage.is_a?(Hash) && first_stage.keys.sort == %w[artifact receipt]
+
+        judged(first_stage, records, build_kind: build_kind, budget: budget)
       end
       [rows, records.values.sort_by { |record| record.fetch('path').b }.freeze]
     rescue KeyError => error

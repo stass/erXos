@@ -1,8 +1,11 @@
-item(id: :production_image_build_record_lists, title: "production image, `ProductionImage#catalog`: the build record lists Fiasco's QEMU virt...", severity: :low) {
+item(id: :production_image_build_record_lists, title: "production image: a board's image also names QEMU virt's bootstrap and its sources", severity: :low) {
   body(text: """
-    production image, `ProductionImage#catalog`: the build record lists Fiasco's QEMU virt
-    bootstrap even when the image's first stage is the board's (`Fiasco#first_stage_path`), and a build
-    packs whatever board bootstrap is on disk.
+    production image, `ProductionImage#catalog`: an image whose first stage is a board's own
+    (`Fiasco#first_stage_of`) also lists Fiasco's QEMU virt bootstrap, and its NOTICES name that
+    bootstrap's sources, though the image does not carry it: the kernel and sigma0 are vouched for
+    by the main build's receipt, whose artifact is QEMU's first stage and whose audit reads QEMU's
+    bootstrap with them. A receipt of the kernel and sigma0 alone, or notices taken only from the
+    executables an image carries, would name only what the card holds.
     """).
   tag(name: :stopgap_replacement).
 }

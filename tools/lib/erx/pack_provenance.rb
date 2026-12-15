@@ -229,8 +229,7 @@ module Erx
       raise Error, 'unsupported build receipt version' unless receipt.is_a?(Hash) && receipt['version'] == 1
       if receipt['kind'] == 'fiasco'
         exact_keys(receipt, %w[version kind artifact audit])
-        fixed_fiasco_path(receipt.fetch('artifact'), 'images/bootstrap.raw')
-        fixed_fiasco_path(receipt.fetch('audit'), 'provenance.json')
+        fiasco_board = fiasco_first_stage(receipt)
       end
       output = checked_file(receipt.fetch('artifact'))
       case receipt.fetch('kind')
@@ -248,7 +247,7 @@ module Erx
         exact_keys(receipt, %w[version kind artifact linker_inputs compiles archives inputs])
         resolve_link(receipt, records: records, build_kind: build_kind)
       when 'fiasco'
-        resolve_fiasco(receipt, records: records, build_kind: build_kind)
+        resolve_fiasco(receipt, board: fiasco_board, records: records, build_kind: build_kind)
       when 'compiled'
         # A file with no link to read: Erlang's, or one the build generates, such as the
         # build facts, whose sources are the code that writes it. This attributes licenses
@@ -283,20 +282,36 @@ module Erx
       @completed_receipts[path] = output.freeze
     end
 
-    def fixed_fiasco_path(reference, relative)
+    # The build whose first stage a Fiasco receipt binds (Fiasco.first_stage): the main
+    # build's, nil, or a board's own bootstrap's, each by the fixed paths of its image
+    # and its audit, so a receipt can neither pair one build's image with another's
+    # audit nor name a file outside them.
+    def fiasco_first_stage(receipt)
+      require_relative 'fiasco'
+      builds = [nil, *Fiasco::BOARD_BOOTSTRAPS.keys].select do |board|
+        stage = Fiasco.first_stage(board)
+        fixed_fiasco_path?(receipt.fetch('artifact'), stage.image) && fixed_fiasco_path?(receipt.fetch('audit'), stage.record)
+      end
+      raise Error, 'Fiasco receipts require the fixed backend artifact and audit paths' unless builds.size == 1
+
+      builds.first
+    end
+
+    def fixed_fiasco_path?(reference, relative)
       exact_keys(reference, %w[path sha256])
       expected = File.join(@root, 'build/fiasco', relative)
       declared = File.expand_path(path_value(reference.fetch('path')), @root)
-      unless declared == expected && File.realpath(declared) == expected
-        raise Error, 'Fiasco receipts require the fixed backend artifact and audit paths'
-      end
+      declared == expected && File.realpath(declared) == expected
     end
 
-    def resolve_fiasco(receipt, records:, build_kind:)
+    # Resolves a Fiasco receipt of board's first stage (fiasco_first_stage) through a
+    # fresh audit of that build, which must equal the record the receipt binds and
+    # have replayed the image the receipt names; the audit's sources are attributed.
+    def resolve_fiasco(receipt, board:, records:, build_kind:)
       raise Error, 'Fiasco provenance requires a command runner' unless @runner
       require_relative 'fiasco_provenance'
       expected = verified_read(receipt.fetch('audit'))
-      external, fresh, catalog = fresh_fiasco_audit
+      external, fresh, catalog = fresh_fiasco_audit(board)
       raise Error, 'Fiasco auditor did not supply its checked input catalog' unless catalog.is_a?(BuildInputs)
       @catalog = @catalog.merge(catalog)
       unless fresh.fetch('state') == 'complete' && FiascoProvenance.canonical_report(fresh) == expected
@@ -331,14 +346,17 @@ module Erx
       end
     end
 
-    def fresh_fiasco_audit
-      # One audit answers every receipt of this resolver: it reads the whole of Fiasco's
-      # build, and an image names that build once per entry and again at its snapshot.
-      @fiasco_audit ||= begin
+    # The fresh audit of board's first stage (nil for the main build's), with the
+    # registry of the toolchain it read and the catalog of what it read.
+    def fresh_fiasco_audit(board)
+      # One audit per build answers every receipt of this resolver: the main audit reads
+      # the whole of Fiasco's main build, and an image names that build once per entry
+      # and again at its snapshot; a board's reads that board's bootstrap alone.
+      (@fiasco_audits ||= {})[board] ||= begin
         toolchain = FiascoToolchain.new(compiler: @compiler.to_s, linker: ENV.fetch('ERX_LLD', ''))
         external = FiascoProvenance.llvm_registry(root: @root, compiler: @compiler, runner: @runner)
-        auditor = FiascoProvenance.new(root: @root, runner: @runner, kind: BuildKind::DEVELOPMENT, external: external,
-                                        toolchain: toolchain)
+        auditor = FiascoProvenance.new(root: @root, runner: @runner, kind: BuildKind::DEVELOPMENT, board: board,
+                                        external: external, toolchain: toolchain)
         fresh = auditor.audit
         # The build's own gate, again: a receipt an earlier build wrote vouches only
         # for a closure the gate passes now. resolve_fiasco refuses an incomplete one.
