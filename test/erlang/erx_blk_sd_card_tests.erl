@@ -567,10 +567,11 @@ a_card_without_the_switch_function_is_not_asked_test() ->
     {{identified, Card}, _, _, _} = run(#{timing => high_speed, scr => Spec0}),
     ?assertMatch({default, {card, {switch_function, 0, _Ccc}}}, maps:get(timing, Card)).
 
-%% The check decides on group 1's function 1 alone: its support bit set and the card
-%% would switch to it. The current the card reports is not compared with anything, a
-%% current of 0 or above the controller's register included (FreeBSD's mmc.c:1710-1714).
-the_check_decides_on_support_alone_test() ->
+%% The check decides on group 1's function 1 alone: its support bit set, its busy bit
+%% clear and the card would switch to it. The current the card reports is not compared
+%% with anything, a current of 0 or above the controller's register included (FreeBSD's
+%% mmc.c:1710-1714).
+the_check_ignores_the_current_test() ->
     Params = #{timing => high_speed, hs => #{supported => false, current => 200, set => switch}},
     ?assertEqual([{cmd, 6}], switches(Params)),
     {{identified, Card}, Actions, _, _} = run(Params),
@@ -620,12 +621,12 @@ the_board_cards_check_switches_whatever_its_current_test() ->
                  erx_blk_sd_card:step(Check, {data, 16#900, ?BOARD_STATUS})).
 
 %% A check whose function 1 is busy (bit 273, Physical Layer Table 4-13 and 4.3.10.4.1,
-%% p.86), or that does not support it or would not switch to it, keeps default speed with
+%% p.86; at version 0, where the bit is not yet effective, too, which is safe), or that does not support it or would not switch to it, keeps default speed with
 %% the check's fields as the reason; a busy function other than 1 does not.
 the_check_keeps_default_speed_when_function_1_is_busy_or_missing_test() ->
     Kept = [switch_block(200, 16#8003, 1, 1, 16#0002), switch_block(200, 16#8003, 1, 1, 16#FFFF),
             switch_block(200, 16#8001, 1, 1, 0), switch_block(200, 16#8003, 0, 1, 0),
-            switch_block(200, 16#8003, 16#F, 1, 0)],
+            switch_block(200, 16#8003, 16#F, 1, 0), switch_block(200, 16#8003, 1, 0, 16#0002)],
     lists:foreach(fun(Status) ->
                           {Check, Model} = at_switch(1),
                           {Default, [{issue, {cmd, 55, _}}] = Next} =

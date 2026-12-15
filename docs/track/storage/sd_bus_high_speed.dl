@@ -23,8 +23,8 @@ item(id: :sd_bus_high_speed, title: "SD high speed on the Pi 4: the board walk",
     the card back. The start compares no current, as FreeBSD's mmc and Linux compare none: it
     switches on the check's support bit, busy bit and selection alone (design-storage.md, "High
     speed", input 4), and logs the Maximum Current word on a line of its own for information. The
-    board card's own status switches in erx_blk_sd_card_tests and erx_blk_sd_read_tests with the
-    register at 32 mA. What remains is the board walk, on a build of this change without
+    board card's own status switches in erx_blk_sd_card_tests, and a 200 mA check switches the
+    device process's start in erx_blk_sd_read_tests with the register at 32 mA. What remains is the board walk, on a build of this change without
     counters: the start's log line reads `4-bit bus at 50000000 Hz, high speed` (if it reads
     `default speed (...)`, the line after it names the input); then
     `tools/erx bench erl --env pi4-4gb-erxos --runs 3`, with the board's netboot `--key`, and its

@@ -722,7 +722,7 @@ the selection, bits 511-496; group 1's support word, bits 415-400, bit
 (the check) or has switched to (the set), bits 379-376, 0xF for an invalid
 selection; the data structure version, bits 375-368; and group 1's busy word,
 bits 287-272, bit 272+i set when function i is busy (Table 4-13 and
-4.3.10.4.1, p.85-86), a field Table 4-13 defines from version 1.
+4.3.10.4.1, p.85-86), effective from version 1 (Table 4-14, p.86).
 """.
 -spec switch_status(term()) -> {ok, switch_fields()} | {error, malformed}.
 switch_status(<<Current:16, _Support6To2:80, Support:16, _Selection6To2:20, Function:4, Version:8,
