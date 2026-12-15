@@ -64,8 +64,8 @@ class ErxBlkSdTest < Minitest::Test
     # The platform record's figure ignored in the decision: a board whose record states the
     # slot's supply would be held to the register's.
     Fault.new(name: "the platform's supply figure ignored", source: HOST,
-              from: '{_Source, Supply} = supply(MaxCurrent, Platform),',
-              to: '{_Source, Supply} = supply(MaxCurrent, undefined),', cases: 'erx_blk_sd_host_tests'),
+              from: "supply(_MaxCurrent, Platform) when is_integer(Platform), Platform > 0 ->\n    {platform, Platform};\n",
+              to: '', cases: 'erx_blk_sd_host_tests'),
     # The record's figure not handed to the decision: the start would hold the card to the
     # register whatever the record states.
     Fault.new(name: "the record's supply figure not read", source: SD,

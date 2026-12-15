@@ -43,12 +43,14 @@ item(id: :sd_bus_high_speed, title: "SD high speed on the Pi 4 waits for a state
     commit b9315645): EMMC2's register states 8 steps, 32 mA, and the supply rule holds the card
     at default speed. The rule is kept. The platform record's SD row may state the slot's 3.3 V
     supply (`supply_3v3_ma`, design-storage.md input 1, design-platforms.md), which decides over
-    the register; the decision (erx_blk_sd_host:supply/2, timing/4) and the start's reading of
-    the device record's `supply_3v3_ma` are built and tested, and the second line now names the
+    the register; the decision (erx_blk_sd_host:supply/2) and the start's reading of
+    `supply_3v3_ma` from its record's map are built and tested, though erx_device_record never
+    fills that key yet, and the second line now names the
     limit, its source and the whole 0x48 word (erx_blk_sd:default_speed_line/2). What remains:
     (1) the record's figure has no way to the driver yet: platform_record.rb reads no
-    `supply_3v3_ma`, so it must gain the field, refuse one that is not a positive integer or sits
-    on a row whose kind's driver reads none, and carry it through erx_mf_device
+    `supply_3v3_ma`, so it must gain the field, refuse one that is not a positive integer, is
+    above a stated upper bound, or sits on a row whose kind's driver reads none (and, until it is
+    carried, refuse the key rather than drop it), and carry it through erx_mf_device
     (abi/manifest.txt), the root's device and given records (liberx/backend/core/boot_manifest.c
     and .h, liberx/system/dom_args.c, liberx/backend/fiasco/runtime_entry.c, the boot fixtures
     and fuzz target) and erx_device_record.erl's given form, with design-abi.md naming it; and

@@ -96,9 +96,9 @@ dropped when no request is in flight.
                 timeout :: 0..14 | undefined,
                 max_sectors :: pos_integer() | undefined,
                 card :: undefined | erx_blk_sd_card:card(),
-                %% The source of the 3.3 V supply the card's check was held to, and the
+                %% Where the 3.3 V limit the card's check was held to came from, and the
                 %% Maximum Current Capabilities word the start read, for its log.
-                supply = {register, 0} :: {platform | register, 0..16#FFFFFFFF},
+                supply_source :: {platform | register, term()} | undefined,
                 dirty = false :: boolean(),
                 current = none :: none | {#job{}, erx_blk_sd_host:transfer(), binary(), reference() | none},
                 waiting = queue:new() :: queue:queue(#job{})}).
@@ -118,7 +118,7 @@ init(Spec) ->
     case try start(Spec) catch Class:Raised -> {error, {Class, Raised}} end of
         {ok, Started} ->
             log("~s", [card_line(Started#state.card, Started#state.clock)]),
-            ok = default_speed_log(Started#state.card, Started#state.supply),
+            ok = default_speed_log(Started#state.card, Started#state.supply_source),
             {ok, Started};
         {error, {high_speed, Reason}} ->
             log("the SD card failed at high speed: ~0P; the storage domain ends", [Reason, ?DEPTH]),
@@ -178,17 +178,17 @@ default_speed_line({default, {card, {switch_function, Spec, Ccc}}}, _Supply) ->
     io_lib:format("SD card at default speed: no switch function, SCR SD_SPEC ~b and CSD command "
                   "classes ~3.16.0Bh (needs SD_SPEC 1 or more and class 10)", [Spec, Ccc]);
 default_speed_line({default, {card, {check, Limit, {ok, Status}}}}, Supply) ->
-    io_lib:format("SD card at default speed: CMD6 check ~s; ~s", [switch_fields(Status), limit(Limit, Supply)]);
+    io_lib:format("SD card at default speed: CMD6 check ~s; ~s", [switch_fields(Status), supply_text(Limit, Supply)]);
 default_speed_line({default, {card, {check, Limit, {error, malformed}}}}, Supply) ->
-    io_lib:format("SD card at default speed: CMD6 check status malformed; ~s", [limit(Limit, Supply)]);
+    io_lib:format("SD card at default speed: CMD6 check status malformed; ~s", [supply_text(Limit, Supply)]);
 default_speed_line({default, {refused, Status}}, _Supply) ->
     io_lib:format("SD card at default speed: CMD6 set ~s", [switch_fields(Status)]);
 default_speed_line(_Timing, _Supply) ->
     none.
 
-limit(Limit, {register, Word}) ->
+supply_text(Limit, {register, Word}) ->
     io_lib:format("limit ~b mA from the Maximum Current Capabilities word ~8.16.0Bh", [Limit, Word]);
-limit(Limit, {platform, Word}) ->
+supply_text(Limit, {platform, Word}) ->
     io_lib:format("limit ~b mA from the platform record (Maximum Current Capabilities word ~8.16.0Bh)",
                   [Limit, Word]).
 
@@ -209,11 +209,10 @@ start(Spec) ->
         %% (docs/design-storage.md, "High speed", input 1), decides over the register.
         Platform = maps:get(supply_3v3_ma, Spec, undefined),
         MaxCurrent = erx_device:read(Dev, max_current),
-        Timing = erx_blk_sd_host:timing(erx_device:read(Dev, capabilities), MaxCurrent,
-                                        erx_device:read(Dev, control0), Platform),
-        {Source, _Supply} = erx_blk_sd_host:supply(MaxCurrent, Platform),
+        {Source, Supply} = erx_blk_sd_host:supply(MaxCurrent, Platform),
+        Timing = erx_blk_sd_host:timing(erx_device:read(Dev, capabilities), Supply, erx_device:read(Dev, control0)),
         ok = dat0(Regs),
-        Start = #state{dev = Dev, regs = Regs, irq = Irq, max_sectors = Max, supply = {Source, MaxCurrent}},
+        Start = #state{dev = Dev, regs = Regs, irq = Irq, max_sectors = Max, supply_source = {Source, MaxCurrent}},
         {ok, Reset} ?= reset(Start, reset_all),
         ok ?= erx_step:step(version, erx_blk_sd_host:version(erx_device:read(Dev, slotisr_ver))),
         {ok, Base} ?= erx_step:step(base_clock,

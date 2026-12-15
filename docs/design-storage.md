@@ -1702,11 +1702,14 @@ tests only the support bit). The host's supply has
 two sources, and the platform record's decides where it has one. The
 controller's register states a maximum current for 3.3 V, and a value
 of 0 there means the host system gives it "via another method" (Host
-Controller 2.2.27, p.111); the platform record is that method. A board
-whose record's row for the controller states the slot's 3.3 V supply
-holds the card's check to that figure, whatever the register reads,
-since the register is what the controller reports and not what the
-board's regulator delivers; a board whose row states none holds it to
+Controller 2.2.27, p.111), and the platform record is that method. A
+board whose record's row for the controller states the slot's 3.3 V
+supply holds the card's check to that figure whatever the register
+reads, a nonzero register included: the specification has the register
+read 0 when the figure comes another way, so taking the record over a
+nonzero register is erXos's choice, made because the register is what
+the controller reports and not what the board's regulator delivers. A
+board whose row states none holds it to
 the register, and a register of 0 keeps the card at default speed with
 reason `host`. A record states the figure only from a pinned vendor
 document for the board. The register is `MAX_CURRENT` in the SVD
