@@ -23,7 +23,7 @@
 %% The same without Buffer Write Enable (bit 10, Host Controller 2.2.9, p.50-57).
 -define(NO_SPACE, 16#01ff0000).
 %% A write's reads of `present` for one block before it waits for the next interrupt
-%% (docs/design-storage.md, "at most 2,000").
+%% (docs/design-storage.md, "The SD host controller": at most 2,000).
 -define(SPACE_READS, 2000).
 -define(CAPABILITIES, 16#052134b4).
 -define(VERSION, 16#24020000).
