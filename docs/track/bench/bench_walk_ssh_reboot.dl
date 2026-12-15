@@ -6,7 +6,10 @@ item(id: :bench_walk_ssh_reboot, title: "every board walk's ssh reboot fails and
     port) and fix it, so the fallback is a rare path. The record is ~/erxos-history/bench/2026-12-13-02-rows/README.md (erxos-history commit 824df229).
     `board_ssh.rb reboot` (root, 192.168.2.2, port 2222) worked against the 2026-12-05 image while the
     walk's ssh reboot failed against its own sets (record ~/erxos-history/bench/2026-12-15-board-rows/README.md (erxos-history commit e937c0d1)), so the difference is in the walk's
-    request or the test image, not the address or port.
+    request or the test image, not the address or port. It recurs in the two kv-fsync walks of
+    ~/erxos-history/bench/2026-12-15-kv-fsync-f2fs-sd/README.md (erxos-history commit 5140a5e8) and in the
+    high-speed walk of ~/erxos-history/bench/2026-12-15-sd-high-speed/README.md (erxos-history commit 4bddb32f),
+    where it failed twice and the walk typed `reboot` on the console.
     """).
   tag(name: :bug).
   see(target: "docs/track/build/benchmarks_typed_walk_console_reboot.dl").

@@ -1,4 +1,4 @@
-item(id: :bench_kv_fsync_board_x5, title: "kv-fsync on the board is 3.5 times Linux's", severity: :medium) {
+item(id: :bench_kv_fsync_board_x5, title: "kv-fsync on the board is 3.1 times Linux's", severity: :medium) {
   serves(criterion: "bench").
   body(text: """
     On the Pi 4 the bench row `erl.kv-fsync` takes 21.50 ms [21.50 .. 21.76] against Linux's 6.095 ms,
@@ -9,7 +9,11 @@ item(id: :bench_kv_fsync_board_x5, title: "kv-fsync on the board is 3.5 times Li
     `bench_kv_fsync_dets_growth_sample`, `bench_kv_fsync_worst_sample` and
     `bench_kv_fsync_board_flushes`; each leg's decision and a re-run of the row settle this item.
     A three-boot board walk of the erl rows confirms the ratio: x3.56 (21.2 ms against 5.96 ms), recorded in
-    ~/erxos-history/bench/2026-12-15-board-rows/README.md (erxos-history commit e937c0d1).
+    ~/erxos-history/bench/2026-12-15-board-rows/README.md (erxos-history commit e937c0d1). With the SD bus at 50 MHz high speed and polled sectors the row takes 18.61 ms
+    [18.35 .. 18.87] against Linux's 5.96 ms, x3.12 (19.92 ms, x3.34, before; worst samples 28 to 31 ms
+    against 30 to 39 ms), recorded in ~/erxos-history/bench/2026-12-15-sd-high-speed/README.md (erxos-history
+    commit 4bddb32f); the 19.92 ms walk is ~/erxos-history/bench/2026-12-15-kv-fsync-f2fs-sd/README.md
+    (erxos-history commit 5140a5e8).
     The other records are ~/erxos-history/bench-investigations/2026-12-15-kv-fsync-write-buffer/README.md (erxos-history
     commit 883cc22f),
     ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-same-session/README.md (erxos-history

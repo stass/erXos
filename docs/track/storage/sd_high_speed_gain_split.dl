@@ -1,0 +1,14 @@
+item(id: :sd_high_speed_gain_split, title: "the high-speed gain on the board is not split between the 50 MHz clock and the polled writes", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    On the Pi 4 the card at 50 MHz high speed with a write's blocks sent back to back and polled takes the
+    `erl.kv-fsync` row from 19.92 ms to 18.61 ms, 1.31 ms a sample, about two thirds of the 2 ms expected.
+    The walk does not say how much of it the doubled bus clock gives and how much the polled path, because
+    the row reports no SD command, block or flush counts. Split it with one board boot of the same build
+    with the bus held at default speed, if the driver can be set so, or with the counts of
+    `bench_kv_fsync_device_counts`. The record is ~/erxos-history/bench/2026-12-15-sd-high-speed/README.md
+    (erxos-history commit 4bddb32f).
+    """).
+  see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+  see(target: "docs/design-storage.md").
+}

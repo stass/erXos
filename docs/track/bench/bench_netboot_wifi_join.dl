@@ -1,0 +1,11 @@
+item(id: :bench_netboot_wifi_join, title: "a netbooted bench image joins Wi-Fi from the card's saved settings", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    On every boot of a board walk the netbooted image joins a Wi-Fi network on its own, from the settings
+    saved on the card, and takes a DHCP lease on `wlan0`, so the measured boots carry radio and network
+    activity the rows do not ask for. Decide whether bench images bring up `wlan0`, then run one walk with
+    it down and see whether any row moves. The record is
+    ~/erxos-history/bench/2026-12-15-sd-high-speed/README.md (erxos-history commit 4bddb32f).
+    """).
+  see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+}

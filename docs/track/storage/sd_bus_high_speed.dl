@@ -42,4 +42,5 @@ item(id: :sd_bus_high_speed, title: "SD high speed on the Pi 4: the board walk",
     """).
   see(target: "docs/design-device-dma.md").
   see(target: "docs/design-storage.md").
+  closed(as: :done, note: "the card runs at 50 MHz high speed on the Pi 4: three boots read `4-bit bus at 50000000 Hz, high speed` with no SD error, and erl.kv-fsync is 18.61 ms [18.35 .. 18.87] against 19.92 ms before, x3.12 Linux's (~/erxos-history/bench/2026-12-15-sd-high-speed/README.md, erxos-history commit 4bddb32f)").
 }
