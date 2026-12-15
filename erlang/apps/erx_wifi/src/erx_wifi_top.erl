@@ -80,18 +80,12 @@ start_stack(Options) ->
 
 %% Returns once the registry holds a facet of each of Names, the storage domain's grants,
 %% which reach the domain once that domain is ready, whenever that is. The wait has no
-%% deadline (docs/design-recovery.md, "WiFi"), and a grant not held at once is logged as
-%% awaited, so a grant that never comes shows as a wait in the log, never as an eio.
+%% deadline (docs/design-recovery.md, "WiFi"), and each grant not held at once is logged as
+%% awaited before the wait begins, so every grant that never comes shows as a wait in the
+%% log, never as an eio.
 await_grants(Names) ->
-    lists:foreach(fun await_grant/1, Names).
-
-await_grant(Name) ->
-    case erx_facets:find(Name) of
-        Facet when is_pid(Facet) -> ok;
-        _None -> logger:notice("wifi: waiting for the ~ts grant", [Name])
-    end,
-    {ok, _Facet} = erx_facets:await(Name, none, infinity),
-    ok.
+    _ = [logger:notice("wifi: waiting for the ~ts grant", [Name]) || Name <- Names, not is_pid(erx_facets:find(Name))],
+    lists:foreach(fun(Name) -> {ok, _Facet} = erx_facets:await(Name, none, infinity) end, Names).
 
 init([]) ->
     {ok, {#{strategy => one_for_all, intensity => 0, period => 1},

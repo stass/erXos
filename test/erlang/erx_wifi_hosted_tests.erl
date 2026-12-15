@@ -440,6 +440,8 @@ a_parsers_exception_during_a_handshake_restarts_the_domain_without_state_in_its_
 %% reads the file through the grant, takes its country and joins with no command. A read
 %% before the grant answers eio, as a facet entry the registry holds no grant for does
 %% (erx_ns), so a start that did not wait would leave the radio down with no country.
+%% Each grant not held at once is logged as awaited before the wait begins, so a boot
+%% whose storage domain grants neither shows both (docs/design-recovery.md, "WiFi").
 a_late_grant_is_waited_for_and_the_station_joins_from_the_file_test_() ->
     {timeout, 60, fun() ->
         Etc = etc(conf(<<"DE">>)),
@@ -457,9 +459,11 @@ a_late_grant_is_waited_for_and_the_station_joins_from_the_file_test_() ->
                         holder => fun(Path) -> Test ! {holder, Path, erx_facets:find(wifi_state)},
                                                {ok, spawn_link(fun() -> receive never -> ok end end)} end},
             Files = spawn_link(fun() -> receive never -> ok end end),
+            ok = logger:add_handler(hosted_capture, ?MODULE, #{config => #{to => Test}}),
             Starter = spawn_link(fun() -> Test ! {started, erx_wifi_top:start_stack(Options)} end),
             try
                 ?assertEqual(waiting, receive {started, _} -> started after 300 -> waiting end),
+                ?assertEqual([wifi_etc, wifi_state], awaited_grants()),
                 ?assertEqual([undefined, undefined], [whereis(Name) || Name <- [erx_wifi_station, erx_bwfm]]),
                 erx_facets:install(#{Name => {?ERX_SERVICE_FILES, erx_facets:files({Files, 1}, atom_to_binary(Name), Rights)}
                                      || {Name, Rights} <- [{wifi_etc, ro}, {wifi_state, rw}]}),
@@ -474,6 +478,7 @@ a_late_grant_is_waited_for_and_the_station_joins_from_the_file_test_() ->
                 ?assertMatch([<<"DE", _/binary>> | _], countries(Card)),
                 ?assertMatch(#{country := <<"DE">>, joined := #{bss := #{bssid := ?AP}}}, erx_wifi_station:view(?WAIT))
             after
+                _ = logger:remove_handler(hosted_capture),
                 _ = [?T:stop(Pid) || Pid <- [Starter, Top, Host, Net, Files], is_process_alive(Pid)],
                 _ = file:del_dir_r(Etc)
             end
@@ -701,6 +706,13 @@ from_chip(Ref) ->
     receive
         {erx_ether, Ref, _, _} = Message -> Message
     after ?WAIT -> error(nothing_from_the_chip)
+    end.
+
+%% The grants the stack's start has logged as awaited, in the order logged.
+awaited_grants() ->
+    receive
+        {logged, #{msg := {"wifi: waiting for the ~ts grant", [Name]}}} -> [Name | awaited_grants()]
+    after 0 -> []
     end.
 
 %% The values of `country` the fake took, oldest first.

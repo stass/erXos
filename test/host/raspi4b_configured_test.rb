@@ -17,7 +17,7 @@ class Raspi4bConfiguredTest < Minitest::Test
 
   def display_line = record(SHELL::DRIVER_LINE)
   def bt_line = record("#{SHELL::BT_HCI_END}0.81.0>, reason: line_reset_refused")
-  def wifi_line = record('erx_bwfm: attach refused: {device,{status,{power,off}}}')
+  def wifi_line = record('notice: wifi: waiting for the wifi_etc grant')
 
   def test_a_domain_whose_line_has_not_come_is_missing
     assert_equal %w[bt], SHELL.missing_lines(display_line, names: %w[display bt])
@@ -37,17 +37,16 @@ class Raspi4bConfiguredTest < Minitest::Test
     end
   end
 
-  def test_the_wifi_domains_refused_attach_is_its_line
+  def test_the_wifi_domains_wait_for_wifi_etc_is_its_line
     assert_empty SHELL.missing_lines(display_line + wifi_line, names: %w[display wifi])
   end
 
-  # The chip process's end on a card that does not answer CMD5, and a refused attach for a
-  # reason other than the bus power the model's controller clears, are not the expected line.
+  # Not the expected line: the chip process's refused attach (reached only once both grants
+  # are held); the wait for wifi_state alone; a wait line with text after the grant's name.
   def test_other_wifi_records_are_not_the_expected_line
-    [record("erx_bwfm: no card answers CMD5; open board facts: F1, the slot's pins at handover; " \
-            "F2, WL_REG_ON at handover; F4, the controller's base clock"),
-     record('erx_bwfm: attach refused: {device,timeout}'),
-     record('erx_bwfm: attach refused: {device,{status,{power,off}}} later')].each do |line|
+    [record('erx_bwfm: attach refused: {device,{status,{power,off}}}'),
+     record('notice: wifi: waiting for the wifi_state grant'),
+     record('notice: wifi: waiting for the wifi_etc grant later')].each do |line|
       assert_equal %w[wifi], SHELL.missing_lines(display_line + line, names: %w[display wifi]), line
     end
   end

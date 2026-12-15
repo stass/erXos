@@ -47,8 +47,8 @@ module Erx
   # palette, and the splash's mark is drawn in the theme's text colour (await_splash). The
   # serial log must then hold the root's framebuffer line (ROOT_LINE) and each configured
   # domain's line (CONFIGURED_LINES), the display domain's being its driver's framebuffer line,
-  # exactly once with no restart of that domain: a driver that ended the domain at each start
-  # would log its line again at each restart.
+  # and each domain of STARTED_ONCE's exactly once with no restart of that domain: a driver
+  # that ended the domain at each start would log its line again at each restart.
   #
   # Seeded by hand: the stand-in's node naming x8b8g8r8 while the model shows x8r8g8b8 keeps
   # both lines (they name the format the tree gives) but swaps the screen's red and blue, and
@@ -186,13 +186,10 @@ module Erx
     # The head of the record the Bluetooth domain's controller process leaves when it ends,
     # up to its pid.
     BT_HCI_END = 'error: label: {gen_server,terminate}, name: erx_bt_hci, process: <'
-    # The record the WiFi domain's chip process (erx_bwfm) leaves on the model when the SDIO
-    # host's attach fails because the legacy controller cleared its bus power. The model
-    # clears it with no card behind the controller even though the card-detect test bits,
-    # set before bus power, select a card as inserted, and SD Host Controller 4.20 clears bus
-    # power only in the No Card state (2.2.11, p.60; 2.2.12, p.63); the host stand-in
-    # (test/erlang/erx_sdio_standin.erl) follows the specification.
-    WIFI_LINE = 'erx_bwfm: attach refused: {device,{status,{power,off}}}'
+    # The record the WiFi domain's start (erx_wifi_top:start_stack) leaves when the registry
+    # does not hold the storage domain's wifi_etc grant at once, the first of the two grants
+    # it waits for before the holder, the station and the chip process start.
+    WIFI_LINE = 'notice: wifi: waiting for the wifi_etc grant'
     # The least share of the screen the background shows under the splash: erx_splash's mark
     # and dots fit in 384 by 189 pixels, under a quarter of FB's 640 by 480, so a screen
     # painted only in part, or in other colours, falls short of it.
@@ -281,14 +278,13 @@ module Erx
     # element, so the cell checks that the line writer opened the line and its reset was
     # refused, not why. A refusal the core holds final (etimedout) leaves the unusable
     # record instead and does not match. The controller group restarts once per hold and
-    # the record repeats (docs/design-bluetooth.md, "Failure handling"). The model has no
-    # card on the legacy SD controller either, and a controller that sees no card clears its
-    # bus power (SD Host Controller 4.20, 2.2.12), as EMMC2's with no card does for the
-    # storage domain's line: the SDIO host's bring-up stops at its power step, before CMD5,
-    # so the WiFi domain's attach answers a device error rather than no_card. The chip
-    # process logs the refusal and ends, which ends the domain, and the domain service
-    # restarts it within its intensity, then holds each next start until it is due
-    # (docs/design-wifi.md, "Failure handling"), so the record repeats.
+    # the record repeats (docs/design-bluetooth.md, "Failure handling"). With no card on
+    # EMMC2 the storage domain mounts no data partition and refuses the facets it serves
+    # from it, wifi_etc and wifi_state among them, so the WiFi domain's start logs a line
+    # for each of the two, wifi_etc's first, waits in the registry with no deadline,
+    # and starts neither the station nor the chip process (docs/design-wifi.md, "The WiFi
+    # domain"; docs/design-recovery.md, "WiFi"); the domain never ends, so it logs the line
+    # once.
     CONFIGURED_LINES = {
       'storage' => /#{NativeRoot::DOMAIN_RECORD.source}erx_blk: the SD card is not driven: /n,
       'network' => memory_fault_restart('network'),
@@ -298,7 +294,7 @@ module Erx
       'wifi' => /#{NativeRoot::DOMAIN_RECORD.source}#{Regexp.escape(WIFI_LINE)}\r*$/n
     }.freeze
     # The configured domains whose line a boot logs once, since they start once and never end.
-    STARTED_ONCE = %w[display].freeze
+    STARTED_ONCE = %w[display wifi].freeze
     # The configured domains that log nothing on the model and must never end: the USB
     # domain waits for the host controller the PCIe domain gives it, which the model, having
     # no PCIe, never gives (docs/design-usb.md), and the media domain serves /media with no
