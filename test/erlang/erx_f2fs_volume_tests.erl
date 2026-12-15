@@ -37,6 +37,7 @@
 
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
+-include_lib("kernel/include/file.hrl").
 
 -define(BLOCK, 4096).
 %% The most needs a step of these tests answers in (erx_f2fs_cached): a reap
@@ -2916,6 +2917,44 @@ a_grant_sets_modes_times_and_sizes_test() ->
         ?assertEqual({error, eperm}, recorded(Grant, {setattr, Key, #{uid => 1}}))
     after
         ok = erx_fs:revoke(pid(Grant), element(2, Grant)),
+        true = stop(Volume)
+    end.
+
+%% A host key installed on a fresh volume, through the calls prim_file makes on a
+%% grant for erx_ssh_dev's host_key_file/1 and erx_private_file:install/3: the key's
+%% info and its directory's listing (missing), the directory made, narrowed to 0700
+%% with the times stock's change_mode sets, the temporary file created exclusively and
+%% made 0600 before its bytes are written and synced, renamed over the key, and the
+%% directory opened and synced. Each call answers as it does on a fresh volume.
+a_host_key_installs_on_a_fresh_volume_test() ->
+    {Volume, _Device} = start_on(fresh(), read_write),
+    {ok, {_, _, _, Rights} = Handle} = erx_fs:grant(Volume, rw, #{args => {<<"/">>, #{}}}),
+    Grant = {Volume, erx_fs:handle_number(Handle), Rights},
+    {Ssh, Key, Temporary} = {<<"ssh">>, <<"ssh_host_ed25519_key">>, <<"ssh_host_ed25519_key.new.1">>},
+    Now = os:system_time(second),
+    Narrowed = fun(Names, Mode) ->
+                       erx_file_remote:write_file_info(Grant, {target, Names},
+                                                       #file_info{mode = Mode, atime = Now, mtime = Now})
+               end,
+    try
+        ?assertEqual({error, enoent}, erx_file_remote:read_file_info(Grant, {target, [Ssh, Key]}, true)),
+        ?assertEqual({error, enoent}, erx_file_remote:list_dir(Grant, {target, [Ssh]})),
+        ?assertEqual(ok, erx_file_remote:make_dir(Grant, {parent, [], Ssh})),
+        ?assertEqual(ok, Narrowed([Ssh], 8#700)),
+        {ok, File} = erx_file_remote:open(Grant, {parent, [Ssh], Temporary}, [write, exclusive, binary]),
+        ?assertEqual(ok, Narrowed([Ssh, Temporary], 8#600)),
+        ?assertEqual(ok, erx_file_remote:write(File, <<"key">>)),
+        ?assertEqual(ok, erx_file_remote:sync(File)),
+        ?assertEqual(ok, erx_file_remote:close(File)),
+        ?assertEqual(ok, erx_file_remote:rename(Grant, {parent, [Ssh], Temporary}, {parent, [Ssh], Key})),
+        {ok, Dir} = erx_file_remote:open(Grant, {target, [Ssh]}, [read, directory]),
+        ?assertEqual(ok, erx_file_remote:sync(Dir)),
+        ?assertEqual(ok, erx_file_remote:close(Dir)),
+        ?assertMatch(#file_info{type = regular, mode = 8#100600, size = 3},
+                     erx_file_remote:read_file_info(Grant, {target, [Ssh, Key]}, true)),
+        ?assertMatch(#file_info{type = directory, mode = 8#40700}, erx_file_remote:read_file_info(Grant, {target, [Ssh]}, true))
+    after
+        ok = erx_fs:revoke(Volume, element(2, Handle)),
         true = stop(Volume)
     end.
 

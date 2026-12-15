@@ -484,6 +484,8 @@ host_key_file(Dir) ->
         {error, enoent} ->
             make_host_key(Dir, Path);
         {error, Reason} ->
+            %% Named as erx_private_file names each of its calls that fails.
+            logger:notice("erx_ssh_dev: read_file_info of ~ts answered ~0p", [Path, Reason]),
             {error, {host_key, Path, Reason}}
     end.
 

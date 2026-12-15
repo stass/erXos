@@ -13,6 +13,9 @@ by their one name pattern and no other.
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("kernel/include/file.hrl").
 
+%% The logger handler of logged/1.
+-export([log/2]).
+
 %% The file is whole at its path, nothing is left beside it, and the modes are owner-only
 %% on a file system that keeps them.
 install_keeps_the_bytes_owner_only_test() ->
@@ -143,6 +146,17 @@ synced_dir_answers_the_open_test() ->
                    ?assertEqual({error, enoent}, erx_private_file:synced_dir(filename:join(Dir, "none")))
            end).
 
+%% A failed install names the call that answered and the path it named, in the log: the
+%% answer, eexist here, says nothing of which of the install's steps gave it.
+a_failed_call_is_named_in_the_log_test() ->
+    in_dir(fun(Dir) ->
+                   Path = filename:join(Dir, "key"),
+                   ok = file:write_file(Path ++ ".tmp", <<>>),
+                   {Answer, Logged} = logged(fun() -> erx_private_file:install(Path, ".tmp", <<"secret">>) end),
+                   ?assertEqual({error, eexist}, Answer),
+                   ?assertEqual(["erx_private_file: open of " ++ Path ++ ".tmp answered eexist"], Logged)
+           end).
+
 in_dir(Case) ->
     Dir = string:trim(os:cmd("mktemp -d")),
     try Case(Dir) after os:cmd("rm -rf " ++ Dir) end.
@@ -181,3 +195,23 @@ collect(Calls) ->
         {trace, _, call, _} -> collect(Calls);
         {calls, Test} -> Test ! {calls, self(), lists:reverse(Calls)}
     end.
+
+%% What Case answers, and the messages logged by this process while it ran, formatted,
+%% through a logger handler of this module's (log/2).
+logged(Case) ->
+    ok = logger:add_handler(?MODULE, ?MODULE, #{config => self()}),
+    try Case() of
+        Answer -> {Answer, lists:reverse(messages([]))}
+    after
+        ok = logger:remove_handler(?MODULE)
+    end.
+
+messages(Messages) ->
+    receive {logged, Message} -> messages([Message | Messages])
+    after 0 -> Messages
+    end.
+
+log(#{msg := {Format, Args}, meta := #{pid := Pid}}, #{config := Pid}) ->
+    Pid ! {logged, lists:flatten(io_lib:format(Format, Args))};
+log(_Event, _Config) ->
+    ok.

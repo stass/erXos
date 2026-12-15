@@ -25,9 +25,12 @@ class ErxF2fsVolumeTest < Minitest::Test
   PLAN = 'erlang/apps/erx_f2fs/src/erx_f2fs_plan.erl'
   VOLUME_TESTS = 'test/erlang/erx_f2fs_volume_tests.erl'
   DATA_CACHE_TESTS = 'test/erlang/erx_f2fs_data_cache_tests.erl'
-  TESTS = [*%w[test/erlang/erx_f2fs_calls.erl test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl
-               test/erlang/erx_f2fs_cached.erl test/erlang/erx_f2fs_mount_tests.erl test/erlang/erx_f2fs_core_tests.erl
-               test/erlang/erx_f2fs_listing.erl test/erlang/erx_f2fs_workload.erl], VOLUME_TESTS,
+  # erx_dist stands in for the BIF that erx_file_remote asks a grant owner's domain of, for
+  # the case that installs a host key through a grant as prim_file does.
+  TESTS = [*%w[test/erlang/stand_in/erx_dist.erl test/erlang/erx_f2fs_calls.erl test/erlang/erx_f2fs_codec_tests.erl
+               test/erlang/erx_f2fs_corpus.erl test/erlang/erx_f2fs_cached.erl test/erlang/erx_f2fs_mount_tests.erl
+               test/erlang/erx_f2fs_core_tests.erl test/erlang/erx_f2fs_listing.erl test/erlang/erx_f2fs_workload.erl],
+           VOLUME_TESTS,
            DATA_CACHE_TESTS].freeze
   CORPUS = File.join(ROOT, 'build/third_party')
   LOCK = File.join(ROOT, 'deps.lock')

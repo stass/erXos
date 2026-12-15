@@ -19,6 +19,8 @@ file as it was or the new one whole, never part of one, and a power cut after
 - A stop between the sync and the rename leaves a private file under the temporary
   name. `suffix/0` makes suffixes of one pattern and `stale_removed/2` removes the
   names of that pattern, and no others, for a caller that has no use for them.
+- A file call that fails is logged with its name and the path it named, so a failed
+  install says which of its steps answered.
 
 The temporary file is named by the caller's suffix, added to the file's own path, so it is always in the
 file's directory, which is the one narrowed and synced. A caller that names its own suffix
@@ -45,7 +47,7 @@ install(Path, Suffix, Bytes) ->
     Temporary = suffixed(Path, Suffix),
     maybe
         ok ?= narrowed(Dir),
-        {ok, Device} ?= file:open(Temporary, [write, exclusive, binary]),
+        {ok, Device} ?= called(open, Temporary, file:open(Temporary, [write, exclusive, binary])),
         case written_and_renamed(Device, Temporary, Path, Bytes) of
             ok ->
                 unsynced(synced_dir(Dir));
@@ -60,7 +62,7 @@ install(Path, Suffix, Bytes) ->
 made_dir(Dir) ->
     case file:make_dir(Dir) of
         {error, eexist} -> ok;
-        Result -> Result
+        Result -> called(make_dir, Dir, Result)
     end.
 
 -doc """
@@ -70,9 +72,9 @@ directory keeps its entries.
 -spec synced_dir(file:name_all()) -> ok | {error, term()}.
 synced_dir(Dir) ->
     maybe
-        {ok, Device} ?= file:open(Dir, [read, directory]),
-        Synced = file:sync(Device),
-        Closed = file:close(Device),
+        {ok, Device} ?= called(open, Dir, file:open(Dir, [read, directory])),
+        Synced = called(sync, Dir, file:sync(Device)),
+        Closed = called(close, Dir, file:close(Device)),
         ok ?= Synced,
         Closed
     end.
@@ -114,21 +116,30 @@ unsynced(ok) -> ok;
 unsynced({error, Reason}) -> {error, {unsynced, Reason}}.
 
 narrowed(Dir) ->
-    kept_modes(file:change_mode(Dir, 8#700)).
+    called(change_mode, Dir, kept_modes(file:change_mode(Dir, 8#700))).
 
 %% The file is closed whatever happens, and the first error is the answer.
 written_and_renamed(Device, Temporary, Path, Bytes) ->
     Written = maybe
-                  ok ?= kept_modes(file:change_mode(Temporary, 8#600)),
-                  ok ?= file:write(Device, Bytes),
-                  file:sync(Device)
+                  ok ?= called(change_mode, Temporary, kept_modes(file:change_mode(Temporary, 8#600))),
+                  ok ?= called(write, Temporary, file:write(Device, Bytes)),
+                  called(sync, Temporary, file:sync(Device))
               end,
-    Closed = file:close(Device),
+    Closed = called(close, Temporary, file:close(Device)),
     maybe
         ok ?= Written,
         ok ?= Closed,
-        file:rename(Temporary, Path)
+        called(rename, Temporary, file:rename(Temporary, Path))
     end.
+
+%% Result, the answer of the file call Call on Name, logged when it is a failure, so
+%% that a failed install names the call that answered it: every caller reduces the
+%% answer to its own reason, which says nothing of the step.
+called(Call, Name, {error, Reason} = Failed) ->
+    logger:notice("erx_private_file: ~s of ~ts answered ~0p", [Call, Name, Reason]),
+    Failed;
+called(_Call, _Name, Result) ->
+    Result.
 
 %% A file server that keeps no modes may refuse a change of them with enotsup;
 %% its files have no modes to narrow.
