@@ -6,6 +6,7 @@ require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
+require_relative '../../tools/lib/erx/raspi4b_shell'
 
 # Runs the EUnit cases of the SD host controller's pure cores, erx_blk_sd_card and
 # erx_blk_sd_host (test/erlang/erx_blk_sd_card_tests.erl against the reference card of
@@ -281,6 +282,34 @@ class ErxBlkSdTest < Minitest::Test
         output, status = eunit(work, cases)
         assert ErlangBuild.eunit_passed?(output, status), output
       end
+    end
+  end
+
+  # The driver's start line (erx_blk_sd:card_line/2) at every capacity and cache state, at
+  # high speed and at default speed for a reason, is the line the host reads
+  # (Raspi4bShell::CARD_TEXT), each field read back as written, so a change to the line's
+  # wording fails here. The host reads any reason, so the reasons here are samples.
+  CARD_LINES = <<~'ERLANG'
+    [io:put_chars([erx_blk_sd:card_line(#{addressing => A, sectors => 4194304, cache => C, timing => T}, 13000000), $\n])
+     || A <- [byte, block], C <- [absent, off, flushed, on],
+        T <- [high_speed, {default, host}, {default, restart}]],
+    halt().
+  ERLANG
+
+  def test_the_start_line_is_the_line_the_host_reads
+    Dir.mktmpdir('erx-blk-sd-line') do |work|
+      ErlangBuild.compile(work, applications: APPLICATIONS, replaced: LOG)
+      output, status = Open3.capture2e('gtimeout', '-k', '10', '120', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
+                                       '-eval', CARD_LINES, chdir: work, stdin_data: '')
+      assert status.success?, output
+      records = output.lines.map { |line| "#1 1.000000 debug space 3: erx_blk: #{line}" }
+      assert_equal 24, records.size, output
+      assert_empty records.grep_v(Erx::Raspi4bShell::CARD_IDENTIFIED)
+      fields = records.map { |record| Erx::Raspi4bShell::CARD_IDENTIFIED.match(record).named_captures }
+      assert_equal [%w[high standard], %w[absent flushed off on],
+                    ['default speed (host)', 'default speed (restart)', 'high speed'],
+                    %w[4194304], %w[13000000]],
+                   %w[capacity cache timing sectors clock_hz].map { |name| fields.map { |found| found.fetch(name) }.uniq.sort }
     end
   end
 

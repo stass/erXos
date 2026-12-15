@@ -62,7 +62,7 @@ and the card's integers, never an atom made from its data.
          sd_status/1, switch_status/1, general_information/1, performance_enhancement/1]).
 -export([r1_error_mask/0]).
 
--export_type([state/0, event/0, action/0, step/0, card/0, csd/0, reason/0]).
+-export_type([state/0, event/0, action/0, step/0, card/0, csd/0, reason/0, timing/0]).
 
 %% CMD8's argument: supply 2.7 to 3.6 V and check pattern AAh (Physical
 %% Layer 4.3.13, p.90). An R7 echoes both in its low 12 bits.

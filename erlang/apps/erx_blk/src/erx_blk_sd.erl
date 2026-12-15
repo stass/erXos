@@ -62,6 +62,7 @@ dropped when no request is in flight.
 
 -export([start_link/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
+-export([card_line/2]).
 
 -define(IRQ_LINE, 0).
 -define(MAX_WAITING, 64).
@@ -113,10 +114,7 @@ start_link(Spec) ->
 init(Spec) ->
     case try start(Spec) catch Class:Raised -> {error, {Class, Raised}} end of
         {ok, Started} ->
-            #{addressing := Addressing, sectors := Sectors, cache := Cache,
-              timing := Timing} = Started#state.card,
-            log("SD card, ~s capacity, ~b sectors, 4-bit bus at ~b Hz, ~s, cache ~s",
-                [capacity_name(Addressing), Sectors, Started#state.clock, timing_name(Timing), Cache]),
+            log("~s", [card_line(Started#state.card, Started#state.clock)]),
             {ok, Started};
         {error, {high_speed, Reason}} ->
             log("the SD card failed at high speed: ~0P; the storage domain ends", [Reason, ?DEPTH]),
@@ -136,6 +134,17 @@ limit(Spec) ->
 
 dma_memory(#{memory := {object, _Memory, Bytes}}) -> Bytes;
 dma_memory(_Spec) -> 0.
+
+-doc """
+The start's line of a started Card at Clock Hz, after the log's "erx_blk: " prefix. The
+host's one reader of it is Raspi4bShell::CARD_TEXT (tools/lib/erx/raspi4b_shell.rb), which
+test/host/erx_blk_sd_test.rb matches against this function's lines.
+""".
+-spec card_line(#{addressing := byte | block, sectors := pos_integer(), cache := atom(),
+                  timing := erx_blk_sd_card:timing(), _ => _}, pos_integer()) -> io_lib:chars().
+card_line(#{addressing := Addressing, sectors := Sectors, cache := Cache, timing := Timing}, Clock) ->
+    io_lib:format("SD card, ~s capacity, ~b sectors, 4-bit bus at ~b Hz, ~s, cache ~s",
+                  [capacity_name(Addressing), Sectors, Clock, timing_name(Timing), Cache]).
 
 capacity_name(byte) -> "standard";
 capacity_name(block) -> "high".

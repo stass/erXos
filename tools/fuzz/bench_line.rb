@@ -85,6 +85,11 @@ module Erx
 
     def banner(build:, index:) = "erx: boot image build #{build} index #{index} flags 0x1 archive 0x40231000+0x2e000 bootargs 2"
 
+    # The SD driver's start line after its log prefix, as erx_blk_sd:card_line/2 writes it:
+    # the one copy of its wording in the host tests' logs and the fuzz seeds.
+    def sd_card_text(clock_hz: 25_000_000, sectors: 1_953_792, timing: 'default speed (host)', cache: 'off') =
+      "SD card, high capacity, #{sectors} sectors, 4-bit bus at #{clock_hz} Hz, #{timing}, cache #{cache}"
+
     # One entry's boot as the bench root prints it: the firmware's lines, the banner, a
     # naming line after the root is up and after each BENCH and CLOCK line, and the end.
     def entry_lines(name)
@@ -176,7 +181,8 @@ module Erx
          unsealed_line('erlang-timer', frequency_hz: 1_000_000_000, status: 'failed', reason: 'a timer message did not come',
                                     counts: { 'lost' => 1, 'early' => 0, 'missed' => 3 }),
          unsealed_window_line, unsealed_longest_window_line, unsealed_rate_window_line, board_log,
-         "#1 2.000000 debug space 7: erx_blk: SD card, high capacity, 1953792 sectors, 4-bit bus at 25000000 Hz, cache off\r\n"]
+         "#1 2.000000 debug space 7: erx_blk: #{sd_card_text}\r\n",
+         "#1 2.000000 debug space 7: erx_blk: #{sd_card_text(clock_hz: 50_000_000, timing: 'high speed')}\r\n"]
     end
 
     # A seed's text mutated: bytes changed, cut or inserted, and the histogram's first

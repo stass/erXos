@@ -4,6 +4,7 @@
 
 require 'json'
 require 'minitest/autorun'
+require_relative '../../tools/fuzz/bench_line'
 require_relative '../../tools/lib/erx/blk_bench'
 
 # tools/erx bench blk's pure parts (Erx::BlkBench): the boot asks for every declared cell
@@ -42,14 +43,17 @@ class BlkBenchTest < Minitest::Test
 
   def record(text) = "#12 3.456789 debug space 7: erx_blk: #{text}\r\n"
 
-  # The line as erx_blk_sd's init/1 logs it, the card's cache state last.
-  SD_LINE = 'SD card, high capacity, 1953792 sectors, 4-bit bus at 25000000 Hz, cache off'
+  def sd_line(**fields) = Erx::BenchLineFuzz.sd_card_text(**fields)
 
-  def test_the_sd_start_line_gives_capacity_bus_width_clock_and_cache
-    serial = "noise\r\n#{record(SD_LINE)}"
-    assert_equal({ 'status' => 'known', 'transport' => 'sdhci', 'capacity' => 'high', 'sectors' => 1_953_792,
-                   'bus_width' => 4, 'clock_hz' => 25_000_000, 'cache' => 'off' }, Bench.driver(serial))
-    assert_match Bench::START_LINE, record(SD_LINE)
+  # The card's line at either timing gives its fields, the timing as the driver words it.
+  def test_the_sd_start_line_gives_capacity_bus_width_clock_timing_and_cache
+    [[25_000_000, 'default speed (host)'], [50_000_000, 'high speed']].each do |clock_hz, timing|
+      line = record(sd_line(clock_hz: clock_hz, timing: timing))
+      assert_equal({ 'status' => 'known', 'transport' => 'sdhci', 'capacity' => 'high', 'sectors' => 1_953_792,
+                     'bus_width' => 4, 'clock_hz' => clock_hz, 'timing' => timing, 'cache' => 'off' },
+                   Bench.driver("noise\r\n#{line}"))
+      assert_match Bench::START_LINE, line
+    end
   end
 
   def test_the_virtio_start_line_gives_its_version_and_capacity
@@ -64,11 +68,13 @@ class BlkBenchTest < Minitest::Test
     assert_match Bench::START_LINE, record('virtio-pci, capacity 524288 sectors')
   end
 
-  # A line with more after it, or a number past its bound, is not the start line.
+  # A line with more after it, a number past its bound, a word outside its set or the
+  # timing left out is not the start line.
   def test_a_start_line_not_whole_or_out_of_bounds_is_unknown
     ['', record('virtio-mmio version 2, capacity 524288 sectors, and more'),
-     record('SD card, high capacity, 1953792 sectors, 4-bit bus at 99999999999 Hz, cache off'),
-     record('SD card, high capacity, 1953792 sectors, 4-bit bus at 25000000 Hz, cache maybe')].each do |serial|
+     record(sd_line(clock_hz: 99_999_999_999)), record(sd_line(cache: 'maybe')),
+     record(sd_line(timing: 'default speed (Host)')), record(sd_line(timing: "default speed (#{'x' * 25})")),
+     record(sd_line.sub(', default speed (host)', ''))].each do |serial|
       assert_equal 'unknown', Bench.driver(serial).fetch('status')
     end
   end
