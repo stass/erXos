@@ -157,7 +157,8 @@ class ErxBlkSdTest < Minitest::Test
     # An exception after the high-speed enable taken as a refusal: the card would stay
     # undriven for the power-on rather than restart at default speed.
     Fault.new(name: 'an exception at high speed refused, not failed', source: SD,
-              from: 'Class:Raised -> {error, {high_speed, {Class, Raised}}}', to: 'Class:Raised -> {error, {Class, Raised}}',
+              from: 'Class:Raised:Stack -> {error, {high_speed, {Class, Raised, lists:sublist(Stack, 2)}}}',
+              to: 'Class:Raised:Stack -> {error, {Class, Raised, lists:sublist(Stack, 2)}}',
               cases: 'erx_blk_sd_read_tests'),
     Fault.new(name: 'data track waits for command complete', source: HOST,
               from: 'take([Event | Rest], #wait{data = [Event | Track]} = W, Actions) ->',

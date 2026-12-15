@@ -144,7 +144,7 @@ four_kib_write() ->
     {Write, Started} = write_started(Data),
     erx_device:script(#{present => Present, interrupt => [?BWR, ?TC, ?CC], {resp, 0} => [?TRAN],
                         {resp, 3} => [?TRAN]}),
-    {Fed, Ops} = delivered(Started),
+    {Fed, Ops} = deliver_recording(Started),
     ?assertEqual([{read, interrupt}, {write, interrupt, ?BWR} | fed_blocks(Data, Polls)], Ops),
     ?assertEqual(none, answer(Write#call.ref)),
     Done = deliver(Fed),
@@ -162,10 +162,10 @@ write_poll_run_out() ->
     {Write, Started} = write_started(Data),
     erx_device:script(#{present => lists:duplicate(?SPACE_READS, ?NO_SPACE) ++ [?PRESENT],
                         interrupt => [?BWR, ?BWR, ?TC, ?CC], {resp, 0} => [?TRAN], {resp, 3} => [?TRAN]}),
-    {Waiting, RunOut} = delivered(Started),
+    {Waiting, RunOut} = deliver_recording(Started),
     ?assertEqual([{read, interrupt}, {write, interrupt, ?BWR} | lists:duplicate(?SPACE_READS, {read, present})],
                  RunOut),
-    {Fed, Ops} = delivered(Waiting),
+    {Fed, Ops} = deliver_recording(Waiting),
     ?assertEqual([{read, interrupt}, {write, interrupt, ?BWR} | fed_blocks(Data, lists:duplicate(8, 1))], Ops),
     _ = deliver(deliver(Fed)),
     ?assertEqual(ok, answer(Write#call.ref)).
@@ -185,7 +185,7 @@ fed_blocks(Data, Polls) ->
                   || {K, N} <- lists:enumerate(0, Polls)]).
 
 %% One delivery and the stand-in's calls it made.
-delivered(State) ->
+deliver_recording(State) ->
     Before = length(erx_device:calls()),
     Next = deliver(State),
     {Next, [Op || {_Us, Op} <- lists:nthtail(Before, erx_device:calls())]}.
@@ -201,7 +201,10 @@ an_exception_at_high_speed_fails_the_start_test_() ->
 an_exception_at_high_speed_fails_the_start() ->
     {Answers, Actions} = model_run({high_speed, 800}),
     {BeforeEnable, [high_speed | _]} = lists:splitwith(fun(A) -> A =/= high_speed end, Actions),
-    Stable = lists:duplicate(1 + length([Hz || {clock, Hz} <- BeforeEnable]), 1) ++ [{raise, error, badarg}],
+    %% Each clock change reads the stability once: the start's 400 kHz, then the core's
+    %% clocks before the enable; the next read, the 50 MHz clock's, raises.
+    ClocksBefore = 1 + length([Hz || {clock, Hz} <- BeforeEnable]),
+    Stable = lists:duplicate(ClocksBefore, 1) ++ [{raise, error, badarg}],
     Script = card_script(Answers),
     erx_device:script(Script#{max_current => [?MAX_CURRENT_800MA], {control1, clock_int_stable} => Stable}),
     lists:foreach(fun(_) -> self() ! {erx_irq, dev, 0} end, maps:get(interrupt, Script)),

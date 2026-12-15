@@ -225,12 +225,15 @@ identify(S, {Card, [{clock, Hz} | Rest]}) ->
 %% and every exception, is a failure, which ends the process rather than leaving the card
 %% undriven, so the restart reads the enable set and runs at default speed.
 identify(#state{regs = Regs} = S, {Card, [high_speed | Rest]}) ->
-    try identify(S#state{regs = erx_blk_sd_regs:write_field(Regs, control0, hispd, 1)}, {Card, Rest}) of
+    Enabled = S#state{regs = erx_blk_sd_regs:write_field(Regs, control0, hispd, 1)},
+    try identify(Enabled, {Card, Rest}) of
         {error, {high_speed, _}} = Failed -> Failed;
         {error, Reason} -> {error, {high_speed, Reason}};
         Identified -> Identified
     catch
-        Class:Raised -> {error, {high_speed, {Class, Raised}}}
+        %% The top two frames name where it raised, so a fault of this code does not read
+        %% as the card's.
+        Class:Raised:Stack -> {error, {high_speed, {Class, Raised, lists:sublist(Stack, 2)}}}
     end;
 identify(S, {_Card, [{identified, Card}]}) ->
     {ok, S#state{card = Card}};
@@ -449,8 +452,9 @@ cancel(Timer) -> erlang:cancel_timer(Timer, [{async, true}, {info, false}]).
 now_ms() ->
     erlang:monotonic_time(millisecond).
 
-%% One line of the kernel log. Every value in it is an integer or a fixed atom of this
-%% driver's, of erx_device's or of the cores', never text the card sent.
+%% One line of the kernel log. Its values are integers and fixed atoms of this driver's, of
+%% erx_device's or of the cores', except a start's failure or exception, whose term may hold
+%% bytes the card sent; erx_log escapes every byte of the line.
 log(Format, Arguments) ->
     _ = erx_log:debug(["erx_blk: ", io_lib:format(Format, Arguments)]),
     ok.
