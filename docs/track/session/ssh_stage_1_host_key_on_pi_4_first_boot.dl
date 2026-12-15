@@ -4,16 +4,24 @@ item(id: :ssh_stage_1_host_key_on_pi_4_first_boot, title: "SSH stage 1, the host
   body(text: """
     SSH stage 1, the host key's `einval` on a Pi 4 first boot
     (`erlang/apps/erx_session/src/erx_ssh_dev.erl`, `host_key_file/1`):
-    about 0.15 s after the freshly formatted data volume was served, the
-    daemon's start failed with
-    `{host_key,"/data/ssh/ssh_host_ed25519_key",einval}`. A failed start is
-    tried again, paced, so the daemon comes up, but which of the key path's
-    file calls answered `einval` is not known (on a fresh volume the key is
-    missing, so `make_dir`, the temporary file's open, `write`,
-    `change_mode`, `sync` and `close`, the `rename`, and the directory's
-    open and sync in `erx_private_file`), and none of them should answer it
-    on a fresh volume. Log the failing call, and reproduce on a QEMU first
-    boot.
+    on a build of 2026-11-30, about 0.15 s after the freshly formatted
+    60316 MiB data volume was served, the daemon's start failed with
+    `{host_key,"/data/ssh/ssh_host_ed25519_key",einval}`, and a paced retry
+    brought it up. Which file call answered was not logged.
+
+    Every file call of `erx_private_file` that fails now logs its name, its
+    path and its answer (`erx_private_file: CALL of PATH answered REASON`),
+    and `erx_ssh_dev` logs a failed `read_file_info` of the key the same
+    way. Off the board the failure does not reproduce on the current tree:
+    both first boots of the `net_device` suite's network-domain cells
+    (1 CPU, HVF, a fresh 128 MiB F2FS data partition) install the key at
+    the daemon's first start, and
+    `erx_f2fs_volume_tests:a_host_key_installs_on_a_fresh_volume_test`
+    runs the whole key sequence through a grant on a fresh volume. What
+    is left: the next Pi 4 first boot with an erased data partition (the
+    release card's boot) is read for an `erx_private_file:` or
+    `erx_ssh_dev: read_file_info` line; none closes this item, and one
+    names the call to fix.
     """).
   tag(name: :bug).
 }

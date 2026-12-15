@@ -23,18 +23,18 @@ class ErxPrivateFileTest < Minitest::Test
 
   SEEDS = [
     Seed.new(fault: 'the file not narrowed to 0600, so the umask decides who reads it',
-             anchor: "                  ok ?= called(change_mode, Temporary, kept_modes(file:change_mode(Temporary, 8#600))),\n",
+             anchor: "                  ok ?= owner_only(Temporary, 8#600),\n",
              replacement: '',
              catching_case: 'install_calls_are_in_order_test'),
     Seed.new(fault: 'the file made 0600 after its bytes are written',
-             anchor: "                  ok ?= called(change_mode, Temporary, kept_modes(file:change_mode(Temporary, 8#600))),\n" \
+             anchor: "                  ok ?= owner_only(Temporary, 8#600),\n" \
                      "                  ok ?= called(write, Temporary, file:write(Device, Bytes)),\n",
              replacement: "                  ok ?= called(write, Temporary, file:write(Device, Bytes)),\n" \
-                          "                  ok ?= called(change_mode, Temporary, kept_modes(file:change_mode(Temporary, 8#600))),\n",
+                          "                  ok ?= owner_only(Temporary, 8#600),\n",
              catching_case: 'install_calls_are_in_order_test'),
     Seed.new(fault: 'the directory left as wide as it was',
-             anchor: 'kept_modes(file:change_mode(Dir, 8#700))',
-             replacement: 'kept_modes(file:change_mode(Dir, 8#755))',
+             anchor: 'owner_only(Dir, 8#700)',
+             replacement: 'owner_only(Dir, 8#755)',
              catching_case: 'a_wider_directory_is_narrowed_test'),
     Seed.new(fault: 'the temporary file opened where a name is already, so a planted link is followed',
              anchor: '[write, exclusive, binary]',

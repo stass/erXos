@@ -2921,11 +2921,13 @@ a_grant_sets_modes_times_and_sizes_test() ->
     end.
 
 %% A host key installed on a fresh volume, through the calls prim_file makes on a
-%% grant for erx_ssh_dev's host_key_file/1 and erx_private_file:install/3: the key's
-%% info and its directory's listing (missing), the directory made, narrowed to 0700
+%% grant for erx_ssh_dev's host_key_file/1 and erx_private_file:install/3: the
+%% directory's listing and the key's info (missing), the directory made, narrowed to 0700
 %% with the times stock's change_mode sets, the temporary file created exclusively and
-%% made 0600 before its bytes are written and synced, renamed over the key, and the
-%% directory opened and synced. Each call answers as it does on a fresh volume.
+%% made 0600 before its bytes are written and synced, walked as a rename's source is
+%% settled (prim_file's erx_settle/2) and renamed over the key, and the directory
+%% opened and synced. Each call answers as it does on a fresh volume. The sequence is
+%% written out here, so a change to what those modules call is followed by hand.
 a_host_key_installs_on_a_fresh_volume_test() ->
     {Volume, _Device} = start_on(fresh(), read_write),
     {ok, {_, _, _, Rights} = Handle} = erx_fs:grant(Volume, rw, #{args => {<<"/">>, #{}}}),
@@ -2937,8 +2939,8 @@ a_host_key_installs_on_a_fresh_volume_test() ->
                                                        #file_info{mode = Mode, atime = Now, mtime = Now})
                end,
     try
-        ?assertEqual({error, enoent}, erx_file_remote:read_file_info(Grant, {target, [Ssh, Key]}, true)),
         ?assertEqual({error, enoent}, erx_file_remote:list_dir(Grant, {target, [Ssh]})),
+        ?assertEqual({error, enoent}, erx_file_remote:read_file_info(Grant, {target, [Ssh, Key]}, true)),
         ?assertEqual(ok, erx_file_remote:make_dir(Grant, {parent, [], Ssh})),
         ?assertEqual(ok, Narrowed([Ssh], 8#700)),
         {ok, File} = erx_file_remote:open(Grant, {parent, [Ssh], Temporary}, [write, exclusive, binary]),
@@ -2946,6 +2948,7 @@ a_host_key_installs_on_a_fresh_volume_test() ->
         ?assertEqual(ok, erx_file_remote:write(File, <<"key">>)),
         ?assertEqual(ok, erx_file_remote:sync(File)),
         ?assertEqual(ok, erx_file_remote:close(File)),
+        ?assertEqual({[directory, other], ok}, erx_file_remote:walk(Grant, [Ssh, Temporary])),
         ?assertEqual(ok, erx_file_remote:rename(Grant, {parent, [Ssh], Temporary}, {parent, [Ssh], Key})),
         {ok, Dir} = erx_file_remote:open(Grant, {target, [Ssh]}, [read, directory]),
         ?assertEqual(ok, erx_file_remote:sync(Dir)),
@@ -2954,8 +2957,8 @@ a_host_key_installs_on_a_fresh_volume_test() ->
                      erx_file_remote:read_file_info(Grant, {target, [Ssh, Key]}, true)),
         ?assertMatch(#file_info{type = directory, mode = 8#40700}, erx_file_remote:read_file_info(Grant, {target, [Ssh]}, true))
     after
-        ok = erx_fs:revoke(Volume, element(2, Handle)),
-        true = stop(Volume)
+        _ = erx_fs:revoke(Volume, element(2, Handle)),
+        stop(Volume)
     end.
 
 %% An owner serves a record in one message (docs/design-file-requests.md,

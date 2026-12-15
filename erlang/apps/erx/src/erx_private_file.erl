@@ -116,12 +116,16 @@ unsynced(ok) -> ok;
 unsynced({error, Reason}) -> {error, {unsynced, Reason}}.
 
 narrowed(Dir) ->
-    called(change_mode, Dir, kept_modes(file:change_mode(Dir, 8#700))).
+    owner_only(Dir, 8#700).
+
+%% Name changed to Mode, where the file server keeps modes.
+owner_only(Name, Mode) ->
+    called(change_mode, Name, kept_modes(file:change_mode(Name, Mode))).
 
 %% The file is closed whatever happens, and the first error is the answer.
 written_and_renamed(Device, Temporary, Path, Bytes) ->
     Written = maybe
-                  ok ?= called(change_mode, Temporary, kept_modes(file:change_mode(Temporary, 8#600))),
+                  ok ?= owner_only(Temporary, 8#600),
                   ok ?= called(write, Temporary, file:write(Device, Bytes)),
                   called(sync, Temporary, file:sync(Device))
               end,
