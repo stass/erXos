@@ -49,7 +49,9 @@ at default speed; a data CRC error on either CMD6's status block refuses the
 card, which needs a power cycle. Once the set has been sent and the switch
 taken, or its answer failed, every end but identification is `{fail, _}`, so
 the device process ends and its restart, finding the enable set, runs at
-default speed. The card's `timing` says which it ran at and why.
+default speed. The card's `timing` says which it ran at and why: for a card
+that kept default speed for its own reason, the input that decided it and the
+values read.
 
 Everything the card sent is untrusted: a response of the wrong shape, an
 R1 with an error bit, a register that does not parse or a card that
@@ -97,6 +99,8 @@ and the card's integers, never an atom made from its data.
 -define(SWITCH_SET, 16#80FFFFF1).
 -define(SWITCH_BYTES, 64).
 -define(CCC_SWITCH, 16#400).
+%% Group 1's function 1, high speed, in the group's support and busy words.
+-define(SWITCH_HIGH_SPEED, 16#2).
 %% Extension registers (Physical Layer 5.7): the General Information is at
 %% function 0, page 0, at most 1024 bytes; the Performance Enhancement
 %% function's standard code is 0002h (Table 5-27, p.261); Cache Enable and
@@ -119,7 +123,17 @@ and the card's integers, never an atom made from its data.
 %% The timing the start may try, from the controller (erx_blk_sd_host:timing/3): high speed
 %% within a supply in mA, or default speed and the reason; and the timing a card ran at.
 -type attempt() :: {high_speed, pos_integer()} | {default, host | restart}.
--type timing() :: high_speed | {default, host | restart | card | refused}.
+%% A card at default speed for its own reason names the input that kept it there and the
+%% values it read: `{card, Why}` when it does not take the switch function or its check
+%% does not offer high speed within the supply, `{refused, Status}` when the set kept its
+%% function.
+-type timing() :: high_speed | {default, host | restart | {card, card_reason()}
+                                     | {refused, switch_fields()}}.
+-type card_reason() :: {switch_function, 0..15, 0..16#FFF}
+                     | {check, pos_integer(), {ok, switch_fields()} | {error, malformed}}.
+%% CMD6's status fields the decision reads or the log names (switch_status/1).
+-type switch_fields() :: #{current := 0..16#FFFF, support := 0..16#FFFF, function := 0..15,
+                           version := 0..255, busy := 0..16#FFFF}.
 -type step() :: {cmd | acmd, 0..63, 0..16#FFFFFFFF}
               | {cmd | acmd, 0..63, 0..16#FFFFFFFF, {read, pos_integer()}}
               | {cmd, 49, 0..16#FFFFFFFF, {write, binary()}}.
@@ -164,7 +178,7 @@ and the card's integers, never an atom made from its data.
              wanted = false :: boolean(),
              spec = 0 :: 0..15,
              attempt = {default, host} :: attempt(),
-             timing = {default, host} :: timing(),
+             timing = {default, host} :: undefined | timing(),
              switched = false :: boolean()}).
 -opaque state() :: #id{}.
 
@@ -177,7 +191,8 @@ the start try (erx_blk_sd_host:timing/3).
 """.
 -spec start(#{cache := boolean(), timing := attempt()}) -> {state(), [action()]}.
 start(#{cache := Wanted, timing := Try}) when is_boolean(Wanted) ->
-    Timing = case Try of {high_speed, _} -> {default, card}; Default -> Default end,
+    %% A high-speed try's timing is decided at the switch (switch_or_status/1).
+    Timing = case Try of {high_speed, _} -> undefined; Default -> Default end,
     {#id{wanted = Wanted, attempt = Try, timing = Timing}, [{issue, cmd(0, 0)}]}.
 
 -doc "The phase identification is in, which a refusal and the log name.".
@@ -290,11 +305,14 @@ answer(#id{phase = bus} = S, {response, R1}) ->
                            {S2, Actions} = switch_or_status(S1),
                            {S2, [{bus_width, 4}, {clock, ?DEFAULT_SPEED_HZ} | Actions]}
                    end);
-answer(#id{phase = switch_check} = S, {data, R1, Bytes}) ->
+answer(#id{phase = switch_check, attempt = {high_speed, Supply}} = S, {data, R1, Bytes}) ->
     with_r1(S, R1, fun(S1) ->
-                           case offers_high_speed(S1, switch_status(Bytes)) of
-                               true -> issue(S1, switch_set, [], cmd(6, ?SWITCH_SET, {read, ?SWITCH_BYTES}));
-                               false -> app(S1, app_status)
+                           Status = switch_status(Bytes),
+                           case offers_high_speed(Supply, Status) of
+                               true ->
+                                   issue(S1, switch_set, [], cmd(6, ?SWITCH_SET, {read, ?SWITCH_BYTES}));
+                               false ->
+                                   app(S1#id{timing = {default, {card, {check, Supply, Status}}}}, app_status)
                            end
                    end);
 answer(#id{phase = switch_set} = S, {data, R1, Bytes}) when ?IS_WORD(R1) ->
@@ -302,8 +320,8 @@ answer(#id{phase = switch_set} = S, {data, R1, Bytes}) when ?IS_WORD(R1) ->
         {{ok, 0}, {ok, #{function := 1}}} ->
             {S2, Actions} = app(S#id{timing = high_speed, switched = true}, app_status),
             {S2, [high_speed, {clock, ?HIGH_SPEED_HZ} | Actions]};
-        {{ok, 0}, {ok, #{function := _Kept}}} ->
-            app(S#id{timing = {default, refused}}, app_status);
+        {{ok, 0}, {ok, Kept}} ->
+            app(S#id{timing = {default, {refused, Kept}}}, app_status);
         {{ok, 0}, {error, Why}} ->
             refuse(S, {switch_status, Why});
         {{ok, _Errors}, _Status} ->
@@ -361,19 +379,22 @@ answer(#id{} = S, Event) ->
 
 %% After ACMD6, the switch's check when the controller lets the start try high speed and
 %% the card takes the switch function: SCR version 1.10 or later and command class 10
-%% (design, "High speed", inputs 1 to 3); otherwise ACMD13 at default speed.
+%% (design, "High speed", inputs 1 to 3); otherwise ACMD13 at default speed, a card without
+%% the switch function naming the two fields that said so.
 switch_or_status(#id{attempt = {high_speed, _}, spec = Spec, csd = #{ccc := Ccc}} = S)
   when Spec >= 1, Ccc band ?CCC_SWITCH =/= 0 ->
     issue(S, switch_check, [], cmd(6, ?SWITCH_CHECK, {read, ?SWITCH_BYTES}));
+switch_or_status(#id{attempt = {high_speed, _}, spec = Spec, csd = #{ccc := Ccc}} = S) ->
+    app(S#id{timing = {default, {card, {switch_function, Spec, Ccc}}}}, app_status);
 switch_or_status(S) ->
     app(S, app_status).
 
-%% Input 4: the check offers group 1's function 1, would switch to it, and its current is
-%% not 0 and within the host's supply.
-offers_high_speed(#id{attempt = {high_speed, Supply}}, {ok, #{supported := true, function := 1,
-                                                        current := Current}}) ->
+%% Input 4: the check offers group 1's function 1 (bit 1 of its support word), would switch
+%% to it, and its current is not 0 and within the host's supply.
+offers_high_speed(Supply, {ok, #{support := Support, function := 1, current := Current}})
+  when Support band ?SWITCH_HIGH_SPEED =/= 0 ->
     Current > 0 andalso Current =< Supply;
-offers_high_speed(_S, _Status) ->
+offers_high_speed(_Supply, _Status) ->
     false.
 
 %% CMD8's answer, echoed or timed out. The first sets the card's kind and
@@ -463,10 +484,13 @@ with_r1(#id{illegal_ok = Excused} = S, R1, Next) ->
         _ -> refuse(S, {r1, R1})
     end.
 
-identified(#id{fit = Fit, rca = Rca, ocr = Ocr, cid = Cid, csd = Csd, cmd8 = Cmd8} = S, Cache) ->
+%% A high-speed try's timing is set at the switch; a path that reaches here without it is a
+%% bug in this module, which the match makes every test and the fuzz target report.
+identified(#id{fit = Fit, rca = Rca, ocr = Ocr, cid = Cid, csd = Csd, cmd8 = Cmd8,
+               timing = Timing} = S, Cache) when Timing =/= undefined ->
     Pe = case S#id.pe of undefined -> none; Set -> Set end,
     Card = Fit#{rca => Rca, ocr => Ocr, cid => Cid, csd => Csd, cmd8 => Cmd8, cache => Cache,
-                pe => Pe, timing => S#id.timing},
+                pe => Pe, timing => Timing},
     {S#id{phase = finished}, [{identified, Card}]}.
 
 %% Every end but identified/2: a refusal, or, once the start has set the controller's
@@ -691,16 +715,20 @@ sd_status(_) ->
 
 -doc """
 CMD6's 64-byte switch status (Physical Layer 4.3.10.4, Table 4-13, p.84-86),
-the fields the high-speed decision reads: the maximum current in mA under the
-selection, bits 511-496; whether group 1 supports function 1, bit 401; and
-the function group 1 would switch to (the check) or has switched to (the
-set), bits 379-376, 0xF for an invalid selection.
+sent bit 511 first and read from the buffer in that order, the fields the
+high-speed decision reads or the log names: the maximum current in mA under
+the selection, bits 511-496; group 1's support word, bits 415-400, bit
+400+i set when function i is supported; the function group 1 would switch to
+(the check) or has switched to (the set), bits 379-376, 0xF for an invalid
+selection; the data structure version, bits 375-368; and group 1's busy word,
+bits 287-272, a reserved row of Table 4-13 (p.86) that carries a meaning only
+at version 1 (Table 4-14, p.86).
 """.
--spec switch_status(term()) -> {ok, #{current := 0..16#FFFF, supported := boolean(),
-                                      function := 0..15}}
-                                   | {error, malformed}.
-switch_status(<<Current:16, _:94, Supported:1, _:21, Function:4, _:376>>) ->
-    {ok, #{current => Current, supported => Supported =:= 1, function => Function}};
+-spec switch_status(term()) -> {ok, switch_fields()} | {error, malformed}.
+switch_status(<<Current:16, _Support6To2:80, Support:16, _Selection6To2:20, Function:4, Version:8,
+                _Busy6To2:80, Busy:16, _Reserved:272>>) ->
+    {ok, #{current => Current, support => Support, function => Function, version => Version,
+           busy => Busy}};
 switch_status(_) ->
     {error, malformed}.
 

@@ -23,6 +23,21 @@ item(id: :sd_bus_high_speed, title: "high speed with back-to-back SD write block
     sample, 0.20 ms each), master's 29.10 ms (the sd-high-speed record) to about 26.9 ms; the
     poll + hs counter build's 1.788 ms a write (sd-poll-hs) is the figure a counter build should
     repeat. No SD error on any boot.
+    The board walk of ~/erxos-history/bench/2026-12-15-kv-fsync-f2fs-sd/README.md (erxos-history
+    commit 5140a5e8) read `default speed (card)` on all three boots: the controller offered high
+    speed with a nonzero supply, and a card-side input refused it. The start now logs a second
+    line naming that input and its values (erx_blk_sd:default_speed_line/1). The card's parsers
+    agree with Physical Layer 9.10 (SCR Table 5-17; CSD CCC bits 95-84; switch status Table 4-13,
+    bit 511 first), and the status the board's card returned to the sd-high-speed hack's CMD6
+    (200 mA, group 1 support 8003h, function 1, version 0) passes input 4 at any supply of
+    200 mA or more (erx_blk_sd_card_tests, the_board_cards_check_decides_on_the_supply_test). That
+    leaves EMMC2's Maximum Current word, unread on the board so far, as the likely refusing
+    input: a 3.3 V supply below 200 mA. Board check for the reason (one boot, the card build of
+    this branch is enough): the line after `SD card, ...` reads `SD card at default speed: ...`.
+    If it reads `CMD6 check current 200 mA, ...; host 3.3 V supply N mA` with N below 200, the
+    supply rule of design-storage.md's input 4 holds the card back and is a design decision (keep
+    the rule, or take the register as not stating the slot's supply); if it names `no switch
+    function` with SD_SPEC and the command classes, or a set's answer, that input is the cause.
     The effect layer's gate (erx_blk_sd await_space, its write-back and its run-out) and the two
     cost rows of design-storage.md's table have counting tests on the recording stand-in
     (erx_blk_sd_read_tests), and an exception after the enable is set fails the start.

@@ -118,7 +118,7 @@ answer({acmd, 51, 0, {read, 8}}, #{state := tran, app := true, scr := Scr} = C) 
 answer({acmd, 6, 2}, #{state := tran, app := true} = C) ->
     r1(C#{app := false, bus := 4}, tran);
 %% CMD6 (4.3.10, p.78-86; Table 4-13, p.84-86): the status reports the current under the
-%% selection, whether group 1 supports function 1, and the function the check would
+%% selection, group 1's support word, and the function the check would
 %% switch to or the set switched to; a set the card keeps its function at answers 0.
 answer({cmd, 6, Arg, {read, 64}}, #{state := tran, hs := #{supported := Supported, current := Current,
                                                            set := Set}} = C) ->
@@ -128,7 +128,9 @@ answer({cmd, 6, Arg, {read, 64}}, #{state := tran, hs := #{supported := Supporte
                    {1, true, switch} -> 1;
                    {1, true, keep} -> 0
                end,
-    data(C, <<Current:16, 0:94, (bit(Supported)):1, 0:21, Function:4, 0:376>>);
+    %% Functions 0 and 15 are always supported (Table 4-13).
+    Support = 16#8001 bor (bit(Supported) bsl 1),
+    data(C, <<Current:16, 0:80, Support:16, 0:20, Function:4, 0:376>>);
 answer({acmd, 13, 0, {read, 64}}, #{state := tran, app := true, bus := Bus, status := Status} = C) ->
     C1 = case Bus of
              4 -> C;

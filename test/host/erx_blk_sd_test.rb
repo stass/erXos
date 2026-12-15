@@ -292,7 +292,10 @@ class ErxBlkSdTest < Minitest::Test
   CARD_LINES = <<~'ERLANG'
     [io:put_chars([erx_blk_sd:card_line(#{addressing => A, sectors => 4194304, cache => C, timing => T}, 13000000), $\n])
      || A <- [byte, block], C <- [absent, off, flushed, on],
-        T <- [high_speed, {default, host}, {default, restart}]],
+        T <- [high_speed, {default, host}, {default, restart},
+              {default, {card, {switch_function, 0, 16#5B5}}},
+              {default, {refused, #{current => 200, support => 16#8003, function => 0, version => 0,
+                                    busy => 0}}}]],
     halt().
   ERLANG
 
@@ -303,11 +306,12 @@ class ErxBlkSdTest < Minitest::Test
                                        '-eval', CARD_LINES, chdir: work, stdin_data: '')
       assert status.success?, output
       records = output.lines.map { |line| "#1 1.000000 debug space 3: erx_blk: #{line}" }
-      assert_equal 24, records.size, output
+      assert_equal 40, records.size, output
       assert_empty records.grep_v(Erx::Raspi4bShell::CARD_IDENTIFIED)
       fields = records.map { |record| Erx::Raspi4bShell::CARD_IDENTIFIED.match(record).named_captures }
       assert_equal [%w[high standard], %w[absent flushed off on],
-                    ['default speed (host)', 'default speed (restart)', 'high speed'],
+                    ['default speed (card)', 'default speed (host)', 'default speed (refused)',
+                     'default speed (restart)', 'high speed'],
                     %w[4194304], %w[13000000]],
                    %w[capacity cache timing sectors clock_hz].map { |name| fields.map { |found| found.fetch(name) }.uniq.sort }
     end

@@ -62,7 +62,7 @@ dropped when no request is in flight.
 
 -export([start_link/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
--export([card_line/2]).
+-export([card_line/2, default_speed_line/1]).
 
 -define(IRQ_LINE, 0).
 -define(MAX_WAITING, 64).
@@ -115,6 +115,7 @@ init(Spec) ->
     case try start(Spec) catch Class:Raised -> {error, {Class, Raised}} end of
         {ok, Started} ->
             log("~s", [card_line(Started#state.card, Started#state.clock)]),
+            ok = default_speed_log(Started#state.card),
             {ok, Started};
         {error, {high_speed, Reason}} ->
             log("the SD card failed at high speed: ~0P; the storage domain ends", [Reason, ?DEPTH]),
@@ -150,7 +151,40 @@ capacity_name(byte) -> "standard";
 capacity_name(block) -> "high".
 
 timing_name(high_speed) -> "high speed";
+timing_name({default, {Reason, _Why}}) -> io_lib:format("default speed (~s)", [Reason]);
 timing_name({default, Reason}) -> io_lib:format("default speed (~s)", [Reason]).
+
+default_speed_log(#{timing := Timing}) ->
+    case default_speed_line(Timing) of
+        none -> ok;
+        Line -> log("~s", [Line])
+    end.
+
+-doc """
+The start's second line when the card kept default speed for its own reason
+(erx_blk_sd_card's timing()): the input that decided it and the values the start read,
+so a board log says which test held the card at default speed. `none` for any other
+timing.
+""".
+-spec default_speed_line(erx_blk_sd_card:timing()) -> io_lib:chars() | none.
+default_speed_line({default, {card, {switch_function, Spec, Ccc}}}) ->
+    io_lib:format("SD card at default speed: no switch function, SCR SD_SPEC ~b and CSD command "
+                  "classes ~3.16.0Bh (needs SD_SPEC 1 or more and class 10)", [Spec, Ccc]);
+default_speed_line({default, {card, {check, Supply, {ok, Status}}}}) ->
+    io_lib:format("SD card at default speed: CMD6 check ~s; host 3.3 V supply ~b mA",
+                  [switch_fields(Status), Supply]);
+default_speed_line({default, {card, {check, Supply, {error, malformed}}}}) ->
+    io_lib:format("SD card at default speed: CMD6 check status malformed; host 3.3 V supply ~b mA",
+                  [Supply]);
+default_speed_line({default, {refused, Status}}) ->
+    io_lib:format("SD card at default speed: CMD6 set ~s", [switch_fields(Status)]);
+default_speed_line(_Timing) ->
+    none.
+
+switch_fields(#{current := Current, support := Support, function := Function, version := Version,
+                busy := Busy}) ->
+    io_lib:format("current ~b mA, group 1 support ~4.16.0Bh, function ~b, version ~b, "
+                  "group 1 busy ~4.16.0Bh", [Current, Support, Function, Version, Busy]).
 
 start(Spec) ->
     maybe

@@ -65,3 +65,22 @@ no_dma_memory_refused_before_the_device_test() ->
     erx_device:script(#{present => [?PRESENT]}),
     ?assertEqual(ignore, erx_blk_sd:init(#{})),
     ?assertEqual([], erx_device:calls()).
+
+%% A card kept at default speed for its own reason names the input and the values the start
+%% read; any other timing adds no line.
+default_speed_line_names_the_refusing_input_test() ->
+    Line = fun(Timing) -> lists:flatten(erx_blk_sd:default_speed_line(Timing)) end,
+    Board = #{current => 200, support => 16#8003, function => 1, version => 0, busy => 0},
+    ?assertEqual("SD card at default speed: CMD6 check current 200 mA, group 1 support 8003h, "
+                 "function 1, version 0, group 1 busy 0000h; host 3.3 V supply 196 mA",
+                 Line({default, {card, {check, 196, {ok, Board}}}})),
+    ?assertEqual("SD card at default speed: CMD6 check status malformed; host 3.3 V supply 800 mA",
+                 Line({default, {card, {check, 800, {error, malformed}}}})),
+    ?assertEqual("SD card at default speed: no switch function, SCR SD_SPEC 0 and CSD command "
+                 "classes 5B5h (needs SD_SPEC 1 or more and class 10)",
+                 Line({default, {card, {switch_function, 0, 16#5B5}}})),
+    ?assertEqual("SD card at default speed: CMD6 set current 200 mA, group 1 support 8003h, "
+                 "function 0, version 0, group 1 busy 0000h",
+                 Line({default, {refused, Board#{function := 0}}})),
+    [?assertEqual(none, erx_blk_sd:default_speed_line(T))
+     || T <- [high_speed, {default, host}, {default, restart}]].

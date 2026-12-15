@@ -1752,7 +1752,13 @@ timing: `high speed`, or `default speed` and why, `host` (bit 21
 clear, or a supply of 0), `restart` (the enable found set), `card` (no switch function,
 or a check that does not offer function 1 within the supply) or
 `refused`
-(a set that did not answer 1). The start's own data reads after the
+(a set that did not answer 1). For `card` and `refused` a second line
+names the input that decided it and the values the start read: the
+SCR's `SD_SPEC` and the CSD's command classes; the check's current,
+group 1 support word, function, data structure version and group 1 busy
+word (meaningful only at version 1), with the host's 3.3 V supply, or a
+check status that did not parse; or the set's same fields. A board log
+so says which input held the card at default speed. The start's own data reads after the
 switch, the SD status of the cache step above all, are the first
 transfers at the new clock, so they test the switch without a command
 of their own.

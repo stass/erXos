@@ -565,7 +565,7 @@ a_card_without_the_switch_function_is_not_asked_test() ->
     Spec0 = <<0:4, 0:4, 0:1, 3:3, 5:4, 1:1, 0:4, 0:1, 0:4, 0:1, 0:2, 0:1, 0:2, 0:32>>,
     ?assertEqual([], switches(#{timing => {high_speed, 800}, scr => Spec0})),
     {{identified, Card}, _, _, _} = run(#{timing => {high_speed, 800}, scr => Spec0}),
-    ?assertEqual({default, card}, maps:get(timing, Card)).
+    ?assertMatch({default, {card, {switch_function, 0, _Ccc}}}, maps:get(timing, Card)).
 
 the_check_decides_on_support_and_supply_test() ->
     Refused = [#{supported => false, current => 200, set => switch},
@@ -575,7 +575,9 @@ the_check_decides_on_support_and_supply_test() ->
                           Params = #{timing => {high_speed, 800}, hs => Hs},
                           ?assertEqual([{cmd, 6}], switches(Params)),
                           {{identified, Card}, Actions, _, _} = run(Params),
-                          ?assertEqual({default, card}, maps:get(timing, Card)),
+                          #{current := Current} = Hs,
+                          ?assertMatch({default, {card, {check, 800, {ok, #{current := Current}}}}},
+                                       maps:get(timing, Card)),
                           ?assertNot(lists:member(high_speed, Actions))
                   end, Refused),
     ?assertEqual([{cmd, 6}, {cmd, 6}],
@@ -585,14 +587,17 @@ the_check_decides_on_support_and_supply_test() ->
 a_set_the_card_refuses_stays_at_default_speed_test() ->
     Params = #{timing => {high_speed, 800}, hs => #{supported => true, current => 200, set => keep}},
     {{identified, Card}, Actions, _, _} = run(Params),
-    ?assertEqual({default, refused}, maps:get(timing, Card)),
+    ?assertMatch({default, {refused, #{function := 0, current := 200}}}, maps:get(timing, Card)),
     ?assertNot(lists:member(high_speed, Actions)),
     ?assertNot(lists:member({clock, 50000000}, Actions)).
 
 %% Identification with the reference card up to the Nth CMD6's issue: the state that
 %% waits for its answer, and the card.
 at_switch(N) ->
-    {S0, A0} = erx_blk_sd_card:start(#{cache => false, timing => {high_speed, 800}}),
+    at_switch(N, 800).
+
+at_switch(N, Supply) ->
+    {S0, A0} = erx_blk_sd_card:start(#{cache => false, timing => {high_speed, Supply}}),
     to_switch(S0, A0, card(#{}), N).
 
 to_switch(S, Actions, Card, N) ->
@@ -606,6 +611,23 @@ to_switch(S, Actions, Card, N) ->
             Left = case Step of {cmd, 6, _, _} -> N - 1; _ -> N end,
             to_switch(S1, Next, Card1, Left)
     end.
+
+%% The status the Pi 4's card answered to both CMD6s on the board (erxos-history
+%% bench-investigations/2026-12-14-sd-high-speed, logs/console-hs-1.trimmed.log): 200 mA,
+%% group 1 support 8003h (functions 0, 1 and 15), group 1's selection 1, version 0.
+-define(BOARD_STATUS, <<0, 200, 128, 1, 128, 1, 128, 1, 128, 1, 192, 1, 128, 3, 0, 0, 1, 0:47/unit:8>>).
+
+%% The board card's check offers high speed within a supply of 200 mA or more, and below it
+%% the card stays at default speed with the check's fields and the supply as the reason.
+the_board_cards_check_decides_on_the_supply_test() ->
+    {Check, _} = at_switch(1, 200),
+    ?assertMatch({_, [{issue, {cmd, 6, 16#80FFFFF1, {read, 64}}}]},
+                 erx_blk_sd_card:step(Check, {data, 16#900, ?BOARD_STATUS})),
+    {Short, _} = at_switch(1, 196),
+    ?assertMatch({_, [{issue, {cmd, 55, _}}]}, erx_blk_sd_card:step(Short, {data, 16#900, ?BOARD_STATUS})),
+    {{identified, Card}, _, _, _} = run(#{timing => {high_speed, 196}}),
+    ?assertMatch({default, {card, {check, 196, {ok, #{current := 200, support := 16#8003, function := 1}}}}},
+                 maps:get(timing, Card)).
 
 a_crc_error_on_either_status_block_refuses_the_card_test() ->
     Crc = {error, {interrupt, [data_crc, error_interrupt]}},
@@ -628,9 +650,22 @@ an_error_after_the_switch_is_a_failure_not_a_refusal_test() ->
     {Switched, [high_speed, {clock, 50000000}, {issue, {cmd, 55, _}}]} = erx_blk_sd_card:step(Set, Answer),
     ?assertMatch({_, [{fail, {app_status, timeout}}]}, erx_blk_sd_card:step(Switched, timeout)).
 
+%% A switch status laid out field by field as Physical Layer Table 4-13 (p.84-86) gives it,
+%% bit 511 first: the maximum current (511-496), the support words of groups 6 to 1
+%% (495-400), the function selections of groups 6 to 1 (399-376), the data structure
+%% version (375-368), the busy words of groups 6 to 1 (367-272) and 272 reserved bits. Every
+%% other group's word is filled with ones, so a field read one place off reads them.
+switch_block(Current, Support1, Function1, Version, Busy1) ->
+    <<Current:16, 16#FFFF:16, 16#FFFF:16, 16#FFFF:16, 16#FFFF:16, 16#FFFF:16, Support1:16,
+      16#F:4, 16#F:4, 16#F:4, 16#F:4, 16#F:4, Function1:4, Version:8,
+      16#FFFF:16, 16#FFFF:16, 16#FFFF:16, 16#FFFF:16, 16#FFFF:16, Busy1:16, 0:272>>.
+
 switch_status_test() ->
-    ?assertEqual({ok, #{current => 16#1234, supported => true, function => 16#F}},
-                 erx_blk_sd_card:switch_status(<<16#1234:16, 0:94, 1:1, 0:21, 16#F:4, 0:376>>)),
+    ?assertEqual({ok, #{current => 16#1234, support => 16#8002, function => 16#F, version => 1,
+                        busy => 16#4001}},
+                 erx_blk_sd_card:switch_status(switch_block(16#1234, 16#8002, 16#F, 1, 16#4001))),
+    ?assertEqual({ok, #{current => 200, support => 16#8003, function => 1, version => 0, busy => 0}},
+                 erx_blk_sd_card:switch_status(?BOARD_STATUS)),
     ?assertEqual({error, malformed}, erx_blk_sd_card:switch_status(<<0:504>>)),
     ?assertEqual({error, malformed}, erx_blk_sd_card:switch_status(nonsense)).
 
@@ -638,7 +673,9 @@ switch_status_test() ->
 a_card_without_class_10_is_not_asked_test() ->
     <<V:128>> = <<1:2, 0:6, 16#0E, 0, 16#32, 16#1B5:12, 9:4, 0:6, 0:4, 8191:22, 0:1,
                   1:1, 16#7F:7, 0:7, 0:1, 0:2, 2:3, 9:4, 0:1, 0:5, 0:4, 0:2, 0:2, 0:7, 1:1>>,
-    ?assertEqual([], switches(#{timing => {high_speed, 800}, csd => V})).
+    ?assertEqual([], switches(#{timing => {high_speed, 800}, csd => V})),
+    {{identified, Card}, _, _, _} = run(#{timing => {high_speed, 800}, csd => V}),
+    ?assertEqual({default, {card, {switch_function, 2, 16#1B5}}}, maps:get(timing, Card)).
 
 a_set_answer_of_any_shape_sets_the_enable_and_fails_test() ->
     {Set, _} = at_switch(2),
