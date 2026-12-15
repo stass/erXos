@@ -226,11 +226,6 @@ module Erx
       FirstStage.new(image: "#{stem}.raw", record: "#{stem}.provenance.json", receipt: "#{stem}.receipt.json")
     end
 
-    def self.board_image(name) = first_stage(name).image
-    def self.board_record(name) = first_stage(name).record
-
-    def board_image_path(name) = first_stage_files(name).image
-
     # Fiasco.first_stage(board) as absolute paths.
     def first_stage_files(board) = FirstStage.new(**self.class.first_stage(board).to_h.transform_values { |path| File.join(@build, path) })
 
@@ -426,8 +421,8 @@ module Erx
 
     # What a board's own bootstrap build reads: the build's (memo_key), and the policy
     # its audit judges by, config/provenance (the generation profile, the LLVM profile,
-    # the notices), which no pack re-reads for the board's record, as it re-audits the
-    # main build against provenance.json.
+    # the notices), so a change to the policy records the board's audit again rather
+    # than leave a record every later pack's fresh audit refuses as stale.
     def board_memo_key
       files = Dir.glob('config/provenance/**/*', base: @root).sort.select { |path| File.file?(File.join(@root, path)) }
       BuildMemo.key('build' => memo_key,

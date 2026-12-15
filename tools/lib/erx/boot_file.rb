@@ -54,9 +54,9 @@ module Erx
 
     # The file appears at output whole or not at all: it is written in a
     # private directory beside output and renamed over it. first_stage_sha256 is
-    # the hash of the first stage the image's receipt bound (Pack#build): the
-    # bytes read from first_stage are written only if they have it, so a first
-    # stage swapped on disk since the pack judged it is refused.
+    # the hash the caller took the first stage by, for an image the hash its
+    # receipt bound (Pack#build): the bytes read from first_stage are written only
+    # if they have it, so a first stage swapped on disk since is refused.
     def write(codec:, first_stage:, first_stage_sha256:, archive:, output:, output_root:)
       destination = File.expand_path(output)
       directory = OutputDirectory.prepare(root: output_root, path: File.dirname(destination))
@@ -105,7 +105,7 @@ module Erx
     # its own length, so a wrong input is refused here and not only at boot.
     def assemble(codec, first_stage:, first_stage_sha256:, archive:, temporary:)
       stage = BoundedFile.read(first_stage, maximum: FIRST_STAGE_MAX)
-      raise Error, 'the first stage is not the one its receipt names' unless Digest::SHA256.hexdigest(stage) == first_stage_sha256
+      raise Error, 'the first stage changed since its hash was taken' unless Digest::SHA256.hexdigest(stage) == first_stage_sha256
       File.open(archive, File::RDONLY | File::NONBLOCK | File::BINARY) do |input|
         raise Error, 'the archive input is not a regular file' unless input.stat.file?
 

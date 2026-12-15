@@ -77,10 +77,12 @@ class PackResourceTest < Minitest::Test
       pack = Erx::Pack.new(root: root, output_root: directory, codec: codec, planner: TinyLoads.new,
                            checker: tools.fetch('checker'), hasher: tools.fetch('hasher'), runner: runner,
                            provenance: ReceiptProvenance.new)
-      rows, records = pack.send(:snapshot, entries, partition: [], first_stage: first_stage, workspace: directory,
-                                                    budget: 1 << 20, build_kind: 'development')
+      rows, records, judged = pack.send(:snapshot, entries, partition: [], first_stage: first_stage, workspace: directory,
+                                                            budget: 1 << 20, build_kind: 'development')
       assert_equal ['system/file'], rows.map { |row| row.fetch('path') }
       assert_equal %w[board-first-stage system-file], records.map { |record| record.fetch('path') }
+      # The first stage is named by the hash the pack judged it by, which BootFile.write requires.
+      assert_equal({ 'path' => artifact, 'sha256' => Digest::SHA256.file(artifact).hexdigest }, judged)
     end
   end
 

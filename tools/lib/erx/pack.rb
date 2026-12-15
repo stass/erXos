@@ -63,8 +63,8 @@ module Erx
       directory = OutputDirectory.prepare(root: @output_root, path: File.dirname(destination))
       destination = File.join(directory, File.basename(destination))
       Dir.mktmpdir('.erx-pack-', File.dirname(destination)) do |workspace|
-        rows, records = snapshot(entries, partition: partition, first_stage: first_stage, workspace: workspace, budget: budget,
-                                          build_kind: build_kind)
+        rows, records, judged_stage = snapshot(entries, partition: partition, first_stage: first_stage, workspace: workspace,
+                                                        budget: budget, build_kind: build_kind)
         generated_path = @codec.fixed_bytes('system_manifest_path')
         notices_path = 'system/NOTICES'.b
         if rows.any? { |row| [generated_path, notices_path].include?(row.fetch('path')) }
@@ -118,10 +118,7 @@ module Erx
         report = { 'path' => destination, 'sha256' => hash, 'size' => size,
                    'entries' => rows.size, 'manifest' => checked.report, 'archive_room' => room.to_h,
                    'provenance' => context.provenance }
-        if first_stage
-          stage = File.expand_path(first_stage.fetch('artifact'), @root)
-          report['first_stage'] = { 'path' => stage, 'sha256' => @provenance.artifact_hash(stage) }.freeze
-        end
+        report['first_stage'] = judged_stage if judged_stage
         return report.freeze
       end
     rescue Errno::ENOENT, Errno::EACCES, Errno::ENOSPC, Errno::EISDIR => error
@@ -198,14 +195,20 @@ module Erx
 
         judged(file, records, build_kind: build_kind, budget: budget)
       end
-      if first_stage
-        raise Error, 'invalid first stage fields' unless first_stage.is_a?(Hash) && first_stage.keys.sort == %w[artifact receipt]
-
-        judged(first_stage, records, build_kind: build_kind, budget: budget)
-      end
-      [rows, records.values.sort_by { |record| record.fetch('path').b }.freeze]
+      judged_stage = first_stage && judged_first_stage(first_stage, records, build_kind: build_kind, budget: budget)
+      [rows, records.values.sort_by { |record| record.fetch('path').b }.freeze, judged_stage]
     rescue KeyError => error
       raise Error, "missing pack artifact field: #{error.key}"
+    end
+
+    # The first stage judged as an entry is (judged), named by its path and the hash its
+    # receipt bound, which BootFile.write requires of the bytes it reads.
+    def judged_first_stage(first_stage, records, build_kind:, budget:)
+      raise Error, 'invalid first stage fields' unless first_stage.is_a?(Hash) && first_stage.keys.sort == %w[artifact receipt]
+
+      judged(first_stage, records, build_kind: build_kind, budget: budget)
+      path = File.expand_path(first_stage.fetch('artifact'), @root)
+      { 'path' => path, 'sha256' => @provenance.artifact_hash(path) }.freeze
     end
 
     # The provenance records of file's artifact under its receipt, added to records,

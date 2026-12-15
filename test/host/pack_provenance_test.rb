@@ -159,7 +159,7 @@ class PackProvenanceTest < Minitest::Test
   # first stage swapped after its audit is not the image the receipt binds.
   def test_a_boards_first_stage_receipt_binds_its_own_image_and_audit
     resolver, _receipt, image, audit = fiasco_fixture
-    board_receipt, board_image, _board_audit = board_fiasco_fixture(resolver)
+    board_receipt, board_image, board_audit = board_fiasco_fixture(resolver)
     parsed = JSON.parse(File.read(board_receipt))
     [parsed.merge('audit' => reference(audit)), parsed.merge('artifact' => reference(image))].each do |mixed|
       File.write(board_receipt, JSON.generate(mixed))
@@ -175,7 +175,32 @@ class PackProvenanceTest < Minitest::Test
     assert_match(/stale or incomplete/, error.message)
     File.write(board_image, 'another first stage')
     resolver.instance_variable_set(:@catalog, build_catalog)
-    assert_raises(Erx::Error) { resolver.resolve(receipt: board_receipt, artifact: board_image, build_kind: 'development') }
+    error = assert_raises(Erx::Error) { resolver.resolve(receipt: board_receipt, artifact: board_image, build_kind: 'development') }
+    assert_match(/hash differs/, error.message)
+    # A receipt rewritten for the swapped image still names an image the audit did not replay.
+    resolver.board_results = { 'raspi4b' => JSON.parse(File.read(board_audit)) }
+    File.write(board_receipt, JSON.generate(parsed.merge('artifact' => reference(board_image))))
+    resolver.instance_variable_set(:@catalog, build_catalog)
+    error = assert_raises(Erx::Error) { resolver.resolve(receipt: board_receipt, artifact: board_image, build_kind: 'development') }
+    assert_match(/does not bind the checked final image/, error.message)
+  end
+
+  # Seeded faults: a first stage is vouched for only by its own Fiasco receipt, so a
+  # receipt of another kind that names it, one that attributes it to code with no audit
+  # or one that hands it the main build's audit through a component, is refused.
+  def test_a_first_stage_takes_no_receipt_but_its_fiasco_one
+    resolver, receipt, _image, _audit = fiasco_fixture
+    _board_receipt, board_image, _board_audit = board_fiasco_fixture(resolver)
+    compiled = write('compiled.json', JSON.generate('version' => 1, 'kind' => 'compiled', 'artifact' => reference(board_image),
+                                                    'sources' => [reference(@source)]))
+    assembled = write('assembled.json', JSON.generate('version' => 1, 'kind' => 'assembled', 'artifact' => reference(board_image),
+                                                      'components' => [reference(receipt)], 'producer' => reference(@source)))
+    resolver.instance_variable_set(:@catalog, build_catalog)
+    [compiled, assembled].each do |other|
+      error = assert_raises(Erx::Error) { resolver.resolve(receipt: other, artifact: board_image, build_kind: 'development') }
+      assert_match(/only by its Fiasco receipt/, error.message)
+    end
+    assert_nil resolver.audited_builds
   end
 
   def test_a_fiasco_gpl_source_outside_the_closed_table_is_refused

@@ -324,9 +324,11 @@ module Erx
     # complete and judged that image, the one the machine boots.
     def record_receipt(report)
       stage = @plan.first_stage
-      unless report.fetch('state') == 'complete' &&
-             report.fetch('image').fetch('artifact').fetch('path') == File.join('build/fiasco', stage.image)
+      unless report.fetch('state') == 'complete'
         raise Error, "cannot record an incomplete Fiasco build receipt: unresolved #{report.fetch('unresolved', []).first(3).inspect}"
+      end
+      unless report.fetch('image').fetch('artifact').fetch('path') == File.join('build/fiasco', stage.image)
+        raise Error, "cannot record an audit of another image as the receipt of build/fiasco/#{stage.image}"
       end
       @inputs.verify if @inputs
       audit_bytes = self.class.canonical_report(report)
@@ -369,6 +371,8 @@ module Erx
       raise Error, 'Fiasco source checking has not completed' unless @audit_complete && @inputs
       return @checked_catalog if @checked_catalog
       @inputs.verify
+      raise Error, 'only an audit of a first stage has an input catalog' unless @plan.first_stage
+
       fixed = [*@plan.first_stage.to_h.values.map { |path| File.join('build/fiasco', path) }, 'build/fiasco/inputs/RECORD.json']
       external_notices = @external.values.flat_map { |entry| entry.fetch('notices').map { |notice| notice.fetch('path') } }
       fixed.each { |path| read(File.join(@root, path)) }

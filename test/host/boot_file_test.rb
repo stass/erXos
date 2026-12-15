@@ -93,7 +93,7 @@ class BootFileTest < Minitest::Test
       Erx::BootFile.write(codec: @codec, first_stage: stage, first_stage_sha256: judged, archive: archive, output: output,
                           output_root: @directory)
     end
-    assert_match(/first stage is not the one its receipt names/, error.message)
+    assert_match(/first stage changed since its hash was taken/, error.message)
     refute File.exist?(output)
     assert_empty Dir.children(@directory).select { |name| name.start_with?('.erx-boot-') }
   end

@@ -229,9 +229,15 @@ module Erx
       raise Error, 'unsupported build receipt version' unless receipt.is_a?(Hash) && receipt['version'] == 1
       if receipt['kind'] == 'fiasco'
         exact_keys(receipt, %w[version kind artifact audit])
-        fiasco_board = fiasco_first_stage(receipt)
+        fiasco_board = fiasco_build_of(receipt)
       end
       output = checked_file(receipt.fetch('artifact'))
+      # A first stage's one voucher is its build's fresh audit, so no other kind of
+      # receipt may name one, whether to attribute it without an audit or to hand it
+      # another build's audit through a component.
+      if receipt.fetch('kind') != 'fiasco' && fiasco_first_stage?(output.fetch('path'))
+        raise Error, 'a Fiasco first stage is vouched for only by its Fiasco receipt'
+      end
       case receipt.fetch('kind')
       when 'assembled'
         exact_keys(receipt, %w[version kind artifact components producer])
@@ -286,15 +292,25 @@ module Erx
     # build's, nil, or a board's own bootstrap's, each by the fixed paths of its image
     # and its audit, so a receipt can neither pair one build's image with another's
     # audit nor name a file outside them.
-    def fiasco_first_stage(receipt)
-      require_relative 'fiasco'
-      builds = [nil, *Fiasco::BOARD_BOOTSTRAPS.keys].select do |board|
+    def fiasco_build_of(receipt)
+      builds = fiasco_builds.select do |board|
         stage = Fiasco.first_stage(board)
         fixed_fiasco_path?(receipt.fetch('artifact'), stage.image) && fixed_fiasco_path?(receipt.fetch('audit'), stage.record)
       end
       raise Error, 'Fiasco receipts require the fixed backend artifact and audit paths' unless builds.size == 1
 
       builds.first
+    end
+
+    # Every Fiasco build that has a first stage: the main one, nil, and each board's own.
+    def fiasco_builds
+      require_relative 'fiasco'
+      [nil, *Fiasco::BOARD_BOOTSTRAPS.keys]
+    end
+
+    # Whether path, a checked artifact, is the first stage of a Fiasco build.
+    def fiasco_first_stage?(path)
+      fiasco_builds.any? { |board| path == File.join(@root, 'build/fiasco', Fiasco.first_stage(board).image) }
     end
 
     def fixed_fiasco_path?(reference, relative)
@@ -304,7 +320,7 @@ module Erx
       declared == expected && File.realpath(declared) == expected
     end
 
-    # Resolves a Fiasco receipt of board's first stage (fiasco_first_stage) through a
+    # Resolves a Fiasco receipt of board's first stage (fiasco_build_of) through a
     # fresh audit of that build, which must equal the record the receipt binds and
     # have replayed the image the receipt names; the audit's sources are attributed.
     def resolve_fiasco(receipt, board:, records:, build_kind:)

@@ -73,7 +73,7 @@ class LicenseSeedTest < Minitest::Test
                                                       platform: platform, medium: Erx::ProductionImage::MediumKind.published)
     fiasco = Erx::Fiasco.new(root: ROOT, runner: @runner, compiler: @compiler)
     assert_equal fiasco.first_stage_path(platform), built.first_stage
-    assert_equal fiasco.board_image_path('raspi4b'), built.first_stage
+    assert_equal fiasco.first_stage_files('raspi4b').image, built.first_stage
   end
 
   def test_a_qemu_medium_with_a_file_recorded_under_gpl_added_is_refused
