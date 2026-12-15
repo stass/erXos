@@ -7,4 +7,5 @@ item(id: :bench_sd_poll_hs_bench_row, title: "the polled-sector, high-speed erl.
     ~/erxos-history/bench-investigations/2026-12-14-sd-poll-hs/README.md (erxos-history commit 451e1b38).
     """).
   see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+  closed(as: :done, note: "the row ran with polled sectors and high speed together: erl.kv-fsync 18.61 ms [18.35 .. 18.87] on three boots (~/erxos-history/bench/2026-12-15-sd-high-speed/README.md, erxos-history commit 4bddb32f)").
 }
