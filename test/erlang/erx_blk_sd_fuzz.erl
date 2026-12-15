@@ -314,7 +314,9 @@ interrupt() ->
 %% Random answers, good-looking and malformed, until identification ends;
 %% it must end with one terminal action within the bound or keep asking.
 identification() ->
-    {S, Actions} = ?C:start(#{cache => rand:uniform(2) =:= 1}),
+    {S, Actions} = ?C:start(#{cache => rand:uniform(2) =:= 1,
+                              timing => lists:nth(rand:uniform(3), [{high_speed, 800}, {default, host},
+                                                                    {default, restart}])}),
     walk_identification(Actions, S, 60).
 
 walk_identification(Actions, S, Left) ->
@@ -385,7 +387,7 @@ transfer() ->
 walk_transfer(_T, 0) ->
     refused;
 walk_transfer(T, Left) ->
-    Event = case rand:uniform(11) of
+    Event = case rand:uniform(12) of
                 1 -> {start, rand:uniform(12000)};
                 2 -> {tick, rand:uniform(40000)};
                 3 -> {command_complete, word()};
@@ -395,6 +397,7 @@ walk_transfer(T, Left) ->
                 7 -> buffer_write_ready;
                 8 -> buffer_read_ready;
                 9 -> {polled, polled_block()};
+                10 -> space;
                 _ -> {command_complete, 16#900}
             end,
     {T1, Actions} = ?H:step(T, Event),

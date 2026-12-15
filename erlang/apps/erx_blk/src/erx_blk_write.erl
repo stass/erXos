@@ -84,6 +84,8 @@
 -define(SD_EXT_ADDRESS_SHIFT, 9).
 -define(SD_EXT_LENGTH, 16#1FF).
 -define(SD_PE_CACHE_ENABLE, 260).
+-define(SD_SWITCH_CHECK, 16#00FFFFF1).
+-define(SD_SWITCH_SET, 16#80FFFFF1).
 -define(SD_PE_FLUSH_CACHE, 261).
 
 %% One SD command as the controller issues it: the argument, the cmdtm word, the
@@ -214,11 +216,12 @@ header(Type, Sector) ->
 %% is R1 followed by busy on DAT0 (Physical Layer 4.9, p.125-128; the command
 %% list, 4.7.4, p.105-114). Any other command is refused: the reads, the writes
 %% and CMD13 are built only by sd_read_command/4, sd_write_command/4 and
-%% sd_status_command/1 below. sd_argument/3 fixes the arguments of the two
+%% sd_status_command/1 below. sd_argument/3 fixes the arguments of the three
 %% commands whose argument changes what the card keeps.
 sd_table({cmd, 0}) -> {ok, none, none};
 sd_table({cmd, 2}) -> {ok, r2, none};
 sd_table({cmd, 3}) -> {ok, r1, none};
+sd_table({cmd, 6}) -> {ok, r1, {read, 64}};
 sd_table({cmd, 7}) -> {ok, r1b, none};
 sd_table({cmd, 8}) -> {ok, r1, none};
 sd_table({cmd, 9}) -> {ok, r2, none};
@@ -232,6 +235,9 @@ sd_table({acmd, 41}) -> {ok, r3, none};
 sd_table({acmd, 51}) -> {ok, r1, {read, 8}};
 sd_table(_Command) -> refused.
 
+%% CMD6 only checks or sets group 1's function 1, high speed, and keeps every other
+%% group (argument 0x00FFFFF1 or 0x80FFFFF1; Physical Layer 4.3.10, p.78-80), so no
+%% step can change the command system, driver strength or power limit.
 %% CMD16 sets the block length to 512 and nothing else (Physical Layer 4.3.2,
 %% p.52). CMD49 makes only the cache rule's writes of the Performance
 %% Enhancement register set (Physical Layer 5.7.2.2, p.249; Table 5-30,
@@ -241,6 +247,8 @@ sd_table(_Command) -> refused.
 %% erx_blk_sd_card's decision, from the option and what the card reports.
 sd_argument({cmd, 16}, Arg, none) ->
     Arg =:= ?SD_BLOCK;
+sd_argument({cmd, 6}, Arg, {read, 64}) ->
+    Arg =:= ?SD_SWITCH_CHECK orelse Arg =:= ?SD_SWITCH_SET;
 sd_argument({cmd, 49}, Arg, {write, <<Value, Rest/binary>>}) ->
     Offset = (Arg bsr ?SD_EXT_ADDRESS_SHIFT) band (?SD_BLOCK - 1),
     Arg band (?SD_EXT_MIO bor ?SD_EXT_MASK_WRITE bor ?SD_EXT_LENGTH) =:= 0

@@ -28,14 +28,28 @@ setting. Every event is one of:
   a missed step deadline, a reset that did not clear), Detail a fixed term.
 
 The actions are `{issue, Step}`, `{reset, cmd | dat}`, `{wait, Ms}`,
-`{bus_width, 4}`, `{clock, Hz}`, and at the end exactly one of
-`{identified, Card}` or `{refuse, {Phase, Detail}}`. A step names the
+`{bus_width, 4}`, `{clock, Hz}`, `high_speed` (the controller's high-speed
+enable), and at the end exactly one of `{identified, Card}`,
+`{refuse, {Phase, Detail}}` or `{fail, {Phase, Detail}}`. A step names the
 command and its full argument: `{cmd | acmd, Index, Argument}`, or with a
 data block `{cmd | acmd, Index, Argument, {read, Bytes}}` or
 `{cmd, 49, Argument, {write, Block}}`. The sequence is the design's step 4 to
 6 of the start sequence, in FreeBSD's order: CMD0, CMD8, the ACMD41 inquiry,
 CMD0 and CMD8 again, the ACMD41 loop, CMD2, CMD3, CMD9, CMD7, CMD16 on a
-standard-capacity card, ACMD51, ACMD6, ACMD13 and the cache rule.
+standard-capacity card, ACMD51, ACMD6, CMD6's check and set where high speed
+may run, ACMD13 and the cache rule.
+
+High speed (design, "High speed" and "When high speed fails"): the start's
+`timing` says whether the controller allows it and within what supply; the
+card takes it when its SCR and CSD offer the switch function and CMD6's check
+offers group 1's function 1 within that supply, and runs at it when the set
+answers function 1, which the actions `high_speed` and `{clock, 50000000}`
+follow. A card that does not offer it, or whose set keeps its function, stays
+at default speed; a data CRC error on either CMD6's status block refuses the
+card, which needs a power cycle. Once the set has been sent and the switch
+taken, or its answer failed, every end but identification is `{fail, _}`, so
+the device process ends and its restart, finding the enable set, runs at
+default speed. The card's `timing` says which it ran at and why.
 
 Everything the card sent is untrusted: a response of the wrong shape, an
 R1 with an error bit, a register that does not parse or a card that
@@ -45,7 +59,7 @@ and the card's integers, never an atom made from its data.
 
 -export([start/1, step/2, phase/1, flush_step/1, poll_step/1]).
 -export([r1/1, r1_errors/1, r2/1, r3/1, r6/1, r7/1, csd/1, admit/2, scr/1,
-         sd_status/1, general_information/1, performance_enhancement/1]).
+         sd_status/1, switch_status/1, general_information/1, performance_enhancement/1]).
 -export([r1_error_mask/0]).
 
 -export_type([state/0, event/0, action/0, step/0, card/0, csd/0, reason/0]).
@@ -75,6 +89,14 @@ and the card's integers, never an atom made from its data.
 -define(CMD0_WAIT_MS, 1).
 -define(BLOCK, 512).
 -define(DEFAULT_SPEED_HZ, 25000000).
+-define(HIGH_SPEED_HZ, 50000000).
+%% CMD6, the switch function (Physical Layer 4.3.10, p.78-86): the check (mode 0) and the
+%% set (mode 1) of group 1's function 1, high speed, every other group 0xF, kept; its
+%% 64-byte status; command class 10, the switch class, bit 10 of the CSD's CCC.
+-define(SWITCH_CHECK, 16#00FFFFF1).
+-define(SWITCH_SET, 16#80FFFFF1).
+-define(SWITCH_BYTES, 64).
+-define(CCC_SWITCH, 16#400).
 %% Extension registers (Physical Layer 5.7): the General Information is at
 %% function 0, page 0, at most 1024 bytes; the Performance Enhancement
 %% function's standard code is 0002h (Table 5-27, p.261); Cache Enable and
@@ -93,7 +115,11 @@ and the card's integers, never an atom made from its data.
                | send_csd | select | blocklen | app_scr | scr | app_bus | bus
                | app_status | sd_status | gi_page0 | gi_page1 | pe_read
                | flush_write | flush_poll | disable_write | disable_check
-               | enable_write | enable_check | finished.
+               | enable_write | enable_check | switch_check | switch_set | finished.
+%% The timing the start may try, from the controller (erx_blk_sd_host:timing/3): high speed
+%% within a supply in mA, or default speed and the reason; and the timing a card ran at.
+-type attempt() :: {high_speed, pos_integer()} | {default, host | restart}.
+-type timing() :: high_speed | {default, host | restart | card | refused}.
 -type step() :: {cmd | acmd, 0..63, 0..16#FFFFFFFF}
               | {cmd | acmd, 0..63, 0..16#FFFFFFFF, {read, pos_integer()}}
               | {cmd, 49, 0..16#FFFFFFFF, {write, binary()}}.
@@ -104,18 +130,18 @@ and the card's integers, never an atom made from its data.
                   rca := 1..16#FFFF, ocr := 0..16#FFFFFFFF,
                   cid := non_neg_integer(), csd := csd(),
                   cmd8 := echoed | timeout, cache := cache(),
-                  pe := none | {0..15, 0..16#1FFFF}}.
+                  pe := none | {0..15, 0..16#1FFFF}, timing := timing()}.
 %% The cache as the start left it: absent, a card without one; off, found off and
 %% left off; flushed, found on, flushed and turned off; on, turned on, or found on
 %% and flushed and kept on, only when wanted and reported by both the SD status and
 %% the register set. A card whose start flush does not finish is refused.
 -type cache() :: absent | off | flushed | on.
 -type action() :: {issue, step()} | {reset, cmd | dat} | {wait, pos_integer()}
-                | {bus_width, 4} | {clock, pos_integer()}
-                | {identified, card()} | {refuse, reason()}.
--type csd() :: #{structure := 0, read_bl_len := 0..15, c_size := 0..16#FFF,
+                | {bus_width, 4} | {clock, pos_integer()} | high_speed
+                | {identified, card()} | {refuse, reason()} | {fail, reason()}.
+-type csd() :: #{structure := 0, ccc := 0..16#FFF, read_bl_len := 0..15, c_size := 0..16#FFF,
                  c_size_mult := 0..7}
-             | #{structure := 1, read_bl_len := 0..15, c_size := 0..16#3FFFFF}.
+             | #{structure := 1, ccc := 0..16#FFF, read_bl_len := 0..15, c_size := 0..16#3FFFFF}.
 
 %% What identification has learnt so far. cmd8 is the first CMD8's answer,
 %% which the second must repeat; extension_registers is the SCR's CMD48 and
@@ -135,18 +161,24 @@ and the card's integers, never an atom made from its data.
              pe :: undefined | {0..15, 0..16#1FFFF},
              extension_registers = false :: boolean(),
              polls = 0 :: non_neg_integer(),
-             wanted = false :: boolean()}).
+             wanted = false :: boolean(),
+             spec = 0 :: 0..15,
+             attempt = {default, host} :: attempt(),
+             timing = {default, host} :: timing(),
+             switched = false :: boolean()}).
 -opaque state() :: #id{}.
 
 %%% Identification
 
 -doc """
 The first state and actions of identification: CMD0. `cache` is the option,
-whether the card's cache is wanted on.
+whether the card's cache is wanted on; `timing` the timing the controller lets
+the start try (erx_blk_sd_host:timing/3).
 """.
--spec start(#{cache := boolean()}) -> {state(), [action()]}.
-start(#{cache := Wanted}) when is_boolean(Wanted) ->
-    {#id{wanted = Wanted}, [{issue, cmd(0, 0)}]}.
+-spec start(#{cache := boolean(), timing := attempt()}) -> {state(), [action()]}.
+start(#{cache := Wanted, timing := Try}) when is_boolean(Wanted) ->
+    Timing = case Try of {high_speed, _} -> {default, card}; Default -> Default end,
+    {#id{wanted = Wanted, attempt = Try, timing = Timing}, [{issue, cmd(0, 0)}]}.
 
 -doc "The phase identification is in, which a refusal and the log name.".
 -spec phase(state()) -> phase().
@@ -163,6 +195,14 @@ step(#id{phase = finished} = S, _Event) ->
 step(#id{phase = Phase} = S, timeout) when Phase =:= if_cond_1;
                                            Phase =:= if_cond_2 ->
     cmd8_answer(S, timeout);
+step(#id{phase = Phase} = S, {error, {interrupt, Names}} = Error) when Phase =:= switch_check;
+                                                                     Phase =:= switch_set ->
+    case lists:member(data_crc, Names) of
+        true -> refuse(S, needs_power_cycle);
+        false -> set_failed(S, Error)
+    end;
+step(#id{phase = switch_set} = S, Event) when Event =:= timeout; element(1, Event) =:= error ->
+    set_failed(S, Event);
 step(#id{} = S, timeout) ->
     refuse(S, timeout);
 step(#id{} = S, {error, Detail}) ->
@@ -238,7 +278,8 @@ answer(#id{phase = scr} = S, {data, R1, Bytes}) ->
     with_r1(S, R1, fun(S1) ->
                            case scr(Bytes) of
                                {ok, #{four_bit := true} = Scr} ->
-                                   app(S1#id{extension_registers = maps:get(extension_registers, Scr)},
+                                   app(S1#id{extension_registers = maps:get(extension_registers, Scr),
+                                             spec = maps:get(spec, Scr)},
                                        app_bus);
                                {ok, _} -> refuse(S1, no_four_bit_bus);
                                {error, Why} -> refuse(S1, {scr, Why})
@@ -248,9 +289,28 @@ answer(#id{phase = app_bus} = S, {response, R1}) ->
     with_r1(S, R1, fun(S1) -> issue(S1, bus, [], acmd(6, 2)) end);
 answer(#id{phase = bus} = S, {response, R1}) ->
     with_r1(S, R1, fun(S1) ->
-                           {S2, Actions} = app(S1, app_status),
+                           {S2, Actions} = switch_or_status(S1),
                            {S2, [{bus_width, 4}, {clock, ?DEFAULT_SPEED_HZ} | Actions]}
                    end);
+answer(#id{phase = switch_check} = S, {data, R1, Bytes}) ->
+    with_r1(S, R1, fun(S1) ->
+                           case offers_high_speed(S1, switch_status(Bytes)) of
+                               true -> issue(S1, switch_set, [], cmd(6, ?SWITCH_SET, {read, ?SWITCH_BYTES}));
+                               false -> app(S1, app_status)
+                           end
+                   end);
+answer(#id{phase = switch_set} = S, {data, R1, Bytes}) when ?IS_WORD(R1) ->
+    case {r1_errors(R1), switch_status(Bytes)} of
+        {{ok, 0}, {ok, #{function := 1}}} ->
+            {S2, Actions} = app(S#id{timing = high_speed, switched = true}, app_status),
+            {S2, [high_speed, {clock, ?HIGH_SPEED_HZ} | Actions]};
+        {{ok, 0}, {ok, #{function := _Kept}}} ->
+            app(S#id{timing = {default, refused}}, app_status);
+        {{ok, 0}, {error, Why}} ->
+            set_failed(S, {switch_status, Why});
+        {{ok, _Errors}, _Status} ->
+            set_failed(S, {r1, R1})
+    end;
 answer(#id{phase = app_status} = S, {response, R1}) ->
     with_r1(S, R1, fun(S1) -> issue(S1, sd_status, [], acmd(13, 0, {read, 64})) end);
 answer(#id{phase = sd_status} = S, {data, R1, Bytes}) ->
@@ -300,6 +360,34 @@ answer(#id{phase = enable_check} = S, {data, R1, Bytes}) ->
             end);
 answer(#id{} = S, Event) ->
     refuse(S, {unexpected, shape(Event)}).
+
+%% After ACMD6, the switch's check when the controller lets the start try high speed and
+%% the card takes the switch function: SCR version 1.10 or later and command class 10
+%% (design, "High speed", inputs 1 to 3); otherwise ACMD13 at default speed.
+switch_or_status(#id{attempt = {high_speed, _}, spec = Spec, csd = #{ccc := Ccc}} = S)
+  when Spec >= 1, Ccc band ?CCC_SWITCH =/= 0 ->
+    issue(S, switch_check, [], cmd(6, ?SWITCH_CHECK, {read, ?SWITCH_BYTES}));
+switch_or_status(S) ->
+    app(S, app_status).
+
+%% Input 4: the check offers group 1's function 1, would switch to it, and its current is
+%% not 0 and within the host's supply.
+offers_high_speed(#id{attempt = {high_speed, Supply}}, {ok, #{supported := true, function := 1,
+                                                        current := Current}}) ->
+    Current > 0 andalso Current =< Supply;
+offers_high_speed(_S, _Status) ->
+    false.
+
+%% The set was sent and its answer failed (an error bit, a timeout, a status that does not
+%% parse; a data CRC error is a refusal above): the card's functions are unknown, so the
+%% controller's high-speed enable is set before the failure, and the restart the failure
+%% brings reads it set and runs at default speed, sending no CMD6 (design, "When high
+%% speed fails").
+set_failed(#id{phase = switch_set} = S, Detail) ->
+    {S1, [Fail]} = refuse(S#id{switched = true}, Detail),
+    {S1, [high_speed, Fail]};
+set_failed(S, Detail) ->
+    refuse(S, Detail).
 
 %% CMD8's answer, echoed or timed out. The first sets the card's kind and
 %% the second must agree with it. A timeout needs the command and data line
@@ -391,9 +479,14 @@ with_r1(#id{illegal_ok = Excused} = S, R1, Next) ->
 identified(#id{fit = Fit, rca = Rca, ocr = Ocr, cid = Cid, csd = Csd, cmd8 = Cmd8} = S, Cache) ->
     Pe = case S#id.pe of undefined -> none; Set -> Set end,
     Card = Fit#{rca => Rca, ocr => Ocr, cid => Cid, csd => Csd, cmd8 => Cmd8, cache => Cache,
-                pe => Pe},
+                pe => Pe, timing => S#id.timing},
     {S#id{phase = finished}, [{identified, Card}]}.
 
+%% Every end but identified/2: a refusal, or, once the start has set the controller's
+%% high-speed enable, a failure, so the device process ends and its restart reaches a
+%% start at default speed (design, "When high speed fails").
+refuse(#id{phase = Phase, switched = true} = S, Detail) ->
+    {S#id{phase = finished}, [{fail, {Phase, Detail}}]};
 refuse(#id{phase = Phase} = S, Detail) ->
     {S#id{phase = finished}, [{refuse, {Phase, Detail}}]}.
 
@@ -404,6 +497,7 @@ app(#id{rca = Rca} = S, Next) ->
     issue(S, Next, [], cmd(55, Rca bsl 16)).
 
 cmd(Index, Arg) -> {cmd, Index, Arg}.
+cmd(Index, Arg, Data) -> {cmd, Index, Arg, Data}.
 acmd(Index, Arg) -> {acmd, Index, Arg}.
 acmd(Index, Arg, Data) -> {acmd, Index, Arg, Data}.
 
@@ -531,18 +625,19 @@ r7(_) ->
 %%% Registers
 
 -doc """
-The CSD's fields the admission reads, from r2/1's 128 bits: structure 0
+The CSD's fields the admission and the high-speed check read, from r2/1's 128 bits, the
+command classes (CCC, bits 95-84) among them: structure 0
 (Physical Layer 5.3.2, p.226-231) or structure 1 (5.3.3, p.233-235). Any
 other structure, SDUC's included, is refused.
 """.
 -spec csd(term()) -> {ok, csd()} | {error, {csd_structure, 2..3} | malformed}.
 csd(Raw) when is_integer(Raw), Raw >= 0, Raw < 1 bsl 128 ->
     case <<Raw:128>> of
-        <<0:2, _:42, ReadBlLen:4, _:6, CSize:12, _:12, CSizeMult:3, _:47>> ->
-            {ok, #{structure => 0, read_bl_len => ReadBlLen, c_size => CSize,
+        <<0:2, _:30, Ccc:12, ReadBlLen:4, _:6, CSize:12, _:12, CSizeMult:3, _:47>> ->
+            {ok, #{structure => 0, ccc => Ccc, read_bl_len => ReadBlLen, c_size => CSize,
                    c_size_mult => CSizeMult}};
-        <<1:2, _:42, ReadBlLen:4, _:10, CSize:22, _:48>> ->
-            {ok, #{structure => 1, read_bl_len => ReadBlLen, c_size => CSize}};
+        <<1:2, _:30, Ccc:12, ReadBlLen:4, _:10, CSize:22, _:48>> ->
+            {ok, #{structure => 1, ccc => Ccc, read_bl_len => ReadBlLen, c_size => CSize}};
         <<Structure:2, _:126>> ->
             {error, {csd_structure, Structure}}
     end;
@@ -600,6 +695,21 @@ p.130): the bus width, bits 511-510, and cache support, bit 330
 sd_status(<<BusWidth:2, _:179, Cache:1, _:330>>) ->
     {ok, #{bus_width => BusWidth, cache => Cache =:= 1}};
 sd_status(_) ->
+    {error, malformed}.
+
+-doc """
+CMD6's 64-byte switch status (Physical Layer 4.3.10.4, Table 4-13, p.84-86),
+the fields the high-speed decision reads: the maximum current in mA under the
+selection, bits 511-496; whether group 1 supports function 1, bit 401; and
+the function group 1 would switch to (the check) or has switched to (the
+set), bits 379-376, 0xF for an invalid selection.
+""".
+-spec switch_status(term()) -> {ok, #{current := 0..16#FFFF, supported := boolean(),
+                                      function := 0..15}}
+                                   | {error, malformed}.
+switch_status(<<Current:16, _:94, Supported:1, _:21, Function:4, _:376>>) ->
+    {ok, #{current => Current, supported => Supported =:= 1, function => Function}};
+switch_status(_) ->
     {error, malformed}.
 
 -doc """

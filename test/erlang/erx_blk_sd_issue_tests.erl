@@ -136,7 +136,7 @@ fed(Plan, Regs) ->
     {T2, []} = erx_blk_sd_host:step(T1, {command_complete, 16#900}),
     erx_device:script(#{}),
     T3 = lists:foldl(fun(Index, T) ->
-                             {Next, [{write_block, Index}]} = erx_blk_sd_host:step(T, buffer_write_ready),
+                             {Next, [{write_block, Index} | _]} = erx_blk_sd_host:step(T, space),
                              ok = ?W:sd_feed(Regs, Plan, Index),
                              Next
                      end, T2, lists:seq(0, Count - 1)),

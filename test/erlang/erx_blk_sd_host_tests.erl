@@ -181,7 +181,8 @@ an_event_at_the_answer_bound_finds_it_decided_test() ->
 a_data_timeout_fails_the_write_at_once_test() ->
     {Issued, [{issue, transfer}]} = ?H:step(request(write, 0, 1024), {start, 0}),
     {Moving, []} = ?H:step(Issued, {command_complete, 0}, 10),
-    {Writing, [{write_block, 0}]} = ?H:step(Moving, buffer_write_ready, 20),
+    {Waiting, [await_space]} = ?H:step(Moving, buffer_write_ready, 20),
+    {Writing, [{write_block, 0}, await_space]} = ?H:step(Waiting, space, 20),
     [Timeout] = ?H:decode(?ERX_HW_SDHCI_INTERRUPT_DATA_TIMEOUT_MASK bor ?ERX_HW_SDHCI_INTERRUPT_ERROR_MASK),
     {Done, [{fail, {interrupt, data_timeout}}]} = ?H:step(Writing, Timeout, 1500),
     ?assertEqual(none, ?H:deadline(Done)).
@@ -214,7 +215,7 @@ deadlines_below_the_callers_test() ->
 alphabet() ->
     [{command_complete, 16#900}, {command_complete, 16#E00}, {command_complete, 1 bsl 19},
      {command_complete, 1 bsl 31}, {command_complete, -1},
-     buffer_read_ready, buffer_write_ready,
+     buffer_read_ready, buffer_write_ready, space,
      {transfer_complete, 16#900}, {transfer_complete, 16#80000900},
      {transfer_complete, 16#80080900}, {transfer_complete, 1 bsl 33},
      {error, data_crc}, {error, auto_cmd}, {tick, ?ISSUED + 100}, {tick, ?ISSUED + ?LATE_MS},
@@ -236,7 +237,12 @@ oracle(_Shape, command, {command_complete, R1}) ->
         false -> fail
     end;
 oracle({read, _, _, _Moved}, block, buffer_read_ready) -> {continue, [read_block]};
-oracle({write, _, _, Moved}, block, buffer_write_ready) -> {continue, [{write_block, Moved}]};
+%% A write's block goes in only at space, Buffer Write Enable read set; its interrupt only
+%% asks for the read, and one after the last block is ignored (Host Controller 1.7).
+oracle({write, _, _, _Moved}, block, buffer_write_ready) -> {stay, [await_space]};
+oracle({write, Count, _, Moved}, block, space) ->
+    {continue, [{write_block, Moved} | [await_space || Moved + 1 < Count]]};
+oracle({write, Count, _, Count}, transfer, buffer_write_ready) -> {stay, []};
 oracle({Op, Count, Last, _}, transfer, {transfer_complete, Auto}) ->
     %% Auto CMD12 runs only after more than one block; out of range alone
     %% is no error on a CMD18 that ended at the last sector (p.52).
@@ -291,6 +297,10 @@ visit(T, {Op, Count, Last} = Shape, [What | Rest] = Script, Moved, Path, Ticks, 
         {fail, [{fail, _}]} ->
             ?assertEqual(done, ?H:phase(T1)),
             1;
+        {{stay, Expected}, Expected} when Ticks > 0 ->
+            1 + walk(T1, Shape, Script, Moved, Path1, Ticks - 1);
+        {{stay, Expected}, Expected} ->
+            1;
         {{continue, Expected}, Expected} ->
             case early(Event) of
                 true ->
@@ -323,7 +333,7 @@ out_of_range_elsewhere_fails_the_transfer_test() ->
 finish(Op, Sector, Count, Auto) ->
     {T0, _} = ?H:step(request(Op, Sector, Count), {start, ?ISSUED}),
     {T1, []} = ?H:step(T0, {command_complete, 16#900}),
-    Ready = case Op of read -> buffer_read_ready; write -> buffer_write_ready end,
+    Ready = case Op of read -> buffer_read_ready; write -> space end,
     T2 = lists:foldl(fun(_, T) -> element(1, ?H:step(T, Ready)) end, T1, lists:seq(1, Count)),
     element(2, ?H:step(T2, {transfer_complete, Auto})).
 
@@ -579,3 +589,35 @@ ended({fail, _Event}) -> ok.
 regs() ->
     {ok, Regs} = erx_blk_sd_regs:open(#{role => block, peripheral => sdhci}),
     Regs.
+
+%%% High speed's inputs and the write's space
+
+%% Bit 21 of capabilities, the 3.3 V supply in 4 mA steps and HISPD of control0 as step 1
+%% reads it, before the reset for all (design, "High speed", inputs 1 and 2).
+timing_test() ->
+    Hispd = ?ERX_HW_SDHCI_CONTROL0_HISPD_MASK,
+    Can = ?ERX_HW_SDHCI_CAPABILITIES_CAN_DO_HISPD_MASK,
+    ?assertEqual({high_speed, 800}, ?H:timing(Can, 16#C8, 0)),
+    ?assertEqual({high_speed, 4}, ?H:timing(Can, 16#FFFF01, 0)),
+    ?assertEqual({default, host}, ?H:timing(0, 16#C8, 0)),
+    ?assertEqual({default, host}, ?H:timing(Can, 16#FFFF00, 0)),
+    ?assertEqual({default, restart}, ?H:timing(Can, 16#C8, Hispd)),
+    ?assertEqual({default, host}, ?H:timing(Can, -1, 0)).
+
+write_space_test() ->
+    ?assert(?H:write_space(?ERX_HW_SDHCI_PRESENT_SPACE_AVAILABLE_MASK)),
+    ?assertNot(?H:write_space(bnot ?ERX_HW_SDHCI_PRESENT_SPACE_AVAILABLE_MASK band 16#FFFFFFFF)),
+    ?assertNot(?H:write_space(nonsense)).
+
+%% A write's blocks back to back: each block's space read follows the block before it
+%% without an interrupt, and an interrupt only asks for the read.
+write_blocks_follow_each_other_test() ->
+    {T0, [{issue, transfer}]} = ?H:step(request(write, 0, 3), {start, 0}),
+    {T1, []} = ?H:step(T0, {command_complete, 16#900}),
+    {T1, [await_space]} = ?H:step(T1, buffer_write_ready),
+    {T2, [{write_block, 0}, await_space]} = ?H:step(T1, space),
+    {T3, [{write_block, 1}, await_space]} = ?H:step(T2, space),
+    {T4, [{write_block, 2}]} = ?H:step(T3, space),
+    ?assertEqual({T4, []}, ?H:step(T4, buffer_write_ready)),
+    ?assertMatch({_, [{fail, {unexpected, data, space}}]}, ?H:step(T4, space)),
+    ?assertMatch({_, [{issue, status}]}, ?H:step(T4, {transfer_complete, 16#900})).

@@ -43,7 +43,8 @@ card(Params) ->
                  scr => scr(5, false), status => sd_status(false),
                  gi => general_information([{1, []}, {2, [{2, 0}]}]),
                  pe_fno => 2, pe_start => 0, cache_on => false, flush_reads => 2,
-                 disable_sticks => false, second_cmd8 => same, cache_support => true},
+                 disable_sticks => false, second_cmd8 => same, cache_support => true,
+                 hs => #{supported => true, current => 200, set => switch}},
     maps:merge(maps:merge(Defaults, Params),
                #{state => idle, app => false, pending => 0, hcs => false, acmd41 => 0,
                  cmd8s => 0, bus => 1, flush => 0, violations => [], trace => []}).
@@ -116,6 +117,18 @@ answer({acmd, 51, 0, {read, 8}}, #{state := tran, app := true, scr := Scr} = C) 
     data(C#{app := false}, Scr);
 answer({acmd, 6, 2}, #{state := tran, app := true} = C) ->
     r1(C#{app := false, bus := 4}, tran);
+%% CMD6 (4.3.10, p.78-86; Table 4-13, p.84-86): the status reports the current under the
+%% selection, whether group 1 supports function 1, and the function the check would
+%% switch to or the set switched to; a set the card keeps its function at answers 0.
+answer({cmd, 6, Arg, {read, 64}}, #{state := tran, hs := #{supported := Supported, current := Current,
+                                                           set := Set}} = C) ->
+    Function = case {Arg bsr 31, Supported, Set} of
+                   {_, false, _} -> 0;
+                   {0, true, _} -> 1;
+                   {1, true, switch} -> 1;
+                   {1, true, keep} -> 0
+               end,
+    data(C, <<Current:16, 0:94, (bit(Supported)):1, 0:21, Function:4, 0:376>>);
 answer({acmd, 13, 0, {read, 64}}, #{state := tran, app := true, bus := Bus, status := Status} = C) ->
     C1 = case Bus of
              4 -> C;

@@ -7,8 +7,8 @@ The block driver's SD host controller transport (docs/design-storage.md,
 "The SD host controller"): the device process erx_blk starts for a block
 record whose peripheral is sdhci, registered as erx_blk, under erx_blk_sup
 in the storage domain, over erx_device. It drives one SD memory card by
-programmed I/O at default speed and answers the transport contract's calls
-(erx_blk).
+programmed I/O, at high speed where the controller and the card offer it and at
+default speed otherwise, and answers the transport contract's calls (erx_blk).
 
 It is the effect layer around three pure cores: erx_blk_sd_card, the card's
 identification; erx_blk_sd_host, the `interrupt` word's decode, the divider
@@ -29,7 +29,10 @@ erx_blk_write and its answer awaited on the line within 1 s. Each
 (erx_blk_sd_host:command/1) takes command complete and the data track in
 either order and ignores what is not its own. Any refusal is one line in the
 log and no process: init/1 returns ignore, so a missing or refused card
-ends nothing and is not restarted.
+ends nothing and is not restarted. The one exception is an error once the start has
+set the controller's high-speed enable: init/1 stops, so the storage domain's restart
+runs a start that finds the enable set and stays at default speed (design, "When high
+speed fails").
 
 **Requests** run one at a time, in arrival order, each as an
 erx_blk_sd_host transfer with one timer at the transfer's deadline, accepted
@@ -70,6 +73,10 @@ dropped when no request is in flight.
 -define(CLOCK_WAIT_MS, 2).
 -define(IDENTIFICATION_HZ, 400000).
 -define(BLOCK_WORDS, 128).
+%% A write's poll of Buffer Write Enable between its blocks: at most this many reads of
+%% `present`, the bound the board measured (about 4 reads a block at either clock), after
+%% which the block waits for its buffer write ready interrupt.
+-define(SPACE_READS, 2000).
 -define(DEPTH, 12).
 
 %% A request: who asked, what, its plan, when it was accepted and, once offered to
@@ -104,10 +111,14 @@ start_link(Spec) ->
 init(Spec) ->
     case try start(Spec) catch Class:Raised -> {error, {Class, Raised}} end of
         {ok, Started} ->
-            #{addressing := Addressing, sectors := Sectors, cache := Cache} = Started#state.card,
-            log("SD card, ~s capacity, ~b sectors, 4-bit bus at ~b Hz, cache ~s",
-                [capacity_name(Addressing), Sectors, Started#state.clock, Cache]),
+            #{addressing := Addressing, sectors := Sectors, cache := Cache,
+              timing := Timing} = Started#state.card,
+            log("SD card, ~s capacity, ~b sectors, 4-bit bus at ~b Hz, ~s, cache ~s",
+                [capacity_name(Addressing), Sectors, Started#state.clock, timing_name(Timing), Cache]),
             {ok, Started};
+        {error, {high_speed, Reason}} ->
+            log("the SD card failed at high speed: ~0P; the storage domain ends", [Reason, ?DEPTH]),
+            {stop, {shutdown, sd_failed}};
         {error, Reason} ->
             log("the SD card is not driven: ~0P", [Reason, ?DEPTH]),
             ignore
@@ -127,6 +138,9 @@ dma_memory(_Spec) -> 0.
 capacity_name(byte) -> "standard";
 capacity_name(block) -> "high".
 
+timing_name(high_speed) -> "high speed";
+timing_name({default, Reason}) -> io_lib:format("default speed (~s)", [Reason]).
+
 start(Spec) ->
     maybe
         {ok, Max} ?= erx_step:step(dma_memory, limit(Spec)),
@@ -134,6 +148,9 @@ start(Spec) ->
         Dev = erx_blk_sd_regs:device(Regs),
         {ok, Irq} ?=erx_step:step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
         ok ?= erx_step:step(signalling, erx_blk_sd_host:signalling(erx_device:read(Dev, control2))),
+        %% Step 1 reads the high-speed enable before the reset for all clears it.
+        Timing = erx_blk_sd_host:timing(erx_device:read(Dev, capabilities), erx_device:read(Dev, max_current),
+                                        erx_device:read(Dev, control0)),
         ok = dat0(Regs),
         Start = #state{dev = Dev, regs = Regs, irq = Irq, max_sectors = Max},
         {ok, Reset} ?= reset(Start, reset_all),
@@ -147,7 +164,7 @@ start(Spec) ->
         {ok, Clocked} ?= clock(Powered, ?IDENTIFICATION_HZ),
         ok = timer:sleep(?CLOCK_WAIT_MS),
         Enabled = Clocked#state{regs = erx_blk_sdhci:enable(Clocked#state.regs)},
-        identify(Enabled, erx_blk_sd_card:start(#{cache => cache_option()}))
+        identify(Enabled, erx_blk_sd_card:start(#{cache => cache_option(), timing => Timing}))
     end.
 
 %% The cache option: erx_blk's sd_cache setting, which the storage domain's start
@@ -202,10 +219,21 @@ identify(S, {Card, [{clock, Hz} | Rest]}) ->
         {ok, Next} ?= clock(S, Hz),
         identify(Next, {Card, Rest})
     end;
+%% The high-speed enable (design, "High speed", step 2): from here every error of the start
+%% is a failure, which ends the process rather than leaving the card undriven, so the
+%% restart reads the enable set and runs at default speed.
+identify(#state{regs = Regs} = S, {Card, [high_speed | Rest]}) ->
+    case identify(S#state{regs = erx_blk_sd_regs:write_field(Regs, control0, hispd, 1)}, {Card, Rest}) of
+        {error, {high_speed, _}} = Failed -> Failed;
+        {error, Reason} -> {error, {high_speed, Reason}};
+        Identified -> Identified
+    end;
 identify(S, {_Card, [{identified, Card}]}) ->
     {ok, S#state{card = Card}};
 identify(_S, {_Card, [{refuse, Reason}]}) ->
     {error, {refused, Reason}};
+identify(_S, {_Card, [{fail, Reason}]}) ->
+    {error, {high_speed, Reason}};
 identify(_S, {_Card, Actions}) ->
     {error, {identify, {actions, length(Actions)}}}.
 
@@ -227,11 +255,11 @@ issue(#state{regs = Regs, irq = Irq} = S, Plan) ->
 %%% Requests
 
 handle_call(info, _From, State = #state{card = Card, clock = Clock, max_sectors = Max}) ->
-    #{addressing := Addressing, sectors := Sectors, cid := Cid, cache := Cache} = Card,
+    #{addressing := Addressing, sectors := Sectors, cid := Cid, cache := Cache, timing := Timing} = Card,
     {reply, {ok, #{transport => sdhci, capacity => Sectors, max_sectors => Max,
                    flush => true,
                    detail => #{addressing => Addressing, clock => Clock, bus_width => 4, cid => Cid,
-                               cache => Cache}}}, State};
+                               cache => Cache, timing => Timing}}}, State};
 handle_call({read, current, Sector, Count, Stamp}, From, State = #state{card = Card, max_sectors = Max})
   when is_integer(Stamp) ->
     accept(From, {read, Sector, Stamp}, erx_blk_write:sd_read_plan(Sector, Count, Max, Card), State);
@@ -343,6 +371,18 @@ perform([Action | Rest], State = #state{current = {Job, T, Read, Timer}, regs = 
             %% first word, appended to the binary that is the request's answer.
             Appended = erx_device:read_fifo(State#state.dev, data, ?BLOCK_WORDS, Read),
             perform(Rest, State#state{current = {Job, T, Appended, Timer}});
+        await_space ->
+            %% Buffer Write Enable seen: its interrupt is written back, so it raises no
+            %% event, and the transfer takes the next block now; not seen within the
+            %% bound: the next buffer write ready interrupt asks again.
+            case space(State#state.dev, ?SPACE_READS) of
+                true ->
+                    Acked = erx_blk_sd_regs:write(Regs, interrupt, erx_blk_sd_host:space_ack()),
+                    {Spaced, More} = erx_blk_sd_host:step(T, space, now_ms()),
+                    perform(More ++ Rest, State#state{regs = Acked, current = {Job, Spaced, Read, Timer}});
+                false ->
+                    perform(Rest, State)
+            end;
         {write_block, Index} ->
             case erx_blk_write:sd_feed(Regs, Job#job.plan, Index) of
                 ok -> perform(Rest, State);
@@ -360,6 +400,10 @@ perform([Action | Rest], State = #state{current = {Job, T, Read, Timer}, regs = 
 
 issued(Rest, State, {ok, Regs}) -> perform(Rest, State#state{regs = Regs});
 issued(_Rest, State, {error, {device, Detail}}) -> fail(Detail, State).
+
+%% Buffer Write Enable in `present`, read at most Reads times.
+space(_Dev, 0) -> false;
+space(Dev, Reads) -> erx_blk_sd_host:write_space(erx_device:read(Dev, present)) orelse space(Dev, Reads - 1).
 
 reply(#job{op = read}, ok, Read) -> {ok, Read};
 reply(_Job, ok, _Read) -> ok;

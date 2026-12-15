@@ -35,6 +35,27 @@ class ErxBlkSdTest < Minitest::Test
   # Each fault: the module, the text replaced, its replacement, and the cases that catch it.
   Fault = Data.define(:name, :source, :from, :to, :cases)
   FAULTS = [
+    # A stale buffer write ready feeds a block without Buffer Write Enable: the buffer
+    # would drop the block's words and the next block would land in its sector.
+    Fault.new(name: 'a write block fed at the interrupt, not at space', source: HOST,
+              from: "  when Moved < Count ->\n    {T, [await_space]};",
+              to: "  when Moved < Count ->\n    {T#transfer{moved = Moved + 1}, [{write_block, Moved}]};",
+              cases: 'erx_blk_sd_host_tests'),
+    # The check's current not compared with the host's supply: a card could draw more
+    # than the controller states it gives.
+    Fault.new(name: "the switch's current not held to the supply", source: CARD,
+              from: 'Current > 0 andalso Current =< Supply;', to: 'Current > 0;',
+              cases: 'erx_blk_sd_card_tests'),
+    # The enable found set not read: a card that failed at 50 MHz would be switched again
+    # on every restart.
+    Fault.new(name: 'the restart reason dropped', source: HOST,
+              from: 'Control0 band ?ERX_HW_SDHCI_CONTROL0_HISPD_MASK =/= 0 -> {default, restart};',
+              to: 'Control0 band 0 =/= 0 -> {default, restart};', cases: 'erx_blk_sd_host_tests'),
+    # An error after the switch refused instead of failing: the card would stay undriven
+    # for the power-on rather than restart at default speed.
+    Fault.new(name: 'an error at high speed refused, not failed', source: CARD,
+              from: "refuse(#id{phase = Phase, switched = true} = S, Detail) ->\n    {S#id{phase = finished}, [{fail, {Phase, Detail}}]};\n",
+              to: '', cases: 'erx_blk_sd_card_tests'),
     # The 10-bit divider's high bits dropped: a base clock above 204 MHz would identify a
     # card at a clock above 400 kHz.
     Fault.new(name: "the 10-bit divider's high bits dropped", source: HOST,

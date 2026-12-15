@@ -32,12 +32,13 @@ card(Params) ->
               {0, Len, CSize, Mult} -> ?M:csd_v1(Len, CSize, Mult);
               {1, 9, CSize} -> ?M:csd_v2(CSize)
           end,
-    ?M:card(maps:merge(#{csd => Csd}, maps:without([csd_fields, gi_kind, want], Params))).
+    ?M:card(maps:merge(#{csd => Csd}, maps:without([csd_fields, gi_kind, want, timing], Params))).
 
 %% Runs identification to its end: {Outcome, Actions, Card, States}, States
 %% each state with the phase it was in when an event reached it.
 run(Params) ->
-    {State, Actions} = erx_blk_sd_card:start(#{cache => maps:get(want, Params, false)}),
+    {State, Actions} = erx_blk_sd_card:start(#{cache => maps:get(want, Params, false),
+                                               timing => maps:get(timing, Params, {default, host})}),
     loop(Actions, State, card(Params), [], [], ?EVENT_BUDGET).
 
 loop(_Actions, _State, _Card, _Seen, _States, 0) ->
@@ -54,6 +55,8 @@ loop(Actions, State, Card, Seen, States, Budget) ->
         {identified, _} = Done ->
             {Done, Seen1, Card, lists:reverse([State | States])};
         {refuse, _} = Done ->
+            {Done, Seen1, Card, lists:reverse([State | States])};
+        {fail, _} = Done ->
             {Done, Seen1, Card, lists:reverse([State | States])}
     end.
 
@@ -69,6 +72,9 @@ valid_action({reset, Line}) when Line =:= cmd; Line =:= dat -> ok;
 valid_action({wait, Ms}) when is_integer(Ms), Ms > 0 -> ok;
 valid_action({bus_width, 4}) -> ok;
 valid_action({clock, 25000000}) -> ok;
+valid_action({clock, 50000000}) -> ok;
+valid_action(high_speed) -> ok;
+valid_action({fail, {Phase, _}}) when is_atom(Phase) -> ok;
 valid_action({identified, #{sectors := S}}) when is_integer(S), S > 0 -> ok;
 valid_action({refuse, {Phase, _}}) when is_atom(Phase) -> ok.
 
@@ -245,7 +251,7 @@ a_standard_capacity_card_sets_its_block_length_test() ->
 %% CMD8's timeout returns the command and data line resets and CMD55, in
 %% that order, and the illegal-command bit of the next R1 is accepted.
 cmd8_timeout_resets_both_lines_then_asks_cmd55_test() ->
-    {S0, _} = erx_blk_sd_card:start(#{cache => false}),
+    {S0, _} = erx_blk_sd_card:start(#{cache => false, timing => {default, host}}),
     {S1, _} = erx_blk_sd_card:step(S0, {response, none}),
     ?assertEqual(if_cond_1, erx_blk_sd_card:phase(S1)),
     {S2, Actions} = erx_blk_sd_card:step(S1, timeout),
@@ -254,7 +260,7 @@ cmd8_timeout_resets_both_lines_then_asks_cmd55_test() ->
     ?assertEqual([{issue, {acmd, 41, 0}}], Next).
 
 illegal_command_without_a_cmd8_timeout_is_refused_test() ->
-    {S0, _} = erx_blk_sd_card:start(#{cache => false}),
+    {S0, _} = erx_blk_sd_card:start(#{cache => false, timing => {default, host}}),
     {S1, _} = erx_blk_sd_card:step(S0, {response, none}),
     {S2, _} = erx_blk_sd_card:step(S1, {response, 16#1AA}),
     ?assertMatch({_, [{refuse, {app_inquiry, {r1, 16#00400020}}}]},
@@ -435,12 +441,12 @@ place(Fields) ->
 csd_known_values_test() ->
     {ok, V1} = erx_blk_sd_card:r2(?M:r2_words(?M:csd_v1(10, 4095, 7))),
     {ok, Csd1} = erx_blk_sd_card:csd(V1),
-    ?assertEqual(#{structure => 0, read_bl_len => 10, c_size => 4095, c_size_mult => 7}, Csd1),
+    ?assertEqual(#{structure => 0, ccc => 16#5B5, read_bl_len => 10, c_size => 4095, c_size_mult => 7}, Csd1),
     ?assertEqual({ok, #{addressing => byte, sectors => 4194304}},
                  erx_blk_sd_card:admit(false, Csd1)),
     {ok, V2} = erx_blk_sd_card:r2(?M:r2_words(?M:csd_v2(8191))),
     {ok, Csd2} = erx_blk_sd_card:csd(V2),
-    ?assertEqual(#{structure => 1, read_bl_len => 9, c_size => 8191}, Csd2),
+    ?assertEqual(#{structure => 1, ccc => 16#5B5, read_bl_len => 9, c_size => 8191}, Csd2),
     ?assertEqual({ok, #{addressing => block, sectors => 8388608}},
                  erx_blk_sd_card:admit(true, Csd2)),
     {ok, Vu} = erx_blk_sd_card:r2(?M:r2_words(place([{127, 2, 2}]))),
@@ -527,3 +533,103 @@ general_information_property_test() ->
                      end,
               ?assertEqual(Expected, Said)
       end, lists:seq(1, 2000)).
+
+%%% High speed (design, "High speed" and "When high speed fails")
+
+%% The CMD6s identification issued.
+switches(Params) ->
+    {_Done, _Actions, Card, _States} = run(Params),
+    [Step || {cmd, 6} = Step <- ?M:trace(Card)].
+
+high_speed_switches_after_the_bus_and_before_the_sd_status_test() ->
+    {{identified, Card}, Actions, Model, _} = run(#{timing => {high_speed, 800}}),
+    ?assertEqual(high_speed, maps:get(timing, Card)),
+    {Before, [{cmd, 6}, {cmd, 6} | After]} = lists:splitwith(fun(I) -> I =/= {cmd, 6} end,
+                                                            ?M:trace(Model)),
+    ?assertEqual({acmd, 6}, lists:last(Before)),
+    ?assertEqual([{cmd, 55}, {acmd, 13}], lists:sublist(After, 2)),
+    %% The enable, then the clock at 50 MHz, once each.
+    ?assertEqual([high_speed, {clock, 50000000}],
+                 [A || A <- Actions, A =:= high_speed orelse A =:= {clock, 50000000}]),
+    {_, [high_speed, {clock, 50000000} | _]} = lists:splitwith(fun(A) -> A =/= high_speed end, Actions),
+    ?assertEqual([], ?M:violations(Model)).
+
+no_switch_when_the_controller_does_not_allow_it_test() ->
+    [?assertEqual({Timing, []}, {Timing, switches(#{timing => Timing})})
+     || Timing <- [{default, host}, {default, restart}]],
+    {{identified, Card}, _, _, _} = run(#{timing => {default, restart}}),
+    ?assertEqual({default, restart}, maps:get(timing, Card)).
+
+%% SD_SPEC 0, version 1.01, which has no switch function (Physical Layer 4.3.10.1, p.78).
+a_card_without_the_switch_function_is_not_asked_test() ->
+    Spec0 = <<0:4, 0:4, 0:1, 3:3, 5:4, 1:1, 0:4, 0:1, 0:4, 0:1, 0:2, 0:1, 0:2, 0:32>>,
+    ?assertEqual([], switches(#{timing => {high_speed, 800}, scr => Spec0})),
+    {{identified, Card}, _, _, _} = run(#{timing => {high_speed, 800}, scr => Spec0}),
+    ?assertEqual({default, card}, maps:get(timing, Card)).
+
+the_check_decides_on_support_and_supply_test() ->
+    Refused = [#{supported => false, current => 200, set => switch},
+               #{supported => true, current => 801, set => switch},
+               #{supported => true, current => 0, set => switch}],
+    lists:foreach(fun(Hs) ->
+                          Params = #{timing => {high_speed, 800}, hs => Hs},
+                          ?assertEqual([{cmd, 6}], switches(Params)),
+                          {{identified, Card}, Actions, _, _} = run(Params),
+                          ?assertEqual({default, card}, maps:get(timing, Card)),
+                          ?assertNot(lists:member(high_speed, Actions))
+                  end, Refused),
+    ?assertEqual([{cmd, 6}, {cmd, 6}],
+                 switches(#{timing => {high_speed, 800},
+                            hs => #{supported => true, current => 800, set => switch}})).
+
+a_set_the_card_refuses_stays_at_default_speed_test() ->
+    Params = #{timing => {high_speed, 800}, hs => #{supported => true, current => 200, set => keep}},
+    {{identified, Card}, Actions, _, _} = run(Params),
+    ?assertEqual({default, refused}, maps:get(timing, Card)),
+    ?assertNot(lists:member(high_speed, Actions)),
+    ?assertNot(lists:member({clock, 50000000}, Actions)).
+
+%% Identification with the reference card up to the Nth CMD6's issue: the state that
+%% waits for its answer, and the card.
+at_switch(N) ->
+    {S0, A0} = erx_blk_sd_card:start(#{cache => false, timing => {high_speed, 800}}),
+    to_switch(S0, A0, card(#{}), N).
+
+to_switch(S, Actions, Card, N) ->
+    {issue, Step} = lists:last(Actions),
+    case {Step, N} of
+        {{cmd, 6, _, _}, 1} ->
+            {S, Card};
+        _ ->
+            {Event, Card1} = ?M:command(Step, Card),
+            {S1, Next} = erx_blk_sd_card:step(S, Event),
+            Left = case Step of {cmd, 6, _, _} -> N - 1; _ -> N end,
+            to_switch(S1, Next, Card1, Left)
+    end.
+
+a_crc_error_on_either_status_block_refuses_the_card_test() ->
+    Crc = {error, {interrupt, [data_crc, error_interrupt]}},
+    {Check, _} = at_switch(1),
+    ?assertMatch({_, [{refuse, {switch_check, needs_power_cycle}}]}, erx_blk_sd_card:step(Check, Crc)),
+    {Set, _} = at_switch(2),
+    ?assertMatch({_, [{refuse, {switch_set, needs_power_cycle}}]}, erx_blk_sd_card:step(Set, Crc)).
+
+a_failed_set_sets_the_enable_and_fails_test() ->
+    {Set, _} = at_switch(2),
+    ?assertMatch({_, [high_speed, {fail, {switch_set, timeout}}]}, erx_blk_sd_card:step(Set, timeout)),
+    ?assertMatch({_, [high_speed, {fail, {switch_set, {r1, _}}}]},
+                 erx_blk_sd_card:step(Set, {data, 16#80900, <<0:512>>})),
+    ?assertMatch({_, [high_speed, {fail, _}]},
+                 erx_blk_sd_card:step(Set, {error, {interrupt, [data_timeout, error_interrupt]}})).
+
+an_error_after_the_switch_is_a_failure_not_a_refusal_test() ->
+    {Set, Card} = at_switch(2),
+    {Answer, _} = ?M:command({cmd, 6, 16#80FFFFF1, {read, 64}}, Card),
+    {Switched, [high_speed, {clock, 50000000}, {issue, {cmd, 55, _}}]} = erx_blk_sd_card:step(Set, Answer),
+    ?assertMatch({_, [{fail, {app_status, timeout}}]}, erx_blk_sd_card:step(Switched, timeout)).
+
+switch_status_test() ->
+    ?assertEqual({ok, #{current => 16#1234, supported => true, function => 16#F}},
+                 erx_blk_sd_card:switch_status(<<16#1234:16, 0:94, 1:1, 0:21, 16#F:4, 0:376>>)),
+    ?assertEqual({error, malformed}, erx_blk_sd_card:switch_status(<<0:504>>)),
+    ?assertEqual({error, malformed}, erx_blk_sd_card:switch_status(nonsense)).

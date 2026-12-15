@@ -24,14 +24,19 @@ at, or step/2 for an event that carries its time. Its events:
   Auto CMD12's R1 (Host Controller p.48), read at that event;
 * `{error, Name}`, an error bit of decode/1;
 * `{polled, Block}`, a cache flush's poll: the 512 bytes of the Performance
-  Enhancement register set just read, which this core parses.
+  Enhancement register set just read, which this core parses;
+* `space`, a write's Buffer Write Enable read set in `present`
+  (write_space/1) after an `await_space` action.
 
 Its actions: `{issue, transfer}`, the request's own CMD17, CMD18, CMD24 or
 CMD25, or a cache flush's CMD49, which erx_blk_write builds; `{issue, status}`,
 CMD13, and `{issue, poll}`, a cache flush's CMD48, which erx_blk_write builds too;
 `read_block`, 128 words from `data`; `read_poll`, a poll's 128 words from
-`data`, handed back as `{polled, Block}`; `{write_block, Index}`, the request's
-block Index into `data`; and at the end exactly one of `{answer, ok}`,
+`data`, handed back as `{polled, Block}`; `await_space`, `present` read until
+Buffer Write Enable is set, at most a bounded number of reads, handed back as
+`space` when it is and dropped when it is not, so the next buffer write ready
+interrupt asks again; `{write_block, Index}`, the request's block Index into
+`data`; and at the end exactly one of `{answer, ok}`,
 `{answer, {error, {device, deadline}}}` for a request whose allowance no
 longer ends within blk_answer_ms of its acceptance, never issued, or
 `{fail, Detail}`, after which the device process ends. Times are monotonic milliseconds.
@@ -39,7 +44,7 @@ longer ends within blk_answer_ms of its acceptance, never issued, or
 
 -export([decode/1, ack_mask/0, enable_mask/0, signalling/1, divider/2]).
 -export([inhibited/2, dat0_high/1, base_clock/2, timeout_counter/1, version/1]).
--export([spec_version/1]).
+-export([spec_version/1, timing/3, write_space/1, space_ack/0]).
 -export([command/1, command_step/2, awaited/1]).
 -export([new/1, step/2, step/3, phase/1, deadline/1, dirty/2, flush_kind/1]).
 -export([max_sectors/1]).
@@ -76,6 +81,7 @@ longer ends within blk_answer_ms of its acceptance, never issued, or
 %% (4.6.2.2). An erase is bounded apart (docs/design-storage.md, "Data model").
 -define(TIMEOUT_PERIODS_EXPONENT, 13).
 -define(LONGEST_BUSY_US, 1000000).
+-define(MAX_CURRENT_STEP_MA, 4).
 
 -type error_name() :: command_timeout | command_crc | command_end_bit | command_index
                     | data_timeout | data_crc | data_end_bit | current_limit
@@ -86,14 +92,14 @@ longer ends within blk_answer_ms of its acceptance, never issued, or
 -type event() :: {start, integer()} | {tick, integer()}
                | {command_complete, term()} | {transfer_complete, term()}
                | buffer_read_ready | buffer_write_ready | {error, error_name()}
-               | {polled, binary()}.
+               | {polled, binary()} | space.
 %% A flush carries the card's cache as the start left it and whether a write was issued
 %% since the last flush answered ok (dirty/2).
 -type request() :: #{op := read | write, sector := non_neg_integer(),
                      count := pos_integer(), capacity := pos_integer(),
                      accepted := integer()}
                  | #{op := flush, accepted := integer(), cache := on | off, dirty := boolean()}.
--type action() :: {issue, transfer | status | poll} | read_block | read_poll
+-type action() :: {issue, transfer | status | poll} | read_block | read_poll | await_space
                 | {write_block, non_neg_integer()} | {answer, ok}
                 | {answer, {error, {device, deadline}}} | {fail, term()}.
 -type phase() :: waiting | command | data | status | flush_write | flush_block
@@ -217,6 +223,50 @@ clear_bits() ->
      | error_bits()].
 
 %%% Register values the start and the issue decide on
+
+-doc """
+The timing the start may try (docs/design-storage.md, "High speed", inputs 1
+and 2), from `capabilities`, the Maximum Current Capabilities word at `0x48`
+and `control0` as step 1 of the start reads it, before the reset for all:
+`{default, host}` when the controller does not offer high speed (bit 21,
+CAN_DO_HISPD) or states no supply for 3.3 V (bits 7-0 of the word, in steps of
+4 mA, Host Controller 2.2.27, Table 2-38, p.111); `{default, restart}` when an
+earlier start of this power-on set the high-speed enable (HISPD); otherwise
+`{high_speed, Supply}` with the supply in mA. A value that is not a word gives
+`{default, host}`.
+""".
+-spec timing(term(), term(), term()) -> {high_speed, pos_integer()} | {default, host | restart}.
+timing(Capabilities, MaxCurrent, Control0) when ?IS_WORD(Capabilities), ?IS_WORD(MaxCurrent),
+                                                ?IS_WORD(Control0) ->
+    Supply = ?ERX_HW_SDHCI_MAX_CURRENT_VDD_330_GET(MaxCurrent) * ?MAX_CURRENT_STEP_MA,
+    if
+        Capabilities band ?ERX_HW_SDHCI_CAPABILITIES_CAN_DO_HISPD_MASK =:= 0 -> {default, host};
+        Supply =:= 0 -> {default, host};
+        Control0 band ?ERX_HW_SDHCI_CONTROL0_HISPD_MASK =/= 0 -> {default, restart};
+        true -> {high_speed, Supply}
+    end;
+timing(_Capabilities, _MaxCurrent, _Control0) ->
+    {default, host}.
+
+-doc """
+Whether `present` says the buffer takes a write's next block: Buffer Write
+Enable (bit 10, Host Controller 2.2.9, p.50-57), which the controller sets as
+the top of a block can be written and never after a transfer's last block. A
+value that is not a word is not, so it never lets a block through.
+""".
+-spec write_space(term()) -> boolean().
+write_space(Present) when ?IS_WORD(Present) ->
+    Present band ?ERX_HW_SDHCI_PRESENT_SPACE_AVAILABLE_MASK =/= 0;
+write_space(_Present) ->
+    false.
+
+-doc """
+The `interrupt` bit to write back once a poll has seen Buffer Write Enable: buffer
+write ready, one to clear (Host Controller 2.2.18, p.79), so the interrupt that
+announced the block the poll took raises no event of its own.
+""".
+-spec space_ack() -> pos_integer().
+space_ack() -> ?ERX_HW_SDHCI_INTERRUPT_SPACE_AVAIL_MASK.
 
 -doc """
 Whether `present` says the next command cannot issue: command inhibit, or
@@ -597,9 +647,19 @@ issued(#transfer{phase = command} = T, {command_complete, R1}) ->
 issued(#transfer{phase = data, op = read, moved = Moved, count = Count} = T, buffer_read_ready)
   when Moved < Count ->
     {T#transfer{moved = Moved + 1}, [read_block]};
+%% A write's block goes into `data` only after `present` showed Buffer Write Enable
+%% (space), so a stale buffer write ready can never feed a block the buffer does not
+%% take. The interrupt asks for the read; after each block but the last the core asks at
+%% once, so the next block follows without an interrupt's round trip. A buffer write ready
+%% after the last block is ignored, as the specification asks (Host Controller 1.7, p.21).
 issued(#transfer{phase = data, op = write, moved = Moved, count = Count} = T, buffer_write_ready)
   when Moved < Count ->
-    {T#transfer{moved = Moved + 1}, [{write_block, Moved}]};
+    {T, [await_space]};
+issued(#transfer{phase = data, op = write, moved = Count, count = Count} = T, buffer_write_ready) ->
+    {T, []};
+issued(#transfer{phase = data, op = write, moved = Moved, count = Count} = T, space)
+  when Moved < Count ->
+    {T#transfer{moved = Moved + 1}, [{write_block, Moved} | [await_space || Moved + 1 < Count]]};
 issued(#transfer{phase = data, moved = Count, count = Count} = T, {transfer_complete, AutoR1}) ->
     case auto_cmd12_errors(T, AutoR1) of
         0 when T#transfer.op =:= read ->

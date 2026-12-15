@@ -328,6 +328,16 @@
           </fields>
         </register>
         <register>
+          <name>MAX_CURRENT</name><ownedByNif>false</ownedByNif>
+          <description>The Maximum Current Capabilities register (HC 2.2.27, Tables 2-37 and 2-38, p.111): the current each supply gives, in steps of 4 mA; 0 means another method gives it</description>
+          <addressOffset>0x48</addressOffset><access>read-only</access>
+          <fields>
+            <field><name>VDD_330</name><description>Maximum current for 3.3 V VDD1</description><bitOffset>0</bitOffset><bitWidth>8</bitWidth></field>
+            <field><name>VDD_300</name><description>Maximum current for 3.0 V VDD1</description><bitOffset>8</bitOffset><bitWidth>8</bitWidth></field>
+            <field><name>VDD_180</name><description>Maximum current for 1.8 V VDD1</description><bitOffset>16</bitOffset><bitWidth>8</bitWidth></field>
+          </fields>
+        </register>
+        <register>
           <name>ADMA_ADDRESS</name><ownedByNif>true</ownedByNif>
           <description>SDHCI_ADMA_ADDRESS_LO (sdhci.h:324): the ADMA2 descriptor table's address, low word (HC 2.2.31, p.116)</description>
           <addressOffset>0x58</addressOffset><access>read-write</access>

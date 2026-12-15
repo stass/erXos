@@ -14,8 +14,9 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
-%% Present state: card inserted and stable, DAT[3:0] and CMD high, no inhibit.
--define(PRESENT, 16#01ff0000).
+%% Present state: card inserted and stable, DAT[3:0] and CMD high, no inhibit, and Buffer
+%% Write Enable, so a write takes its blocks back to back after its first interrupt.
+-define(PRESENT, 16#01ff0400).
 -define(CAPABILITIES, 16#052134b4).
 -define(VERSION, 16#24020000).
 %% The `interrupt` word's command complete, transfer complete and buffer read ready bits
@@ -176,7 +177,7 @@ reads({data, R1, Bytes}) ->
 
 %% The model card's answers, in order, to the commands the card core issues to identify it.
 model_answers() ->
-    {Core, Actions} = erx_blk_sd_card:start(#{cache => false}),
+    {Core, Actions} = erx_blk_sd_card:start(#{cache => false, timing => {default, host}}),
     model_answers(Actions, Core, erx_blk_sd_card_model:card(#{busy => 1}), []).
 
 model_answers(Actions, Core, Model, Answers) ->
