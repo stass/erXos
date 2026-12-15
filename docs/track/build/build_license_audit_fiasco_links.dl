@@ -1,6 +1,8 @@
 item(id: :build_license_audit_fiasco_links, title: "build, the license audit of Fiasco's links", severity: :low) {
-  serves(criterion: "licenses").
   body(text: """
+    Left out of 0.2 by decision: the audit of every script but sigma0's is written (branch
+    `fiasco-link-scripts`), and sigma0's `main_pie.ld` waits for a review of the notice l4re-core's
+    ORIGIN.md records on it, or an erXos-written script.
     build, the license audit of Fiasco's links (`FiascoProvenance#audit_executable`): it reads each
     link's inputs from LLD's `--trace` (`NAME.inputs`), which names no linker script, so the kernel's
     `kernel.arm.lds`, bootstrap's `bootstrap.ld` (the main build's and each board's) and sigma0's script
