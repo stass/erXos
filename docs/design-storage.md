@@ -1659,14 +1659,17 @@ only function 0, default speed, and function 1 (Physical Layer Table
 no other voltage, no tuning and no power cycle. The start runs at high
 speed when four inputs agree:
 
-1. the controller offers it and states its supply: bit 21 of
-   `capabilities`, High Speed Support (`CAN_DO_HISPD` in the SVD source;
-   Host Controller 2.2.26, p.103), as FreeBSD derives the host's
-   capability (`sdhci.c:974-975`; `mmc.c:1536-1537`), and a Maximum
-   Current for 3.3 V VDD1 that is not 0, bits 7 to 0 of the Maximum
-   Current Capabilities word at `0x48`, in steps of 4 mA (Host
-   Controller 2.2.27, Tables 2-37 and 2-38, p.111), both read at every
-   start with the base clock;
+1. the controller offers it and the slot has a stated 3.3 V supply:
+   bit 21 of `capabilities`, High Speed Support (`CAN_DO_HISPD` in the
+   SVD source; Host Controller 2.2.26, p.103), as FreeBSD derives the
+   host's capability (`sdhci.c:974-975`; `mmc.c:1536-1537`), and a
+   supply that is not 0: the figure in mA the platform record's row for
+   the controller states for the slot, `supply_3v3_ma`
+   ([design-platforms.md](design-platforms.md)), where it states one,
+   and otherwise the Maximum Current for 3.3 V VDD1, bits 7 to 0 of the
+   Maximum Current Capabilities word at `0x48`, in steps of 4 mA (Host
+   Controller 2.2.27, Tables 2-37 and 2-38, p.111), both registers read
+   at every start with the base clock;
 2. no earlier start of this power-on switched the bus: the controller's
    high-speed enable, `HISPD` of `control0`, reads clear in step 1 of
    the start sequence, before the reset for all, as the 1.8 V
@@ -1691,16 +1694,27 @@ speed when four inputs agree:
 The current comparison is the one the specification asks for: the host
 checks that it can supply the current the check reports before it sets
 a function, and 0 is an error (Physical Layer Table 4-13, p.84). The
-card reports milliamperes at 3.6 V, an upper bound on its draw at
-3.3 V. The host's supply comes from the controller's own register, the
-one source the driver can read: a value of 0 there means the host
-system gives it "via another method" (Host Controller 2.2.27, p.111),
-which no platform record carries, so the card stays at default speed
-with reason `host`. The register is `MAX_CURRENT` in the SVD source,
-one 32-bit word with its three 8-bit fields. Whether EMMC2
-reports a supply is for the board probe, which reads the word; if it
-reads 0, high speed does not run on the Pi 4 until a source for the
-supply is found. QEMU's `generic-sdhci` has a `maxcurr` setting whose
+card's figure is its maximum current consumption with the voltage
+defined at 3.6 V and averaged over one second (Table 4-13, p.84); the
+specification gives no figure at 3.3 V, so the driver compares the
+figure as the card reports it (FreeBSD compares none: `mmc.c:1710-1714`
+tests only the support bit). The host's supply has
+two sources, and the platform record's decides where it has one. The
+controller's register states a maximum current for 3.3 V, and a value
+of 0 there means the host system gives it "via another method" (Host
+Controller 2.2.27, p.111); the platform record is that method. A board
+whose record's row for the controller states the slot's 3.3 V supply
+holds the card's check to that figure, whatever the register reads,
+since the register is what the controller reports and not what the
+board's regulator delivers; a board whose row states none holds it to
+the register, and a register of 0 keeps the card at default speed with
+reason `host`. A record states the figure only from a pinned vendor
+document for the board. The register is `MAX_CURRENT` in the SVD
+source, one 32-bit word with its three 8-bit fields. The Pi 4's record
+states no figure, since none of its pinned documents gives the slot's
+supply, so its card is held to EMMC2's register and stays at default
+speed whenever the card's check asks more than the register states.
+QEMU's `generic-sdhci` has a `maxcurr` setting whose
 default is 0 (`-device generic-sdhci,help`, QEMU 11.1.3), and the
 `raspi4b` record does not show the machine setting it, so the model's
 start most likely logs `default speed (host)`; its first run records
@@ -1756,7 +1770,9 @@ or a check that does not offer function 1 within the supply) or
 names the input that decided it and the values the start read: the
 SCR's `SD_SPEC` and the CSD's command classes; the check's current,
 group 1 support word, function, data structure version and group 1 busy
-word (meaningful only at version 1), with the host's 3.3 V supply, or a
+word (meaningful only at version 1), with the limit the check was held
+to, its source (the platform record or the register) and the whole
+Maximum Current Capabilities word, never named the slot's supply, or a
 check status that did not parse; or the set's same fields. A board log
 so says which input held the card at default speed. The start's own data reads after the
 switch, the SD status of the cache step above all, are the first

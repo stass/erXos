@@ -377,7 +377,14 @@ over ([design-device-tree.md](design-device-tree.md),
 marks its card-detect line broken and gives the card's supply and its
 I/O voltage as regulators on the firmware's GPIO expander
 (`bcm2711-rpi-4-b.dts:26-48, 190-196`), which no domain reaches (PL2):
-the card is powered and at the signalling the firmware left. GIC SPI 126
+the card is powered and at the signalling the firmware left. EMMC2's
+row may state the slot's 3.3 V supply in mA, `supply_3v3_ma`, which the
+SD start holds a card's high-speed check to in place of the controller's
+Maximum Current register
+([design-storage.md](design-storage.md#the-sd-host-controller), "High
+speed", input 1); a figure comes only from a pinned vendor document, and
+the Pi 4's row states none, since no pinned document gives the slot's
+supply. GIC SPI 126
 is also the interrupt of the legacy SD controller, `&sdhci`
 (`bcm2711.dtsi:1147-1149`), so by the unit rule the two controllers are
 one unit, given whole to the storage domain
