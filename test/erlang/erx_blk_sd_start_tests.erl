@@ -69,28 +69,18 @@ no_dma_memory_refused_before_the_device_test() ->
 %% A card kept at default speed for its own reason names the input and the values the start
 %% read; any other timing adds no line.
 default_speed_line_names_the_refusing_input_test() ->
-    Register = {register, 16#00000031},
-    Line = fun(Timing) -> lists:flatten(erx_blk_sd:default_speed_line(Timing, Register)) end,
-    Board = #{current => 200, support => 16#8003, function => 1, version => 0, busy => 0},
+    Line = fun(Timing) -> lists:flatten(erx_blk_sd:default_speed_line(Timing)) end,
+    Busy = #{current => 200, support => 16#8003, function => 1, version => 1, busy => 16#0002},
     ?assertEqual("SD card at default speed: CMD6 check current 200 mA, group 1 support 8003h, "
-                 "function 1, version 0, group 1 busy 0000h; limit 196 mA from the Maximum Current "
-                 "Capabilities word 00000031h",
-                 Line({default, {card, {check, 196, {ok, Board}}}})),
-    ?assertEqual("SD card at default speed: CMD6 check status malformed; limit 800 mA from the "
-                 "Maximum Current Capabilities word 000000C8h",
-                 lists:flatten(erx_blk_sd:default_speed_line({default, {card, {check, 800, {error, malformed}}}},
-                                                             {register, 16#C8}))),
-    %% A figure from the platform record names the record, and the word beside it.
-    ?assertEqual("SD card at default speed: CMD6 check current 200 mA, group 1 support 8003h, "
-                 "function 1, version 0, group 1 busy 0000h; limit 199 mA from the platform record "
-                 "(Maximum Current Capabilities word 00000008h)",
-                 lists:flatten(erx_blk_sd:default_speed_line({default, {card, {check, 199, {ok, Board}}}},
-                                                             {platform, 16#08}))),
+                 "function 1, version 1, group 1 busy 0002h",
+                 Line({default, {card, {check, {ok, Busy}}}})),
+    ?assertEqual("SD card at default speed: CMD6 check status malformed",
+                 Line({default, {card, {check, {error, malformed}}}})),
     ?assertEqual("SD card at default speed: no switch function, SCR SD_SPEC 0 and CSD command "
                  "classes 5B5h (needs SD_SPEC 1 or more and class 10)",
                  Line({default, {card, {switch_function, 0, 16#5B5}}})),
     ?assertEqual("SD card at default speed: CMD6 set current 200 mA, group 1 support 8003h, "
                  "function 0, version 0, group 1 busy 0000h",
-                 Line({default, {refused, Board#{function := 0}}})),
-    [?assertEqual(none, erx_blk_sd:default_speed_line(T, Register))
+                 Line({default, {refused, Busy#{function := 0, version := 0, busy := 0}}})),
+    [?assertEqual(none, erx_blk_sd:default_speed_line(T))
      || T <- [high_speed, {default, host}, {default, restart}]].

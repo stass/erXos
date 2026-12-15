@@ -25,8 +25,6 @@
 %% A write's reads of `present` for one block before it waits for the next interrupt
 %% (docs/design-storage.md, "at most 2,000").
 -define(SPACE_READS, 2000).
-%% Maximum Current for 3.3 V: 200 steps of 4 mA, an 800 mA supply, so the start switches.
--define(MAX_CURRENT_800MA, 200).
 -define(CAPABILITIES, 16#052134b4).
 -define(VERSION, 16#24020000).
 %% The `interrupt` word's command complete, transfer complete and buffer read ready bits
@@ -199,32 +197,32 @@ an_exception_at_high_speed_fails_the_start_test_() ->
     {timeout, 10, fun an_exception_at_high_speed_fails_the_start/0}.
 
 an_exception_at_high_speed_fails_the_start() ->
-    {Answers, Actions} = model_run({high_speed, 800}),
+    {Answers, Actions} = model_run(high_speed),
     {BeforeEnable, [high_speed | _]} = lists:splitwith(fun(A) -> A =/= high_speed end, Actions),
     %% Each clock change reads the stability once: the start's 400 kHz, then the core's
     %% clocks before the enable; the next read, the 50 MHz clock's, raises.
     ClocksBefore = 1 + length([Hz || {clock, Hz} <- BeforeEnable]),
     Stable = lists:duplicate(ClocksBefore, 1) ++ [{raise, error, badarg}],
     Script = card_script(Answers),
-    erx_device:script(Script#{max_current => [?MAX_CURRENT_800MA], {control1, clock_int_stable} => Stable}),
+    erx_device:script(Script#{{control1, clock_int_stable} => Stable}),
     lists:foreach(fun(_) -> self() ! {erx_irq, dev, 0} end, maps:get(interrupt, Script)),
     ?assertEqual({stop, {shutdown, sd_failed}}, erx_blk_sd:init(spec())),
     Ops = [Op || {_Us, Op} <- erx_device:calls()],
     ?assert(lists:member({write_field, control0, hispd, 1}, Ops)),
     flush_irqs().
 
-%% The platform record's figure for the slot's 3.3 V supply reaches the start from the
-%% record (`supply_3v3_ma`) and decides over the register: with the controller's word at 8
-%% steps, 32 mA, below the model card's 200 mA check, a figure of 200 mA switches the card.
-the_records_supply_figure_decides_the_start_test_() ->
-    {timeout, 10, fun the_records_supply_figure_decides_the_start/0}.
+%% The start switches the card whatever the controller's Maximum Current word states: with
+%% the word at 8 steps, 32 mA (the Pi 4's EMMC2), below the model card's 200 mA check, the
+%% card runs at high speed (design, "High speed").
+the_register_does_not_hold_the_card_at_default_speed_test_() ->
+    {timeout, 10, fun the_register_does_not_hold_the_card_at_default_speed/0}.
 
-the_records_supply_figure_decides_the_start() ->
-    {Answers, _Actions} = model_run({high_speed, 200}),
+the_register_does_not_hold_the_card_at_default_speed() ->
+    {Answers, _Actions} = model_run(high_speed),
     Script = card_script(Answers),
     erx_device:script(Script#{max_current => [8]}),
     lists:foreach(fun(_) -> self() ! {erx_irq, dev, 0} end, maps:get(interrupt, Script)),
-    {ok, _State} = erx_blk_sd:init((spec())#{supply_3v3_ma => 200}),
+    {ok, _State} = erx_blk_sd:init(spec()),
     ?assert(lists:member({write_field, control0, hispd, 1}, [Op || {_Us, Op} <- erx_device:calls()])),
     flush_irqs().
 
@@ -265,7 +263,7 @@ answer(Ref) ->
 %% three words, and its block given at `data`. Each register's scripted answers are what
 %% the commands read from it, in command order.
 identified() ->
-    {Answers, _Actions} = model_run({default, host}),
+    {Answers, _Actions} = model_run(high_speed),
     Script = card_script(Answers),
     erx_device:script(Script),
     lists:foreach(fun(_) -> self() ! {erx_irq, dev, 0} end, maps:get(interrupt, Script)),

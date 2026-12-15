@@ -62,7 +62,7 @@ dropped when no request is in flight.
 
 -export([start_link/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
--export([card_line/2, default_speed_line/2]).
+-export([card_line/2, default_speed_line/1]).
 
 -define(IRQ_LINE, 0).
 -define(MAX_WAITING, 64).
@@ -96,9 +96,6 @@ dropped when no request is in flight.
                 timeout :: 0..14 | undefined,
                 max_sectors :: pos_integer() | undefined,
                 card :: undefined | erx_blk_sd_card:card(),
-                %% Where the 3.3 V limit the card's check was held to came from, and the
-                %% Maximum Current Capabilities word the start read, for its log.
-                supply_source :: {platform | register, term()} | undefined,
                 dirty = false :: boolean(),
                 current = none :: none | {#job{}, erx_blk_sd_host:transfer(), binary(), reference() | none},
                 waiting = queue:new() :: queue:queue(#job{})}).
@@ -118,7 +115,7 @@ init(Spec) ->
     case try start(Spec) catch Class:Raised -> {error, {Class, Raised}} end of
         {ok, Started} ->
             log("~s", [card_line(Started#state.card, Started#state.clock)]),
-            ok = default_speed_log(Started#state.card, Started#state.supply_source),
+            ok = default_speed_log(Started#state.card),
             {ok, Started};
         {error, {high_speed, Reason}} ->
             log("the SD card failed at high speed: ~0P; the storage domain ends", [Reason, ?DEPTH]),
@@ -157,8 +154,8 @@ timing_name(high_speed) -> "high speed";
 timing_name({default, {Reason, _Why}}) -> io_lib:format("default speed (~s)", [Reason]);
 timing_name({default, Reason}) -> io_lib:format("default speed (~s)", [Reason]).
 
-default_speed_log(#{timing := Timing}, Supply) ->
-    case default_speed_line(Timing, Supply) of
+default_speed_log(#{timing := Timing}) ->
+    case default_speed_line(Timing) of
         none -> ok;
         Line -> log("~s", [Line])
     end.
@@ -166,31 +163,21 @@ default_speed_log(#{timing := Timing}, Supply) ->
 -doc """
 The start's second line when the card kept default speed for its own reason
 (erx_blk_sd_card's timing()): the input that decided it and the values the start read,
-so a board log says which test held the card at default speed. A check names the limit
-it was held to and its source, `{Source, Word}` with the Maximum Current Capabilities
-word the start read (erx_blk_sd_host:supply/2): the register's word is what the
-controller reports, so the line never calls it the slot's supply. `none` for any other
+so a board log says which test held the card at default speed. `none` for any other
 timing.
 """.
--spec default_speed_line(erx_blk_sd_card:timing(), {platform | register, 0..16#FFFFFFFF}) ->
-          io_lib:chars() | none.
-default_speed_line({default, {card, {switch_function, Spec, Ccc}}}, _Supply) ->
+-spec default_speed_line(erx_blk_sd_card:timing()) -> io_lib:chars() | none.
+default_speed_line({default, {card, {switch_function, Spec, Ccc}}}) ->
     io_lib:format("SD card at default speed: no switch function, SCR SD_SPEC ~b and CSD command "
                   "classes ~3.16.0Bh (needs SD_SPEC 1 or more and class 10)", [Spec, Ccc]);
-default_speed_line({default, {card, {check, Limit, {ok, Status}}}}, Supply) ->
-    io_lib:format("SD card at default speed: CMD6 check ~s; ~s", [switch_fields(Status), supply_text(Limit, Supply)]);
-default_speed_line({default, {card, {check, Limit, {error, malformed}}}}, Supply) ->
-    io_lib:format("SD card at default speed: CMD6 check status malformed; ~s", [supply_text(Limit, Supply)]);
-default_speed_line({default, {refused, Status}}, _Supply) ->
+default_speed_line({default, {card, {check, {ok, Status}}}}) ->
+    io_lib:format("SD card at default speed: CMD6 check ~s", [switch_fields(Status)]);
+default_speed_line({default, {card, {check, {error, malformed}}}}) ->
+    "SD card at default speed: CMD6 check status malformed";
+default_speed_line({default, {refused, Status}}) ->
     io_lib:format("SD card at default speed: CMD6 set ~s", [switch_fields(Status)]);
-default_speed_line(_Timing, _Supply) ->
+default_speed_line(_Timing) ->
     none.
-
-supply_text(Limit, {register, Word}) ->
-    io_lib:format("limit ~b mA from the Maximum Current Capabilities word ~8.16.0Bh", [Limit, Word]);
-supply_text(Limit, {platform, Word}) ->
-    io_lib:format("limit ~b mA from the platform record (Maximum Current Capabilities word ~8.16.0Bh)",
-                  [Limit, Word]).
 
 switch_fields(#{current := Current, support := Support, function := Function, version := Version,
                 busy := Busy}) ->
@@ -205,14 +192,9 @@ start(Spec) ->
         {ok, Irq} ?=erx_step:step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
         ok ?= erx_step:step(signalling, erx_blk_sd_host:signalling(erx_device:read(Dev, control2))),
         %% Step 1 reads the high-speed enable before the reset for all clears it.
-        %% The platform record's figure for the slot's 3.3 V supply, where its row states one
-        %% (docs/design-storage.md, "High speed", input 1), decides over the register.
-        Platform = maps:get(supply_3v3_ma, Spec, undefined),
-        MaxCurrent = erx_device:read(Dev, max_current),
-        {Source, Supply} = erx_blk_sd_host:supply(MaxCurrent, Platform),
-        Timing = erx_blk_sd_host:timing(erx_device:read(Dev, capabilities), Supply, erx_device:read(Dev, control0)),
+        Timing = erx_blk_sd_host:timing(erx_device:read(Dev, capabilities), erx_device:read(Dev, control0)),
         ok = dat0(Regs),
-        Start = #state{dev = Dev, regs = Regs, irq = Irq, max_sectors = Max, supply_source = {Source, MaxCurrent}},
+        Start = #state{dev = Dev, regs = Regs, irq = Irq, max_sectors = Max},
         {ok, Reset} ?= reset(Start, reset_all),
         ok ?= erx_step:step(version, erx_blk_sd_host:version(erx_device:read(Dev, slotisr_ver))),
         {ok, Base} ?= erx_step:step(base_clock,
@@ -220,6 +202,8 @@ start(Spec) ->
         {ok, {Timeout, Us}} ?= erx_step:step(timeout_counter,
                                            erx_blk_sd_host:timeout_counter(erx_device:read(Dev, capabilities))),
         ok = log("SD data timeout counter ~b, ~b us at the word's timeout clock", [Timeout, Us]),
+        %% For information only: high speed does not read it (docs/design-storage.md, "High speed").
+        ok = log("SD controller's Maximum Current Capabilities word ~8.16.0Bh", [erx_device:read(Dev, max_current)]),
         {ok, Powered} ?= power(Reset#state{base = Base, timeout = Timeout}),
         {ok, Clocked} ?= clock(Powered, ?IDENTIFICATION_HZ),
         ok = timer:sleep(?CLOCK_WAIT_MS),

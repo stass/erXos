@@ -592,33 +592,19 @@ regs() ->
 
 %%% High speed's inputs and the write's space
 
-%% Bit 21 of capabilities, the 3.3 V supply in 4 mA steps and HISPD of control0 as step 1
-%% reads it, before the reset for all (design, "High speed", inputs 1 and 2), with no
-%% figure in the platform record.
+%% Bit 21 of capabilities and HISPD of control0 as step 1 reads them, before the reset for
+%% all (design, "High speed", inputs 1 and 2). The controller's Maximum Current word plays
+%% no part: the start does not hand it to the decision.
 timing_test() ->
     Hispd = ?ERX_HW_SDHCI_CONTROL0_HISPD_MASK,
     Can = ?ERX_HW_SDHCI_CAPABILITIES_CAN_DO_HISPD_MASK,
-    ?assertEqual({high_speed, 800}, ?H:timing(Can, 800, 0)),
-    ?assertEqual({high_speed, 4}, ?H:timing(Can, element(2, ?H:supply(16#FFFF01, undefined)), 0)),
-    ?assertEqual({default, host}, ?H:timing(0, 800, 0)),
-    ?assertEqual({default, host}, ?H:timing(Can, element(2, ?H:supply(16#FFFF00, undefined)), 0)),
-    ?assertEqual({default, restart}, ?H:timing(Can, 800, Hispd)),
-    ?assertEqual({default, host}, ?H:timing(Can, element(2, ?H:supply(-1, undefined)), 0)).
-
-%% The platform record's figure for the slot's 3.3 V supply decides over the register, a
-%% nonzero one (the Pi 4's 8 steps, 32 mA) as much as 0; without a figure the register
-%% decides. The figure never offers what the controller does not: bit 21 clear, or the
-%% enable found set, still decide.
-the_platform_figure_overrides_the_register_test() ->
-    Can = ?ERX_HW_SDHCI_CAPABILITIES_CAN_DO_HISPD_MASK,
-    ?assertEqual({platform, 200}, ?H:supply(16#08, 200)),
-    ?assertEqual({platform, 199}, ?H:supply(16#08, 199)),
-    ?assertEqual({platform, 200}, ?H:supply(0, 200)),
-    ?assertEqual({register, 32}, ?H:supply(16#08, undefined)),
-    ?assertEqual({register, 0}, ?H:supply(-1, undefined)),
-    ?assertEqual({high_speed, 200}, ?H:timing(Can, 200, 0)),
-    ?assertEqual({default, host}, ?H:timing(0, 200, 0)),
-    ?assertEqual({default, restart}, ?H:timing(Can, 200, ?ERX_HW_SDHCI_CONTROL0_HISPD_MASK)).
+    ?assertEqual(high_speed, ?H:timing(Can, 0)),
+    ?assertEqual(high_speed, ?H:timing(16#FFFFFFFF, 0)),
+    ?assertEqual({default, host}, ?H:timing(0, 0)),
+    ?assertEqual({default, host}, ?H:timing(16#FFFFFFFF band bnot Can, 0)),
+    ?assertEqual({default, restart}, ?H:timing(Can, Hispd)),
+    ?assertEqual({default, host}, ?H:timing(-1, 0)),
+    ?assertEqual({default, host}, ?H:timing(Can, -1)).
 
 write_space_test() ->
     ?assert(?H:write_space(?ERX_HW_SDHCI_PRESENT_SPACE_AVAILABLE_MASK)),

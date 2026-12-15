@@ -315,7 +315,7 @@ interrupt() ->
 %% it must end with one terminal action within the bound or keep asking.
 identification() ->
     {S, Actions} = ?C:start(#{cache => rand:uniform(2) =:= 1,
-                              timing => lists:nth(rand:uniform(3), [{high_speed, 800}, {default, host},
+                              timing => lists:nth(rand:uniform(3), [high_speed, {default, host},
                                                                     {default, restart}])}),
     walk_identification(Actions, S, 60).
 

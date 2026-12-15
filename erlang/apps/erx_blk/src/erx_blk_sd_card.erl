@@ -40,9 +40,9 @@ standard-capacity card, ACMD51, ACMD6, CMD6's check and set where high speed
 may run, ACMD13 and the cache rule.
 
 High speed (design, "High speed" and "When high speed fails"): the start's
-`timing` says whether the controller allows it and within what supply; the
-card takes it when its SCR and CSD offer the switch function and CMD6's check
-offers group 1's function 1 within that supply, and runs at it when the set
+`timing` says whether the controller allows it; the card takes it when its
+SCR and CSD offer the switch function and CMD6's check offers group 1's
+function 1, supported and not busy, and runs at it when the set
 answers function 1, which the actions `high_speed` and `{clock, 50000000}`
 follow. A card that does not offer it, or whose set keeps its function, stays
 at default speed; a data CRC error on either CMD6's status block refuses the
@@ -120,17 +120,17 @@ and the card's integers, never an atom made from its data.
                | app_status | sd_status | gi_page0 | gi_page1 | pe_read
                | flush_write | flush_poll | disable_write | disable_check
                | enable_write | enable_check | switch_check | switch_set | finished.
-%% The timing the start may try, from the controller (erx_blk_sd_host:timing/3): high speed
-%% within a supply in mA, or default speed and the reason; and the timing a card ran at.
--type attempt() :: {high_speed, pos_integer()} | {default, host | restart}.
+%% The timing the start may try, from the controller (erx_blk_sd_host:timing/2): high speed,
+%% or default speed and the reason; and the timing a card ran at.
+-type attempt() :: high_speed | {default, host | restart}.
 %% A card at default speed for its own reason names the input that kept it there and the
 %% values it read: `{card, Why}` when it does not take the switch function or its check
-%% does not offer high speed within the supply, `{refused, Status}` when the set kept its
+%% does not offer high speed, `{refused, Status}` when the set kept its
 %% function.
 -type timing() :: high_speed | {default, host | restart | {card, card_reason()}
                                      | {refused, switch_fields()}}.
 -type card_reason() :: {switch_function, 0..15, 0..16#FFF}
-                     | {check, pos_integer(), {ok, switch_fields()} | {error, malformed}}.
+                     | {check, {ok, switch_fields()} | {error, malformed}}.
 %% CMD6's status fields the decision reads or the log names (switch_status/1).
 -type switch_fields() :: #{current := 0..16#FFFF, support := 0..16#FFFF, function := 0..15,
                            version := 0..255, busy := 0..16#FFFF}.
@@ -187,12 +187,12 @@ and the card's integers, never an atom made from its data.
 -doc """
 The first state and actions of identification: CMD0. `cache` is the option,
 whether the card's cache is wanted on; `timing` the timing the controller lets
-the start try (erx_blk_sd_host:timing/3).
+the start try (erx_blk_sd_host:timing/2).
 """.
 -spec start(#{cache := boolean(), timing := attempt()}) -> {state(), [action()]}.
 start(#{cache := Wanted, timing := Try}) when is_boolean(Wanted) ->
     %% A high-speed try's timing is decided at the switch (switch_or_status/1).
-    Timing = case Try of {high_speed, _} -> undefined; Default -> Default end,
+    Timing = case Try of high_speed -> undefined; Default -> Default end,
     {#id{wanted = Wanted, attempt = Try, timing = Timing}, [{issue, cmd(0, 0)}]}.
 
 -doc "The phase identification is in, which a refusal and the log name.".
@@ -305,14 +305,14 @@ answer(#id{phase = bus} = S, {response, R1}) ->
                            {S2, Actions} = switch_or_status(S1),
                            {S2, [{bus_width, 4}, {clock, ?DEFAULT_SPEED_HZ} | Actions]}
                    end);
-answer(#id{phase = switch_check, attempt = {high_speed, Supply}} = S, {data, R1, Bytes}) ->
+answer(#id{phase = switch_check} = S, {data, R1, Bytes}) ->
     with_r1(S, R1, fun(S1) ->
                            Status = switch_status(Bytes),
-                           case offers_high_speed(Supply, Status) of
+                           case offers_high_speed(Status) of
                                true ->
                                    issue(S1, switch_set, [], cmd(6, ?SWITCH_SET, {read, ?SWITCH_BYTES}));
                                false ->
-                                   app(S1#id{timing = {default, {card, {check, Supply, Status}}}}, app_status)
+                                   app(S1#id{timing = {default, {card, {check, Status}}}}, app_status)
                            end
                    end);
 answer(#id{phase = switch_set} = S, {data, R1, Bytes}) when ?IS_WORD(R1) ->
@@ -381,20 +381,20 @@ answer(#id{} = S, Event) ->
 %% the card takes the switch function: SCR version 1.10 or later and command class 10
 %% (design, "High speed", inputs 1 to 3); otherwise ACMD13 at default speed, a card without
 %% the switch function naming the two fields that said so.
-switch_or_status(#id{attempt = {high_speed, _}, spec = Spec, csd = #{ccc := Ccc}} = S)
+switch_or_status(#id{attempt = high_speed, spec = Spec, csd = #{ccc := Ccc}} = S)
   when Spec >= 1, Ccc band ?CCC_SWITCH =/= 0 ->
     issue(S, switch_check, [], cmd(6, ?SWITCH_CHECK, {read, ?SWITCH_BYTES}));
-switch_or_status(#id{attempt = {high_speed, _}, spec = Spec, csd = #{ccc := Ccc}} = S) ->
+switch_or_status(#id{attempt = high_speed, spec = Spec, csd = #{ccc := Ccc}} = S) ->
     app(S#id{timing = {default, {card, {switch_function, Spec, Ccc}}}}, app_status);
 switch_or_status(S) ->
     app(S, app_status).
 
-%% Input 4: the check offers group 1's function 1 (bit 1 of its support word), would switch
-%% to it, and its current is not 0 and within the host's supply.
-offers_high_speed(Supply, {ok, #{support := Support, function := 1, current := Current}})
-  when Support band ?SWITCH_HIGH_SPEED =/= 0 ->
-    Current > 0 andalso Current =< Supply;
-offers_high_speed(_Supply, _Status) ->
+%% Input 4: the check offers group 1's function 1: bit 1 of its support word set, bit 1 of
+%% its busy word clear, and the function it would switch to 1. The current it reports is
+%% not compared with anything, as FreeBSD's mmc and Linux compare none.
+offers_high_speed({ok, #{support := Support, busy := Busy, function := 1}}) ->
+    Support band ?SWITCH_HIGH_SPEED =/= 0 andalso Busy band ?SWITCH_HIGH_SPEED =:= 0;
+offers_high_speed(_Status) ->
     false.
 
 %% CMD8's answer, echoed or timed out. The first sets the card's kind and
@@ -721,8 +721,8 @@ the selection, bits 511-496; group 1's support word, bits 415-400, bit
 400+i set when function i is supported; the function group 1 would switch to
 (the check) or has switched to (the set), bits 379-376, 0xF for an invalid
 selection; the data structure version, bits 375-368; and group 1's busy word,
-bits 287-272, a reserved row of Table 4-13 (p.86) that carries a meaning only
-at version 1 (Table 4-14, p.86).
+bits 287-272, bit 272+i set when function i is busy (Table 4-13 and
+4.3.10.4.1, p.85-86), a field Table 4-13 defines from version 1.
 """.
 -spec switch_status(term()) -> {ok, switch_fields()} | {error, malformed}.
 switch_status(<<Current:16, _Support6To2:80, Support:16, _Selection6To2:20, Function:4, Version:8,

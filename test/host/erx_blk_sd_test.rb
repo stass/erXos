@@ -51,26 +51,16 @@ class ErxBlkSdTest < Minitest::Test
               from: "  when Moved < Count ->\n    {T, [await_space]};",
               to: "  when Moved < Count ->\n    {T#transfer{moved = Moved + 1}, [{write_block, Moved}]};",
               cases: 'erx_blk_sd_host_tests'),
-    # The check's current not compared with the host's supply: a card could draw more
-    # than the controller states it gives.
-    Fault.new(name: "the switch's current not held to the supply", source: CARD,
-              from: 'Current > 0 andalso Current =< Supply;', to: 'Current > 0;',
+    # Function 1's busy bit ignored: a card whose function 1 is busy would be sent the set,
+    # which the Physical Layer says applies only to ready functions (4.3.10.4.1, p.86).
+    Fault.new(name: "the check's busy bit ignored", source: CARD,
+              from: 'Busy band ?SWITCH_HIGH_SPEED =:= 0;', to: 'Busy band 0 =:= 0;',
               cases: 'erx_blk_sd_card_tests'),
-    # The comparison made strict: a card whose check asks exactly the supply would be held
-    # at default speed.
-    Fault.new(name: "the switch's current held below the supply, not at it", source: CARD,
-              from: 'Current > 0 andalso Current =< Supply;', to: 'Current > 0 andalso Current < Supply;',
+    # Function 1's support bit ignored: a card that does not support high speed would be
+    # sent the set.
+    Fault.new(name: "the check's support bit ignored", source: CARD,
+              from: 'Support band ?SWITCH_HIGH_SPEED =/= 0 andalso', to: 'Support band 0 =:= 0 andalso',
               cases: 'erx_blk_sd_card_tests'),
-    # The platform record's figure ignored in the decision: a board whose record states the
-    # slot's supply would be held to the register's.
-    Fault.new(name: "the platform's supply figure ignored", source: HOST,
-              from: "supply(_MaxCurrent, Platform) when is_integer(Platform), Platform > 0 ->\n    {platform, Platform};\n",
-              to: '', cases: 'erx_blk_sd_host_tests'),
-    # The record's figure not handed to the decision: the start would hold the card to the
-    # register whatever the record states.
-    Fault.new(name: "the record's supply figure not read", source: SD,
-              from: 'maps:get(supply_3v3_ma, Spec, undefined)', to: 'undefined',
-              cases: 'erx_blk_sd_read_tests'),
     # The enable found set not read: a card that failed at 50 MHz would be switched again
     # on every restart.
     Fault.new(name: 'the restart reason dropped', source: HOST,

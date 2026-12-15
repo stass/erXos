@@ -542,7 +542,7 @@ switches(Params) ->
     [Step || {cmd, 6} = Step <- ?M:trace(Card)].
 
 high_speed_switches_after_the_bus_and_before_the_sd_status_test() ->
-    {{identified, Card}, Actions, Model, _} = run(#{timing => {high_speed, 800}}),
+    {{identified, Card}, Actions, Model, _} = run(#{timing => high_speed}),
     ?assertEqual(high_speed, maps:get(timing, Card)),
     {Before, [{cmd, 6}, {cmd, 6} | After]} = lists:splitwith(fun(I) -> I =/= {cmd, 6} end,
                                                             ?M:trace(Model)),
@@ -563,29 +563,27 @@ no_switch_when_the_controller_does_not_allow_it_test() ->
 %% SD_SPEC 0, version 1.01, which has no switch function (Physical Layer 4.3.10.1, p.78).
 a_card_without_the_switch_function_is_not_asked_test() ->
     Spec0 = <<0:4, 0:4, 0:1, 3:3, 5:4, 1:1, 0:4, 0:1, 0:4, 0:1, 0:2, 0:1, 0:2, 0:32>>,
-    ?assertEqual([], switches(#{timing => {high_speed, 800}, scr => Spec0})),
-    {{identified, Card}, _, _, _} = run(#{timing => {high_speed, 800}, scr => Spec0}),
+    ?assertEqual([], switches(#{timing => high_speed, scr => Spec0})),
+    {{identified, Card}, _, _, _} = run(#{timing => high_speed, scr => Spec0}),
     ?assertMatch({default, {card, {switch_function, 0, _Ccc}}}, maps:get(timing, Card)).
 
-the_check_decides_on_support_and_supply_test() ->
-    Refused = [#{supported => false, current => 200, set => switch},
-               #{supported => true, current => 801, set => switch},
-               #{supported => true, current => 0, set => switch}],
-    lists:foreach(fun(Hs) ->
-                          Params = #{timing => {high_speed, 800}, hs => Hs},
-                          ?assertEqual([{cmd, 6}], switches(Params)),
-                          {{identified, Card}, Actions, _, _} = run(Params),
-                          #{current := Current} = Hs,
-                          ?assertMatch({default, {card, {check, 800, {ok, #{current := Current}}}}},
-                                       maps:get(timing, Card)),
-                          ?assertNot(lists:member(high_speed, Actions))
-                  end, Refused),
-    ?assertEqual([{cmd, 6}, {cmd, 6}],
-                 switches(#{timing => {high_speed, 800},
-                            hs => #{supported => true, current => 800, set => switch}})).
+%% The check decides on group 1's function 1 alone: its support bit set and the card
+%% would switch to it. The current the card reports is not compared with anything, a
+%% current of 0 or above the controller's register included (FreeBSD's mmc.c:1710-1714).
+the_check_decides_on_support_alone_test() ->
+    Params = #{timing => high_speed, hs => #{supported => false, current => 200, set => switch}},
+    ?assertEqual([{cmd, 6}], switches(Params)),
+    {{identified, Card}, Actions, _, _} = run(Params),
+    ?assertMatch({default, {card, {check, {ok, #{current := 200, support := 16#8001}}}}},
+                 maps:get(timing, Card)),
+    ?assertNot(lists:member(high_speed, Actions)),
+    [?assertEqual([{cmd, 6}, {cmd, 6}],
+                  switches(#{timing => high_speed,
+                             hs => #{supported => true, current => Current, set => switch}}))
+     || Current <- [0, 200, 801, 16#FFFF]].
 
 a_set_the_card_refuses_stays_at_default_speed_test() ->
-    Params = #{timing => {high_speed, 800}, hs => #{supported => true, current => 200, set => keep}},
+    Params = #{timing => high_speed, hs => #{supported => true, current => 200, set => keep}},
     {{identified, Card}, Actions, _, _} = run(Params),
     ?assertMatch({default, {refused, #{function := 0, current := 200}}}, maps:get(timing, Card)),
     ?assertNot(lists:member(high_speed, Actions)),
@@ -594,10 +592,7 @@ a_set_the_card_refuses_stays_at_default_speed_test() ->
 %% Identification with the reference card up to the Nth CMD6's issue: the state that
 %% waits for its answer, and the card.
 at_switch(N) ->
-    at_switch(N, 800).
-
-at_switch(N, Supply) ->
-    {S0, A0} = erx_blk_sd_card:start(#{cache => false, timing => {high_speed, Supply}}),
+    {S0, A0} = erx_blk_sd_card:start(#{cache => false, timing => high_speed}),
     to_switch(S0, A0, card(#{}), N).
 
 to_switch(S, Actions, Card, N) ->
@@ -617,29 +612,36 @@ to_switch(S, Actions, Card, N) ->
 %% group 1 support 8003h (functions 0, 1 and 15), group 1's selection 1, version 0.
 -define(BOARD_STATUS, <<0, 200, 128, 1, 128, 1, 128, 1, 128, 1, 192, 1, 128, 3, 0, 0, 1, 0:47/unit:8>>).
 
-%% The board card's check offers high speed within a supply of 200 mA or more, and below it
-%% the card stays at default speed with the check's fields and the supply as the reason.
-the_board_cards_check_decides_on_the_supply_test() ->
-    {Check, _} = at_switch(1, 200),
+%% The board card's check asks 200 mA, far above the 32 mA its controller's register
+%% states (8 steps of 4 mA), and the card switches: the decision reads no current.
+the_board_cards_check_switches_whatever_its_current_test() ->
+    {Check, _} = at_switch(1),
     ?assertMatch({_, [{issue, {cmd, 6, 16#80FFFFF1, {read, 64}}}]},
-                 erx_blk_sd_card:step(Check, {data, 16#900, ?BOARD_STATUS})),
-    {Short, _} = at_switch(1, 196),
-    ?assertMatch({_, [{issue, {cmd, 55, _}}]}, erx_blk_sd_card:step(Short, {data, 16#900, ?BOARD_STATUS})),
-    {{identified, Card}, _, _, _} = run(#{timing => {high_speed, 196}}),
-    ?assertMatch({default, {card, {check, 196, {ok, #{current := 200, support := 16#8003, function := 1}}}}},
-                 maps:get(timing, Card)).
+                 erx_blk_sd_card:step(Check, {data, 16#900, ?BOARD_STATUS})).
 
-%% The comparison is "at most the supply": a platform figure of 200 mA takes the board
-%% card's 200 mA check, and one of 199 mA does not, a figure the register's 4 mA steps
-%% cannot state.
-the_check_decides_at_the_supply_itself_test() ->
-    {At, _} = at_switch(1, 200),
+%% A check whose function 1 is busy (bit 273, Physical Layer Table 4-13 and 4.3.10.4.1,
+%% p.86), or that does not support it or would not switch to it, keeps default speed with
+%% the check's fields as the reason; a busy function other than 1 does not.
+the_check_keeps_default_speed_when_function_1_is_busy_or_missing_test() ->
+    Kept = [switch_block(200, 16#8003, 1, 1, 16#0002), switch_block(200, 16#8003, 1, 1, 16#FFFF),
+            switch_block(200, 16#8001, 1, 1, 0), switch_block(200, 16#8003, 0, 1, 0),
+            switch_block(200, 16#8003, 16#F, 1, 0)],
+    lists:foreach(fun(Status) ->
+                          {Check, Model} = at_switch(1),
+                          {Default, [{issue, {cmd, 55, _}}] = Next} =
+                              erx_blk_sd_card:step(Check, {data, 16#900, Status}),
+                          ?assertEqual(erx_blk_sd_card:switch_status(Status), check_reason(Default, Next, Model))
+                  end, Kept),
+    {Other, _} = at_switch(1),
     ?assertMatch({_, [{issue, {cmd, 6, 16#80FFFFF1, {read, 64}}}]},
-                 erx_blk_sd_card:step(At, {data, 16#900, ?BOARD_STATUS})),
-    {Below, _} = at_switch(1, 199),
-    ?assertMatch({_, [{issue, {cmd, 55, _}}]}, erx_blk_sd_card:step(Below, {data, 16#900, ?BOARD_STATUS})),
-    {{identified, Card}, _, _, _} = run(#{timing => {high_speed, 199}}),
-    ?assertMatch({default, {card, {check, 199, {ok, #{current := 200}}}}}, maps:get(timing, Card)).
+                 erx_blk_sd_card:step(Other, {data, 16#900, switch_block(200, 16#8003, 1, 1, 16#8001)})).
+
+%% The reason a state that kept default speed at the check records, read from the card
+%% identification ends with when it goes on from State and its Actions with the model card.
+check_reason(State, Actions, Model) ->
+    {{identified, Card}, _, _, _} = loop(Actions, State, Model, [], [], ?EVENT_BUDGET),
+    {default, {card, {check, Status}}} = maps:get(timing, Card),
+    Status.
 
 a_crc_error_on_either_status_block_refuses_the_card_test() ->
     Crc = {error, {interrupt, [data_crc, error_interrupt]}},
@@ -685,8 +687,8 @@ switch_status_test() ->
 a_card_without_class_10_is_not_asked_test() ->
     <<V:128>> = <<1:2, 0:6, 16#0E, 0, 16#32, 16#1B5:12, 9:4, 0:6, 0:4, 8191:22, 0:1,
                   1:1, 16#7F:7, 0:7, 0:1, 0:2, 2:3, 9:4, 0:1, 0:5, 0:4, 0:2, 0:2, 0:7, 1:1>>,
-    ?assertEqual([], switches(#{timing => {high_speed, 800}, csd => V})),
-    {{identified, Card}, _, _, _} = run(#{timing => {high_speed, 800}, csd => V}),
+    ?assertEqual([], switches(#{timing => high_speed, csd => V})),
+    {{identified, Card}, _, _, _} = run(#{timing => high_speed, csd => V}),
     ?assertEqual({default, {card, {switch_function, 2, 16#1B5}}}, maps:get(timing, Card)).
 
 a_set_answer_of_any_shape_sets_the_enable_and_fails_test() ->
