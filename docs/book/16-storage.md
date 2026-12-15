@@ -27,7 +27,7 @@
 > partition; the slot writer, updates with a trial boot and a
 > commit, the reset count, the vault's storage domain, drives that carry an
 > F2FS volume, the block cache that F2FS and the FAT server share,
-> the SD driver's discard, high speed on the SD card, raw sectors held in every build and offered to apps, block drivers that reset their devices and
+> the SD driver's discard, raw sectors held in every build and offered to apps, block drivers that reset their devices and
 > restart without ending their domain, and a storage domain that reports ready before its
 > volume mounts, its grants holding requests until it has.
 
@@ -945,8 +945,11 @@ the standard register set, and `erx_blk_sd` drives it in Erlang
 ([design-storage.md, The SD host
 controller](../design-storage.md#the-sd-host-controller)). It moves data
 by programmed I/O through the controller's data port at 3.3 V, at
-default speed, 25 MHz. High speed, 50 MHz, when the controller and the
-card both offer it, is designed and not built; the controller's
+high speed, 50 MHz, when the controller and the card both offer it,
+and at default speed, 25 MHz, otherwise. A write's blocks follow each
+other as fast as the controller's buffer takes them: the driver reads
+the buffer's write enable between blocks rather than waiting for an
+interrupt for each. The controller's
 own high-speed enable, which only its reset and power-on clear, tells
 every later start since power-on that the bus was switched, so a card
 that fails at the faster clock comes back at default speed and stays

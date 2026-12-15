@@ -1247,8 +1247,9 @@ below it.
 `erx_blk_sd` drives one SD memory card through a controller with the
 register set of the SD Host Controller Specification's version 3.00, on
 the card protocol of the Physical Layer Specification. Its first mode
-moves data by programmed I/O through the controller's data port at
-default speed, a block in one FIFO run, and nothing below turns DMA on;
+moves data by programmed I/O through the controller's data port, at
+high speed where the controller and the card offer it and at default
+speed otherwise, a block in one FIFO run, and nothing below turns DMA on;
 it is the mode 0.2 ships and the only one QEMU's `raspi4b` model can
 run, since that model's capabilities offer neither SDMA nor ADMA2
 ([research-sdhci-qemu-model.md](research-sdhci-qemu-model.md), item 3).
@@ -1695,8 +1696,8 @@ card reports milliamperes at 3.6 V, an upper bound on its draw at
 one source the driver can read: a value of 0 there means the host
 system gives it "via another method" (Host Controller 2.2.27, p.111),
 which no platform record carries, so the card stays at default speed
-with reason `host`. The register is not yet in the SVD source, which
-gains it as one 32-bit word with its three 8-bit fields. Whether EMMC2
+with reason `host`. The register is `MAX_CURRENT` in the SVD source,
+one 32-bit word with its three 8-bit fields. Whether EMMC2
 reports a supply is for the board probe, which reads the word; if it
 reads 0, high speed does not run on the Pi 4 until a source for the
 supply is found. QEMU's `generic-sdhci` has a `maxcurr` setting whose
@@ -1797,6 +1798,12 @@ of cards, no flag in any process and nothing to clear. A clean restart
 after a run at high speed also comes back at default speed, a cost paid
 once a power-on.
 
+A set whose answer fails, by an error bit, a timeout or a status that
+does not parse, leaves the card's function unknown without a CRC error
+to say it needs a power cycle, so the start sets the enable before it
+fails: the enable then records that this power-on tried high speed, and
+the restart runs at default speed as above.
+
 What this needs of the start: an error in a start that set the enable
 is a failure that ends the device process, as a request's error does
 (*Failure* below), never a refusal ending in `ignore`, so that the
@@ -1835,7 +1842,22 @@ configuration has none of the quirks that turn Auto CMD12 off
 (`bcm2835_sdhci.c:129-135`). The R1 errors are the bits the
 specification types as errors: 31 to 26, 24 to 19, 16, 15 and 3
 (Physical Layer Table 4-42, p.120-122). At command complete the device
-process checks the R1; at each buffer-ready event it moves one block,
+process checks the R1. A read moves one block at each buffer read ready
+event. A write moves a block only once `present` shows Buffer Write
+Enable (bit 10, Host Controller 2.2.9, p.50-57): its buffer write ready
+interrupt asks for that read, and after each block but the last the
+device process reads `present` at once, at most 2,000 times, so the next
+block follows the one before without an interrupt's round trip; it
+writes buffer write ready back once it has seen the enable, so that
+block raises no event of its own, and a poll that runs out waits for the
+next interrupt. A stale interrupt therefore never feeds a block the
+buffer does not take, and a buffer write ready after the last block is
+ignored (Host Controller 1.7, p.21). On the Raspberry Pi 4 this and
+high speed together take a 4 KiB write from 1.948 to 1.788 ms, and
+neither alone pays: at either clock the per-block interrupt round trip,
+about 0.07 ms, hides the bus time (the board measurements of
+2026-12-14, `sd-pio-poll`, `sd-high-speed` and `sd-poll-hs` in the
+bench investigations). Each block is
 128 words with the first byte in the low byte of the first word, through
 `data` (facts record, "PIO data transfer") in one FIFO run
 ([design-runtime.md](design-runtime.md#the-device-nif)): a read appends
@@ -5663,7 +5685,8 @@ least it needs:
 | --- | --- | --- | --- |
 | data-port accesses | 128*n*, in *n* FIFO runs | 0 | 0 with DMA; 128*n* without |
 | device-NIF calls moving data | *n* (`read_fifo/4` or `write_fifo/3`) | one `post/4`, one `complete/2` | 1 to hand the extent over, 1 to take it back |
-| interrupt status events (one delivered interrupt may carry several) | command complete, *n* buffer ready, transfer complete | command complete, transfer complete | 2 |
+| interrupt status events (one delivered interrupt may carry several) | command complete, transfer complete, and *n* buffer read ready for a read, 1 buffer write ready for a write whose blocks the polls find in time | command complete, transfer complete | 2 |
+| `present` reads between a write's blocks | about 4 a block, at most 2,000, for each of the *n* - 1 blocks after the first, and 1 for the first | 0 | 0 |
 | copies of a read's bytes | 1 store from the port into the request's binary, and ERTS's reallocations as the binary grows, fewer than 2*n* x 512 bytes in all | 1, the completion's copy out of the pool | 1, since no binary aliases DMA memory (R9) |
 | copies of a write's bytes | 0 beyond the accesses | 1, into the pool | 1 with DMA |
 
