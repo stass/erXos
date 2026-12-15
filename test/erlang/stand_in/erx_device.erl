@@ -4,7 +4,8 @@
 %% A recording stand-in for the device NIF's register calls, for host tests of the effect
 %% functions over it (test/erlang/erx_blk_sd_issue_tests.erl): every read, write and command
 %% the calling process makes is recorded with its monotonic time in microseconds, and each
-%% read answers from a script the test sets, the last value of a register's script repeating.
+%% read answers from a script the test sets, the last value of a register's script repeating;
+%% a scripted {raise, Class, Reason} raises it instead, as the NIF raises on a bad handle.
 %% Everything lives in the calling process's dictionary, so tests do not share state.
 %%
 %% A device the test process plays instead, for host tests of a process that calls the NIF
@@ -108,8 +109,11 @@ answer(Key) ->
     Reads = get(erx_device_reads),
     case maps:get(Key, Reads, [0]) of
         [Last] ->
-            Last;
+            given(Last);
         [Value | Rest] ->
             put(erx_device_reads, Reads#{Key => Rest}),
-            Value
+            given(Value)
     end.
+
+given({raise, Class, Reason}) -> erlang:raise(Class, Reason, []);
+given(Value) -> Value.

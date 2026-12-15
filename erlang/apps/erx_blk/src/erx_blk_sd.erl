@@ -29,8 +29,8 @@ erx_blk_write and its answer awaited on the line within 1 s. Each
 (erx_blk_sd_host:command/1) takes command complete and the data track in
 either order and ignores what is not its own. Any refusal is one line in the
 log and no process: init/1 returns ignore, so a missing or refused card
-ends nothing and is not restarted. The one exception is an error once the start has
-set the controller's high-speed enable: init/1 stops, so the storage domain's restart
+ends nothing and is not restarted. The one exception is an error or an exception once
+the start has set the controller's high-speed enable: init/1 stops, so the storage domain's restart
 runs a start that finds the enable set and stays at default speed (design, "When high
 speed fails").
 
@@ -108,8 +108,8 @@ start_link(Spec) ->
 
 %% Any exception of the sequence is one line and no process as well, as erx_blk_virtio's:
 %% the application is permanent, so a raise here would end the storage domain. Only an
-%% error once the high-speed enable is set stops it on purpose, so its restart runs at
-%% default speed.
+%% error or an exception once the high-speed enable is set (identify/2) stops it on purpose,
+%% so its restart runs at default speed.
 init(Spec) ->
     case try start(Spec) catch Class:Raised -> {error, {Class, Raised}} end of
         {ok, Started} ->
@@ -221,14 +221,16 @@ identify(S, {Card, [{clock, Hz} | Rest]}) ->
         {ok, Next} ?= clock(S, Hz),
         identify(Next, {Card, Rest})
     end;
-%% The high-speed enable (design, "High speed", step 2): from here every error of the start
-%% is a failure, which ends the process rather than leaving the card undriven, so the
-%% restart reads the enable set and runs at default speed.
+%% The high-speed enable (design, "High speed", step 2): from here every error of the start,
+%% and every exception, is a failure, which ends the process rather than leaving the card
+%% undriven, so the restart reads the enable set and runs at default speed.
 identify(#state{regs = Regs} = S, {Card, [high_speed | Rest]}) ->
-    case identify(S#state{regs = erx_blk_sd_regs:write_field(Regs, control0, hispd, 1)}, {Card, Rest}) of
+    try identify(S#state{regs = erx_blk_sd_regs:write_field(Regs, control0, hispd, 1)}, {Card, Rest}) of
         {error, {high_speed, _}} = Failed -> Failed;
         {error, Reason} -> {error, {high_speed, Reason}};
         Identified -> Identified
+    catch
+        Class:Raised -> {error, {high_speed, {Class, Raised}}}
     end;
 identify(S, {_Card, [{identified, Card}]}) ->
     {ok, S#state{card = Card}};

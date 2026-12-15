@@ -139,6 +139,26 @@ class ErxBlkSdTest < Minitest::Test
     Fault.new(name: 'the device process never cleans the card', source: SD,
               from: 'Dirty = erx_blk_sd_host:dirty(State#state.dirty, {answered, Job#job.op, Answer}),',
               to: 'Dirty = State#state.dirty,', cases: 'erx_blk_sd_read_tests'),
+    # Buffer write ready not written back once a poll found the enable: the interrupt
+    # raised for the block just fed would ask for space a second time.
+    Fault.new(name: "the poll's write-back dropped", source: SD,
+              from: 'Acked = erx_blk_sd_regs:write(Regs, interrupt, erx_blk_sd_host:space_ack()),',
+              to: 'Acked = Regs,', cases: 'erx_blk_sd_read_tests'),
+    # The poll past its bound: a buffer that never frees would hold the process longer than
+    # the design's 2,000 reads.
+    Fault.new(name: 'the poll runs past its bound', source: SD,
+              from: '-define(SPACE_READS, 2000).', to: '-define(SPACE_READS, 2001).',
+              cases: 'erx_blk_sd_read_tests'),
+    # No poll: each block would wait for its own interrupt's round trip, which the design's
+    # one buffer write ready a write rules out.
+    Fault.new(name: 'every block waits for its interrupt', source: SD,
+              from: 'case space(State#state.dev, ?SPACE_READS) of', to: 'case space(State#state.dev, 0) of',
+              cases: 'erx_blk_sd_read_tests'),
+    # An exception after the high-speed enable taken as a refusal: the card would stay
+    # undriven for the power-on rather than restart at default speed.
+    Fault.new(name: 'an exception at high speed refused, not failed', source: SD,
+              from: 'Class:Raised -> {error, {high_speed, {Class, Raised}}}', to: 'Class:Raised -> {error, {Class, Raised}}',
+              cases: 'erx_blk_sd_read_tests'),
     Fault.new(name: 'data track waits for command complete', source: HOST,
               from: 'take([Event | Rest], #wait{data = [Event | Track]} = W, Actions) ->',
               to: 'take([Event | Rest], #wait{response = taken, data = [Event | Track]} = W, Actions) ->',

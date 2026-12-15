@@ -8,7 +8,10 @@
 %% in its dictionary: init/1 identifies the model's card, its reads answering what the model
 %% answers each command the card core issues, and then one read of 8 sectors is taken and
 %% given its interrupt words one delivery at a time. The bytes the append moves are counted
-%% in ERTS, not here (docs/track/runtime).
+%% in ERTS, not here (docs/track/runtime). A 4 KiB write is counted the same way: its
+%% interrupt status events and its reads of `present` between blocks, the gate on Buffer
+%% Write Enable with its write-back and its run-out. And a start that raises once it has set
+%% the high-speed enable fails, rather than leaving the card undriven.
 
 -module(erx_blk_sd_read_tests).
 
@@ -17,6 +20,13 @@
 %% Present state: card inserted and stable, DAT[3:0] and CMD high, no inhibit, and Buffer
 %% Write Enable, so a write takes its blocks back to back after its first interrupt.
 -define(PRESENT, 16#01ff0400).
+%% The same without Buffer Write Enable (bit 10, Host Controller 2.2.9, p.50-57).
+-define(NO_SPACE, 16#01ff0000).
+%% A write's reads of `present` for one block before it waits for the next interrupt
+%% (docs/design-storage.md, "at most 2,000").
+-define(SPACE_READS, 2000).
+%% Maximum Current for 3.3 V: 200 steps of 4 mA, an 800 mA supply, so the start switches.
+-define(MAX_CURRENT_800MA, 200).
 -define(CAPABILITIES, 16#052134b4).
 -define(VERSION, 16#24020000).
 %% The `interrupt` word's command complete, transfer complete and buffer read ready bits
@@ -118,6 +128,91 @@ flush_after_a_write_only() ->
     Again = call(Flushed, {flush, current, now_ms()}),
     ?assertEqual(ok, answer(Again#call.ref)).
 
+%% The counting test of a 4 KiB write (docs/design-storage.md, "Verification and testing",
+%% the rows of interrupt status events and of `present` reads between a write's blocks):
+%% command complete, one buffer write ready, transfer complete, then CMD13's command
+%% complete, the answer at the last and no earlier. At the buffer write ready each block is
+%% fed once one read of `present` shows Buffer Write Enable, its interrupt written back
+%% first, the first block after 1 read and each later one after 4, as the board measured.
+four_kib_write_test_() ->
+    {timeout, 10, fun four_kib_write/0}.
+
+four_kib_write() ->
+    Data = << <<(I rem 251):8>> || I <- lists:seq(0, 8 * ?BLOCK - 1) >>,
+    Polls = [1 | lists:duplicate(7, 4)],
+    Present = lists:append([lists:duplicate(N - 1, ?NO_SPACE) ++ [?PRESENT] || N <- Polls]),
+    {Write, Started} = write_started(Data),
+    erx_device:script(#{present => Present, interrupt => [?BWR, ?TC, ?CC], {resp, 0} => [?TRAN],
+                        {resp, 3} => [?TRAN]}),
+    {Fed, Ops} = delivered(Started),
+    ?assertEqual([{read, interrupt}, {write, interrupt, ?BWR} | fed_blocks(Data, Polls)], Ops),
+    ?assertEqual(none, answer(Write#call.ref)),
+    Done = deliver(Fed),
+    ?assertEqual(none, answer(Write#call.ref)),
+    _ = deliver(Done),
+    ?assertEqual(ok, answer(Write#call.ref)).
+
+%% A poll that runs out after its 2,000 reads writes nothing back and feeds nothing, and the
+%% next buffer write ready asks again, whose first read finds the enable.
+write_poll_run_out_test_() ->
+    {timeout, 10, fun write_poll_run_out/0}.
+
+write_poll_run_out() ->
+    Data = binary:copy(<<16#5a>>, 8 * ?BLOCK),
+    {Write, Started} = write_started(Data),
+    erx_device:script(#{present => lists:duplicate(?SPACE_READS, ?NO_SPACE) ++ [?PRESENT],
+                        interrupt => [?BWR, ?BWR, ?TC, ?CC], {resp, 0} => [?TRAN], {resp, 3} => [?TRAN]}),
+    {Waiting, RunOut} = delivered(Started),
+    ?assertEqual([{read, interrupt}, {write, interrupt, ?BWR} | lists:duplicate(?SPACE_READS, {read, present})],
+                 RunOut),
+    {Fed, Ops} = delivered(Waiting),
+    ?assertEqual([{read, interrupt}, {write, interrupt, ?BWR} | fed_blocks(Data, lists:duplicate(8, 1))], Ops),
+    _ = deliver(deliver(Fed)),
+    ?assertEqual(ok, answer(Write#call.ref)).
+
+%% A write of Data at sector 0 issued and its command complete delivered.
+write_started(Data) ->
+    State = identified(),
+    erx_device:script(#{present => [?PRESENT], interrupt => [?CC], {resp, 0} => [?TRAN]}),
+    Write = call(State, {write, current, 0, Data, now_ms()}),
+    {Write, deliver(Write#call.state)}.
+
+%% Each block of Data fed after its Polls reads of `present`, the last of which shows
+%% Buffer Write Enable and has buffer write ready written back.
+fed_blocks(Data, Polls) ->
+    lists:append([lists:duplicate(N, {read, present})
+                  ++ [{write, interrupt, ?BWR}, {write_fifo, data, binary:part(Data, K * ?BLOCK, ?BLOCK)}]
+                  || {K, N} <- lists:enumerate(0, Polls)]).
+
+%% One delivery and the stand-in's calls it made.
+delivered(State) ->
+    Before = length(erx_device:calls()),
+    Next = deliver(State),
+    {Next, [Op || {_Us, Op} <- lists:nthtail(Before, erx_device:calls())]}.
+
+%% An exception once the start has set the high-speed enable ends init/1 in a stop, so the
+%% storage domain's restart reads the enable set and runs at default speed
+%% (docs/design-storage.md, "When high speed fails"), never in ignore, which would leave the
+%% card undriven for the rest of the power-on. Here the read of the internal clock's
+%% stability for the 50 MHz clock raises, as the NIF raises on a bad handle.
+an_exception_at_high_speed_fails_the_start_test_() ->
+    {timeout, 10, fun an_exception_at_high_speed_fails_the_start/0}.
+
+an_exception_at_high_speed_fails_the_start() ->
+    {Answers, Actions} = model_run({high_speed, 800}),
+    {BeforeEnable, [high_speed | _]} = lists:splitwith(fun(A) -> A =/= high_speed end, Actions),
+    Stable = lists:duplicate(1 + length([Hz || {clock, Hz} <- BeforeEnable]), 1) ++ [{raise, error, badarg}],
+    Script = card_script(Answers),
+    erx_device:script(Script#{max_current => [?MAX_CURRENT_800MA], {control1, clock_int_stable} => Stable}),
+    lists:foreach(fun(_) -> self() ! {erx_irq, dev, 0} end, maps:get(interrupt, Script)),
+    ?assertEqual({stop, {shutdown, sd_failed}}, erx_blk_sd:init(spec())),
+    Ops = [Op || {_Us, Op} <- erx_device:calls()],
+    ?assert(lists:member({write_field, control0, hispd, 1}, Ops)),
+    flush_irqs().
+
+flush_irqs() ->
+    receive {erx_irq, dev, 0} -> flush_irqs() after 0 -> ok end.
+
 %% Request made of the device process in State, its reply to a fresh reference.
 call(State, Request) ->
     Ref = make_ref(),
@@ -152,13 +247,22 @@ answer(Ref) ->
 %% three words, and its block given at `data`. Each register's scripted answers are what
 %% the commands read from it, in command order.
 identified() ->
-    Script = lists:foldl(fun append_reads/2, #{}, lists:map(fun reads/1, model_answers())),
-    erx_device:script(Script#{present => [?PRESENT], capabilities => [?CAPABILITIES], slotisr_ver => [?VERSION],
-                              {control1, clock_int_stable} => [1], {control0, power_on} => [1]}),
+    {Answers, _Actions} = model_run({default, host}),
+    Script = card_script(Answers),
+    erx_device:script(Script),
     lists:foreach(fun(_) -> self() ! {erx_irq, dev, 0} end, maps:get(interrupt, Script)),
-    {ok, State} = erx_blk_sd:init(#{role => block, peripheral => sdhci, memory => {object, 0, 1 bsl 20}}),
+    {ok, State} = erx_blk_sd:init(spec()),
     ?assertEqual(none, receive {erx_irq, dev, 0} = Left -> Left after 0 -> none end),
     State.
+
+spec() ->
+    #{role => block, peripheral => sdhci, memory => {object, 0, 1 bsl 20}}.
+
+%% The controller's reads for a start whose commands the model answers with Answers.
+card_script(Answers) ->
+    Script = lists:foldl(fun append_reads/2, #{}, lists:map(fun reads/1, Answers)),
+    Script#{present => [?PRESENT], capabilities => [?CAPABILITIES], slotisr_ver => [?VERSION],
+            {control1, clock_int_stable} => [1], {control0, power_on} => [1]}.
 
 %% Reads, one command's answers by register, after the answers of the commands before it.
 append_reads(Reads, Script) ->
@@ -175,19 +279,20 @@ reads({response, R}) when is_integer(R) ->
 reads({data, R1, Bytes}) ->
     #{interrupt => [?CC, ?BRR, ?TC], {resp, 0} => [R1], data => [W || <<W:32/little>> <= Bytes]}.
 
-%% The model card's answers, in order, to the commands the card core issues to identify it.
-model_answers() ->
-    {Core, Actions} = erx_blk_sd_card:start(#{cache => false, timing => {default, host}}),
-    model_answers(Actions, Core, erx_blk_sd_card_model:card(#{busy => 1}), []).
+%% The model card's answers, in order, to the commands the card core issues to identify it
+%% at Timing, and every action the core returned, in order.
+model_run(Timing) ->
+    {Core, Actions} = erx_blk_sd_card:start(#{cache => false, timing => Timing}),
+    model_run(Actions, Core, erx_blk_sd_card_model:card(#{busy => 1}), [], Actions).
 
-model_answers(Actions, Core, Model, Answers) ->
+model_run(Actions, Core, Model, Answers, Seen) ->
     case lists:last(Actions) of
         {issue, Step} ->
             {Answer, Next} = erx_blk_sd_card_model:command(Step, Model),
             {Core1, Actions1} = erx_blk_sd_card:step(Core, Answer),
-            model_answers(Actions1, Core1, Next, [Answer | Answers]);
+            model_run(Actions1, Core1, Next, [Answer | Answers], Seen ++ Actions1);
         {identified, _Card} ->
-            lists:reverse(Answers)
+            {lists:reverse(Answers), Seen}
     end.
 
 now_ms() ->
