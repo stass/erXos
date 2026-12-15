@@ -152,7 +152,7 @@ class ErxBtStoreTest < Minitest::Test
              catching_case: 'state_file_step_failing_under_the_store_test'),
     Seed.new(fault: 'the file not narrowed to 0600, so the umask decides who reads the keys',
              module_path: PRIVATE_FILE,
-             anchor: '                  ok ?= kept_modes(file:change_mode(Temporary, 8#600)),',
+             anchor: '                  ok ?= owner_only(Temporary, 8#600),',
              replacement: '',
              catching_case: 'state_file_modes_test'),
     Seed.new(fault: 'forget all put without reading, naming a generation the start never learned',
