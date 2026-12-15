@@ -5,6 +5,8 @@ item(id: :bench_board_httpd_rise_cause, title: "the board's wire.httpd row rose 
     with disjoint spreads between the two trees; the cause is unnamed. One-boot httpd walks at two or three
     points of the range name the commit that moves it, so the gain is understood rather than assumed. The
     record is ~/erxos-history/bench/2026-12-15-board-rows/README.md (erxos-history commit e937c0d1).
+    A second three-boot walk on `f270c734a9` repeats the row within 1 percent, about 7 percent above
+    `76afb49f1d`, so the rise is real and not a boot's luck (~/erxos-history/bench/2026-12-15-wire-repeat/README.md, erxos-history commit f80546c1).
     """).
   see(target: "docs/track/bench/wire_rows_on_the_board.dl").
 }

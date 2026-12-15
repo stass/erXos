@@ -1,0 +1,11 @@
+item(id: :bench_board_stream_out_boot_spread, title: "the board's wire.stream-out row varies 0.7 s from boot to boot", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    On the Pi 4 the row `wire.stream-out` varies about 0.7 s (9 percent) from boot to boot on one tree,
+    against about 0.2 s for stream-in, so a three-boot walk hides a change under about 10 percent. Six
+    boots of `f270c734a9` span 7.58 .. 8.32 s. Split one boot's stream-out into measured legs (the board's
+    send path, the CRC-32, the Mac's receive), repeated within a boot and across boots, and name the leg
+    that varies. The record is ~/erxos-history/bench/2026-12-15-wire-repeat/README.md (erxos-history commit f80546c1).
+    """).
+  see(target: "docs/track/bench/wire_rows_on_the_board.dl").
+}

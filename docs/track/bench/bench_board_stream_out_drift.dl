@@ -7,4 +7,5 @@ item(id: :bench_board_stream_out_drift, title: "the board's wire.stream-out row 
     network changes with one-boot stream-out walks. The record is ~/erxos-history/bench/2026-12-15-board-rows/README.md (erxos-history commit e937c0d1).
     """).
   see(target: "docs/track/bench/wire_rows_on_the_board.dl").
+  closed(as: :dropped, note: "a second three-boot walk on f270c734a9 gives 7.85 s [7.58 .. 8.32], below the 8.05 s threshold; six boots of that tree span 7.58 .. 8.32 s and three of 76afb49f1d span 7.25 .. 8.05 s, so the gap is inside the boot-to-boot spread (~/erxos-history/bench/2026-12-15-wire-repeat/README.md, erxos-history commit f80546c1); the spread is bench_board_stream_out_boot_spread").
 }
