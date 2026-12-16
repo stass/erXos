@@ -34,9 +34,10 @@ module Erx
     # in both.
     INPUTS = [Dependencies::THIRD_PARTY, Dependencies::DOWNLOADS, Oracle::BUILD, Fsimg::OUTPUT, WebBuild::MODULES,
               ExampleFetch::WORKSPACE].freeze
-    # A whole tree (a submodule's checkout, .git, an input) is cloned where the file
-    # system can, so a copy of the multi-gigabyte oracles costs no space until written.
-    CLONE = HostOs::MACOS ? %w[cp -c -R] : %w[cp -R --reflink=auto]
+    # A whole tree (a submodule's checkout, .git, an input) is cloned on macOS (APFS),
+    # so a copy of the multi-gigabyte oracles costs no space until written; elsewhere it
+    # is copied in full, since FreeBSD's cp has no clone option.
+    CLONE = HostOs::MACOS ? %w[cp -c -R] : %w[cp -R]
     CLONE_DEADLINE = 1800
 
     module_function
