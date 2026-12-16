@@ -536,5 +536,6 @@ answer(flush, State = #{faults := Faults}) ->
 
 %% A write of Bytes at Sector as the sectors it places, one entry a sector.
 sectors_of(Sector, Bytes) ->
+    0 = byte_size(Bytes) rem ?SECTOR,
     maps:from_list([{Sector + I, binary:part(Bytes, I * ?SECTOR, ?SECTOR)}
                     || I <- lists:seq(0, byte_size(Bytes) div ?SECTOR - 1)]).

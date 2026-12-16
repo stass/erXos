@@ -20,7 +20,7 @@ item(id: :storage_first_boot, title: "storage, the first boot", severity: :mediu
     [design-storage.md](design-storage.md#verification-and-testing)'s tests, where no row states it yet: which
     card is the largest it covers and what share of the row the format may hold are the design's to state
     first. Built: (6), the QEMU recovery test of
-    [design-storage.md](design-storage.md#verification-and-testing), and (9)'s QEMU first boot on a larger disk with its two seeds.
+    [design-storage.md](design-storage.md#verification-and-testing), and the QEMU first boot on a larger disk with its two seeds.
     The vault's parts of these rows wait for the vault.
     """).
   see(target: "docs/design-storage.md#the-first-boot").

@@ -503,40 +503,43 @@ rewrite_cut_booted(Mix) ->
 %% write.
 every_cut_of_the_clear_boots_to_the_volume_made_test_() ->
     {timeout, 120, fun() ->
-                           Made = cleared_medium_cut(),
+                           Made = medium_before_the_clear(),
                            Cleared = fresh_sector([vault]),
-                           lists:foreach(fun(Sector) -> clear_cut_booted(Made, Sector) end,
-                                         [fresh_sector([vault, data]), Cleared, erx_blk_service_tests:torn(Cleared)])
+                           Torn = erx_blk_service_tests:torn(Cleared),
+                           ?assertEqual([], erx_blk_table:flags(Torn)),
+                           lists:foreach(fun({Sector, Vault}) -> clear_cut_booted(Made, Sector, Vault) end,
+                                         [{fresh_sector([vault, data]), kept}, {Cleared, kept}, {Torn, refused}])
                    end}.
 
 %% The medium of a first boot whose clear the device refused: the table grown, the data
 %% partition formatted and mounted, the fresh sector as the packer wrote it.
-cleared_medium_cut() ->
+medium_before_the_clear() ->
     Fresh = erx_blk_table:fresh_place(),
     erx_blk_service_tests:start(fresh_sector([vault, data]), #{{write, Fresh} => {error, eio}}, #{},
                                 erx_blk_service_tests:long()),
     try
         ok = erx_fs_version:init(),
-        ?assertMatch({error, _}, erx_storage_data:mount(data_window(), read_write, none)),
+        ?assertEqual({error, eio}, erx_storage_data:mount(data_window(), read_write, none)),
         erx_blk_service_tests:medium()
     after
         erx_blk_service_tests:stop()
     end.
 
-clear_cut_booted(Made, Sector) ->
+%% Vault: kept, its flag kept and its window fresh, or refused, its window not fresh
+%% and its mount eintegrity.
+clear_cut_booted(Made, Sector, Vault) ->
     Fresh = erx_blk_table:fresh_place(),
     erx_blk_service_tests:start(Sector, #{}, maps:remove(Fresh, Made), erx_blk_service_tests:long()),
     try
-        Torn = not lists:member(vault, erx_blk_table:flags(Sector)),
         ?assertMatch({_, {ok, #{fresh := false}}}, {Sector, erx_blk_window:info(data_window())}),
         Volume = booted(Sector),
         ok = erx_f2fs_volume:unmount(Volume),
-        {ok, Vault} = erx_blk_service:window(vault),
-        Kept = not Torn,
-        ?assertMatch({_, {ok, #{fresh := Kept}}}, {Sector, erx_blk_window:info(Vault)}),
-        case Torn of
-            true -> ?assertEqual({Sector, {error, eintegrity}}, {Sector, erx_storage_data:mount(Vault, read_write, none)});
-            false -> ok
+        {ok, VaultWindow} = erx_blk_service:window(vault),
+        Kept = Vault =:= kept,
+        ?assertMatch({_, {ok, #{fresh := Kept}}}, {Sector, erx_blk_window:info(VaultWindow)}),
+        case Vault of
+            refused -> ?assertEqual({Sector, {error, eintegrity}}, {Sector, erx_storage_data:mount(VaultWindow, read_write, none)});
+            kept -> ok
         end,
         ?assertEqual({Sector, Sector}, {Sector, erx_blk_service_tests:medium_sector(Fresh)}),
         ?assertEqual({Sector, []}, {Sector, first_boot_writes(erx_blk_service_tests:ops())}),
@@ -547,13 +550,14 @@ clear_cut_booted(Made, Sector) ->
     end.
 
 %% The mount step over the data window the partition process names, its volume
-%% started: the volume, which must mount with the layout.
-booted(State) ->
+%% started: the volume, which must mount with the layout; Label names the state booted
+%% in a failure.
+booted(Label) ->
     ok = erx_fs_version:init(),
     Mounted = volume_mount(data_window(), read_write, none),
-    ?assertMatch({_, {ok, _}}, {State, Mounted}),
+    ?assertMatch({_, {ok, _}}, {Label, Mounted}),
     {ok, Volume} = Mounted,
-    ?assertEqual({State, 4}, {State, map_size(layout_qids(Volume))}),
+    ?assertEqual({Label, 4}, {Label, map_size(layout_qids(Volume))}),
     Volume.
 
 data_window() ->
