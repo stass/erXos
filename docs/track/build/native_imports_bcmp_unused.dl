@@ -1,0 +1,11 @@
+item(id: :native_imports_bcmp_unused, title: "make pack warns that bcmp is listed in the ERTS imports but imported by nothing", severity: :low) {
+  body(text: """
+    `make pack PLATFORM=qemu-virt` on a clean clone prints `listed and imported by nothing on the native build:
+    bcmp` twice (`NativeRuntime#check_imports_of`, tools/lib/erx/native_runtime.rb), so
+    otp/erts/emulator/sys/erxos/imports.txt lists `bcmp` where no native ERTS object imports it, or lists it in a
+    section the native build should leave out. Seen on the by-hand run of docs/guide/getting-started.md
+    (~/erxos-history/bench-investigations/2026-12-15-getting-started-qemu/README.md). Done when the entry is
+    removed or moved to the section of the build that imports it, and `make pack` prints no such line.
+    """).
+  tag(name: :bug).
+}

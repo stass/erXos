@@ -73,13 +73,12 @@ source, so the first run takes a long time.
 6. **Add your SSH key.** The medium carries no login key, so without this
    step no SSH login works. On macOS, attach the image, copy your public
    key (one `ssh-ed25519` line) onto its first FAT volume, labelled
-   `ERXOS`, and detach it, with `diskN` the whole disk `hdiutil` prints on
-   its first line (`/dev/diskN`, without an `sN` suffix):
+   `ERXOS`, and eject it, which detaches the whole image:
 
    ```sh
    hdiutil attach -imagekey diskimage-class=CRawDiskImage build/production-image/qemu-virt/medium.img
    cp ~/.ssh/id_ed25519.pub /Volumes/ERXOS/authorized_keys
-   diskutil eject /dev/diskN
+   diskutil eject /Volumes/ERXOS
    ```
 
    `hdiutil` warns that `attach` is deprecated; the warning is harmless.

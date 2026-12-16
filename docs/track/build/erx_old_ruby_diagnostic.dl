@@ -1,0 +1,12 @@
+item(id: :erx_old_ruby_diagnostic, title: "tools/erx on a Ruby older than 3.4 stops with syntax errors, not a diagnostic", severity: :low) {
+  body(text: """
+    `make fetch` and every `tools/erx` command, run with macOS's own `/usr/bin/ruby` 2.6, stop with a page of
+    syntax errors (pattern matching, `it` block parameters) before any code runs, so the user is not told that
+    Ruby 3.4 or later is needed or that Homebrew's keg-only `ruby` must come first in `PATH` (README's Host
+    setup and docs/guide/getting-started.md say so; the by-hand run of the guide hit it,
+    ~/erxos-history/bench-investigations/2026-12-15-getting-started-qemu/README.md). Done when a run with Ruby 2.6
+    prints one line naming the version needed and Homebrew's path, from a check that parses on any Ruby (a
+    `tools/erx` launcher or the Makefile's `RUBY`).
+    """).
+  tag(name: :bug).
+}
