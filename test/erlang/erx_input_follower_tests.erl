@@ -13,7 +13,8 @@
 %% by itself is not replaced. A model server is a process that answers a listing with its
 %% files, or never; a model reader is a process that ends when told to; the model agent
 %% answers a request for word of an installation as the connection agent does, a second
-%% request of the same process answering its first.
+%% request of the same process answering its first, and like it is the generation's one
+%% writer.
 -module(erx_input_follower_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -204,25 +205,31 @@ install(Name, Files) ->
     Server.
 
 installed() ->
-    persistent_term:put(?GENERATION, persistent_term:get(?GENERATION) + 1),
-    persistent_term:get(?AGENT) ! installed.
+    ok = gen_server:call(persistent_term:get(?AGENT), installed).
 
 %% The model agent: answers each request once the generation is past the one it names,
 %% at once when it already is, and a second request of the same process answers its
-%% first; counts the requests.
+%% first, as erx_connections:asked/3 does; counts the requests. It raises the generation
+%% and answers the waiters in one step, as erx_connections:write/2 does: were the raise
+%% another process's, a request that read the generation before the raise but reached
+%% the agent after it would be answered at once, and its successor then by the same
+%% installation.
 agent(Waiting, Requests) ->
     receive
         {'$gen_call', {Pid, _} = From, {changed, Generation}} ->
+            _ = [gen:reply(Older, ok) || #{Pid := Older} <- [Waiting]],
+            Others = maps:remove(Pid, Waiting),
             case persistent_term:get(?GENERATION) > Generation of
                 true ->
                     gen:reply(From, ok),
-                    agent(Waiting, Requests + 1);
+                    agent(Others, Requests + 1);
                 false ->
-                    _ = [gen:reply(Older, ok) || #{Pid := Older} <- [Waiting]],
-                    agent(Waiting#{Pid => From}, Requests + 1)
+                    agent(Others#{Pid => From}, Requests + 1)
             end;
-        installed ->
+        {'$gen_call', Installer, installed} ->
+            persistent_term:put(?GENERATION, persistent_term:get(?GENERATION) + 1),
             _ = [gen:reply(From, ok) || _ := From <- Waiting],
+            gen:reply(Installer, ok),
             agent(#{}, Requests);
         {requests, Test} ->
             Test ! {requests, Requests},
