@@ -306,12 +306,14 @@ module Erx
       not_run.empty? ? '' : "; #{not_run.size} test files not run on this host (listed above)"
     end
 
-    # The Fiasco build, built in this checkout and in a copy at another path and
-    # compared (FiascoReproducibility), then the production image and its medium, built
-    # twice and compared: QEMU virt's by default, or with --platform NAME that board's.
+    # The Fiasco build (FiascoReproducibility), then the production image and its medium
+    # (ProductionImage#check_reproducible), each built in this checkout and in its copy at
+    # another path (CheckoutCopy) and compared: QEMU virt's by default, or with
+    # --platform NAME that board's. The copy is removed once both agree.
     def self.check_reproducible(arguments)
       platform = platform_option(arguments)
       no_arguments(arguments)
+      require_relative 'lib/erx/checkout_copy'
       require_relative 'lib/erx/fiasco_reproducibility'
       require_relative 'lib/erx/production_image'
       runner = Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
@@ -320,14 +322,20 @@ module Erx
       linker = environment.fetch('ERX_LLD')
       parent = File.join(ROOT, 'build/reproducible')
       OutputDirectory.prepare(root: ROOT, path: parent)
-      fiasco_report = FiascoReproducibility.check(root: ROOT, platform: platform, compiler: compiler, linker: linker,
-                                                  directory: Dir.mktmpdir('fiasco-', parent))
+      directory = Dir.mktmpdir('check-', parent)
+      copy = CheckoutCopy.make(root: ROOT, runner: runner, into: File.join(directory, 'checkout'))
+      fiasco_report = FiascoReproducibility.check(root: ROOT, second_root: copy, platform: platform, compiler: compiler,
+                                                  linker: linker, directory: directory)
       Terminal.puts("Fiasco: byte-identical at two paths; #{fiasco_report.fetch('report')}")
-      fiasco = Fiasco.new(root: ROOT, runner: runner, compiler: compiler, linker: linker)
-      report = ProductionImage.new(root: ROOT, runner: runner, compiler: compiler, linker: linker,
-                                   machine: ProductionImage::Machine.development(platform), fiasco: fiasco)
-                              .check_reproducible(directory: Dir.mktmpdir('production-', parent))
-      Terminal.puts("production image: byte-identical; #{report.fetch('report')}")
+      images = [ROOT, copy].map do |root|
+        image_runner = Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs'))
+        ProductionImage.new(root: root, runner: image_runner, compiler: compiler, linker: linker,
+                            machine: ProductionImage::Machine.development(platform),
+                            fiasco: Fiasco.new(root: root, runner: image_runner, compiler: compiler, linker: linker))
+      end
+      report = images.first.check_reproducible(directory: File.join(directory, 'production'), second: images.last)
+      FileUtils.remove_entry(copy)
+      Terminal.puts("production image: byte-identical at two paths; #{report.fetch('report')}")
       Terminal.puts("child_plan_instances: #{report.fetch('manifest').fetch('child_plan_instances')}")
       0
     end

@@ -867,56 +867,74 @@ module Erx
     end
     private :generated_stamp
 
-    # The same inputs give byte-identical images: two whole builds of the runtime, each
-    # from a clean runtime directory and packed into a clean directory of its own name
-    # with its medium, compared part by part by SHA-256, read as a stream. Each build
-    # starts with no stored build record (BuildMemo#forget_stored), so every native
-    # compile runs in both rather than the second copying the first's objects. A board whose
-    # medium is a boot partition (BootPartition) builds BL31 afresh for each image too, and
-    # its board tree is built for each; the card's image holds every file of the partition,
-    # so its digest covers them. A path under those directories that reached an output
-    # shows; OTP and musl build at one path
-    # both times, so a path of theirs does not. The Fiasco build is checked at two paths
-    # of its own (FiascoReproducibility) before this; both builds here pack its one result.
-    # Both builds read build/gen, which the check never replaces while its inputs are
-    # unchanged, so it moves no tree from under another build reading it. That the tree
-    # is a function of its inputs shows instead in a tree of the check's own, generated
-    # into gen/ beside the images and compared file by file with build/gen, whose
-    # differences count as differing parts. build/gen's stamp must be the same after
-    # both builds as at that comparison, so the builds read the tree it compared. Each
-    # build packs the published medium (MediumKind.published), the one the website
-    # offers, with its kiosk and the Doom example, so the check refuses a tree whose
-    # example is not fetched (DoomProgram.check_fetched) before it cleans anything.
-    def check_reproducible(directory:)
+    # The same inputs give byte-identical images: two whole builds of the image, one in
+    # this checkout and one in second, a ProductionImage of the checkout's copy at another
+    # path (CheckoutCopy), each from a clean runtime directory and packed with its medium
+    # into a clean directory, compared part by part by SHA-256, read as a stream. A path of
+    # either checkout that reached an output, from a build directory or a source directory,
+    # OTP's and musl's among them, differs between the two. Each build starts with no
+    # stored build record (BuildMemo#forget_stored), so every native compile runs in both
+    # rather than the second copying the first's objects. A board whose medium is a boot
+    # partition (BootPartition) builds BL31 afresh for each image too, and its board tree
+    # is built for each; the card's image holds every file of the partition, so its digest
+    # covers them. Each checkout packs its own Fiasco build, which FiascoReproducibility
+    # has compared before this. This checkout's builds read build/gen, which the check
+    # never replaces while its inputs are unchanged, so it moves no tree from under
+    # another build reading it. That the tree is a function of its inputs shows instead in
+    # a tree of the check's own, generated into gen/ beside the images and compared file
+    # by file with build/gen, whose differences count as differing parts. build/gen's
+    # stamp must be the same after the builds as at that comparison, so the builds read
+    # the tree it compared. Each build packs the published medium (MediumKind.published),
+    # the one the website offers, with its kiosk and the Doom example, so the check
+    # refuses a checkout whose example is not fetched (DoomProgram.check_fetched) before
+    # it cleans anything.
+    def check_reproducible(directory:, second:)
       directory = OutputDirectory.prepare(root: @root, path: directory)
       raise Error, 'a reproducibility check needs a clean directory' unless Dir.empty?(directory)
 
-      DoomProgram.check_fetched(root: @root, runner: @runner)
+      [self, second].each(&:check_doom_fetched)
       generated = Generated.regeneration_differences(root: @root, scratch: File.join(directory, 'gen'))
       compared = generated_stamp
-      (first, first_medium), (second, second_medium) = %w[first second].map do |name|
-        @runtime.clean
-        BuildMemo.new(root: @root).forget_stored
-        Bl31.clean(root: @root) if BootPartition.boot_partition_medium?(@machine.platform)
-        build_medium(directory: File.join(directory, name), kind: MediumKind.published)
-      end
+      first, first_medium = fresh_published_medium(directory: File.join(directory, 'first'))
+      second_built, second_medium = second.fresh_published_medium(directory: File.join(second.root, REPRODUCIBLE_SECOND))
       raise Error, 'build/gen was regenerated during the reproducibility check; run it again' unless generated_stamp == compared
 
       first_digests = digests(first, first_medium)
-      second_digests = digests(second, second_medium)
+      second_digests = digests(second_built, second_medium)
       differing = generated.map { |relative| File.join(Generated::OUTPUT, relative) } +
                   first_digests.keys.reject { |part| first_digests.fetch(part) == second_digests.fetch(part) }
       report = { 'kind' => 'production_image_reproducibility', 'byte_identical' => differing.empty?,
+                 'first_root' => @root, 'second_root' => second.root,
                  'differing' => differing, 'first' => first_digests, 'second' => second_digests,
                  'manifest' => first.report.fetch('manifest') }
       path = File.join(directory, 'result.json')
       File.write(path, JSON.pretty_generate(report) + "\n")
       unless differing.empty?
-        raise Error, "the production image differs across clean builds: #{differing.join(', ')}; #{path}"
+        raise Error, "the production image differs between clean builds in checkouts at two paths: " \
+                     "#{differing.join(', ')}; #{path}"
       end
 
       report.merge('report' => path).freeze
     end
+
+    # Where check_reproducible packs the second checkout's image, under that checkout.
+    REPRODUCIBLE_SECOND = 'build/reproducible/second'
+
+    # The checkout this image is built from: check_reproducible packs a second image there.
+    def root = @root
+
+    def check_doom_fetched = DoomProgram.check_fetched(root: @root, runner: @runner)
+
+    # One build of check_reproducible: the runtime cleaned, the stored build records
+    # forgotten and BL31 cleaned where the medium holds it, then the published medium
+    # built into directory. Returns build_medium's image and medium.
+    def fresh_published_medium(directory:)
+      @runtime.clean
+      BuildMemo.new(root: @root).forget_stored
+      Bl31.clean(root: @root) if BootPartition.boot_partition_medium?(@machine.platform)
+      build_medium(directory: directory, kind: MediumKind.published)
+    end
+    protected :root, :check_doom_fetched, :fresh_published_medium
 
     # The problems of a platform record against a device tree as dtc prints it: a RAM base
     # (ram_first) other than the tree's first memory node's, and each device's problems

@@ -120,6 +120,8 @@ module Erx
   end
 
   class Dependencies
+    # Where each fetched source is extracted, at THIRD_PARTY/ID.
+    THIRD_PARTY = 'build/third_party'
     MAX_ARCHIVE_BYTES = Sources::MAX_ARCHIVE_BYTES
     # The markers fetch writes at the top of build/third_party/ID once the tree
     # below is extracted: the pin it extracted, and the digest of what it extracted.
@@ -427,7 +429,7 @@ module Erx
       false
     end
 
-    def destination_of(source) = File.join(@root, 'build/third_party', source.fetch('id'))
+    def destination_of(source) = File.join(@root, THIRD_PARTY, source.fetch('id'))
 
     # The code that extracts a tree and writes its markers. A change to it
     # changes every tree's digest, so fetch extracts every tree again by it.

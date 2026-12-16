@@ -16,6 +16,8 @@ module Erx
   # Each flavour owns a writable copy of stock OTP. Target imports never
   # participate in oracle builds, and no build step fetches its own sources.
   class Oracle
+    # Where each flavour of the stock OTP is built and installed, at BUILD/FLAVOUR.
+    BUILD = 'build/oracle'
     FLAVOURS = %w[emu jit].freeze
     SUITES = %w[emulator kernel stdlib compiler].freeze
     OPTIONAL_APPS = %w[--without-wx --without-javac --without-odbc].freeze
@@ -33,7 +35,7 @@ module Erx
     def initialize(root:, runner: nil)
       @root = File.realpath(root)
       @runner = runner || Runner.new(owner_root: @root, log_dir: File.join(@root, 'build/logs'))
-      @build = File.join(@root, 'build/oracle')
+      @build = File.join(@root, BUILD)
       @dependencies = Dependencies.new(root: @root, runner: @runner)
     end
 
