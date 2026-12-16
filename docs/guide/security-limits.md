@@ -10,7 +10,7 @@ to this page, so there is one list, and to the
 which is what Fiasco, the kernel 0.2 runs on, lacks against erXos's own
 kernel. [What Fiasco lacks](fiasco-downsides.md) explains each row of
 that table in plain words. This page repeats the rows its own items rest
-on: FD12, FD15, FD29, FD31, FD33 and FD35, which that page counts among
+on: FD12, FD15, FD25, FD29, FD31, FD33 and FD35, which that page counts among
 the rows that still matter on a development build, and FD8, which it
 counts as moot there but which makes the network domain's item below
 worse. The end of the page says why it leaves the other rows out.
@@ -39,7 +39,8 @@ or read on it.
   (tracker items
   [budgets](../track/fiasco/first_release_build_on_fiasco_liberx_backend.dl),
   [the budget answer](../track/fiasco/fiasco_backend_erx_info_erx_info_budget.dl);
-  [design](../design-fiasco.md#memory-and-budgets)).
+  [design](../design-fiasco.md#memory-and-budgets);
+  [FD25](fiasco-downsides.md#fd25-a-program-can-be-refused-while-its-session-has-memory-elsewhere)).
 * **Fiasco is not watched for upstream security fixes.** 0.2 ships
   without the monthly review of the upstream project's changes, so a
   defect its maintainers fixed after the imported commit may still be
@@ -425,9 +426,11 @@ or read on it.
 
 ## What anyone on your network or in radio range can do
 
-These need no hostile program, only a peer on the same link. Each
-refuses or degrades service, or leaks only what the link already
-carried, except the last, which can hand one phone's packets to another.
+These need no hostile program, only a peer: on the same link for the
+first and the last, and anywhere the machine exchanges traffic with for
+the second. Each refuses or degrades service, or leaks only what the link
+already carried, except the last, which can hand one phone's packets to
+another.
 
 * A device on your local network can fill the machine's neighbour table
   and its IPv6 prefix list until reboot, send blind acknowledgements that
@@ -437,6 +440,19 @@ carried, except the last, which can hand one phone's packets to another.
   [prefix list](../track/network-stack/network_on_link_sender_that_passes.dl),
   [blind acknowledgements](../track/network-stack/erx_net_tcp_input_out_window_segment.dl),
   ["packet too big"](../track/network-stack/erx_net_tcp_icmp_time_wait_inherited.dl)).
+* A peer that sends fast, or reads fast from large answers, on a few
+  connections, such as a fast server you download from, can take all the
+  room a program's network grant has for growing its buffers. The grant's
+  other connections then keep their first, smaller windows and run slower
+  until those connections close, and a connection refused that growth once
+  never grows again. Nothing sums what all the grants may hold against the
+  network domain's memory either, so peers that open connections to the
+  services the machine listens on can, beside the machine's own
+  connections, use it up; the network domain then restarts and every
+  program's connections drop
+  (tracker items
+  [buffer growth](../track/network-stack/network_autosized_buffers_hold_grant_room.dl),
+  [the grants' sum](../track/network-stack/network_grant_limits_net_facet_row_are.dl)).
 * Packets still queued when a Bluetooth phone disconnects can reach the
   next phone the radio gives the same link number
   ([tracker item](../track/bluetooth/bluetooth_acl_packets_on_line_at.dl)).
@@ -465,11 +481,11 @@ it, or if it links a tracker item that is closed
   may open or write through the device interface, and the devices a
   driver's window reaches that the platform record does not list,
   device-window, pin-window and console takeovers by system-domain code,
-  the limits of a grant (sockets, buffers, TIME-WAIT, unresolved
-  neighbours), a socket bound over another domain's wildcard socket, a
+  a grant's share of the network's sockets and of its unresolved
+  neighbours, a socket bound over another domain's wildcard socket, a
   facet's request limits, a grantee that makes the network or storage
   domain restart its link, a client that floods or stalls a file,
-  display, inspection, window or log service, a process that outlives
+  display, window or log service, a process that outlives
   its pixel range and draws into another client's, a web domain that
   floods its facet, an app that hears every phone's link events, CPU a
   runtime spends on other CPUs by posting wakes in a loop, timing and
@@ -504,12 +520,9 @@ it, or if it links a tracker item that is closed
   [funnel_down_is_matched_by_reference](../track/domains/funnel_down_is_matched_by_reference.dl),
   [grant_takes_keeper_answer_at_wait_erlang](../track/storage/grant_takes_keeper_answer_at_wait_erlang.dl),
   [host_link_web_facet_casts](../track/web/host_link_web_facet_casts.dl),
-  [inspect_service_runtime_agent_leg](../track/inspection/inspect_service_runtime_agent_leg.dl),
   [liberx_system_dom_boot_view_c_boot](../track/liberx/liberx_system_dom_boot_view_c_boot.dl),
   [namespace_facet_mount](../track/domains/namespace_facet_mount.dl),
-  [network_autosized_buffers_hold_grant_room](../track/network-stack/network_autosized_buffers_hold_grant_room.dl),
   [network_erx_net_if_core_erx_lltable](../track/network-stack/network_erx_net_if_core_erx_lltable.dl),
-  [network_grant_limits_net_facet_row_are](../track/network-stack/network_grant_limits_net_facet_row_are.dl),
   [network_portable_erx_bytes_siphash24_2](../track/network-stack/network_portable_erx_bytes_siphash24_2.dl),
   [network_sockets_socket_bound_specific](../track/network-stack/network_sockets_socket_bound_specific.dl),
   [pixel_area_zero_before_reuse](../track/display/pixel_area_zero_before_reuse.dl),
@@ -523,7 +536,6 @@ it, or if it links a tracker item that is closed
   [scheduler_budgets_group_charge](../track/kernel/scheduler_budgets_group_charge.dl),
   [scheduler_track_k_m11](../track/kernel/scheduler_track_k_m11.dl),
   [serving_core_recency_channel](../track/files/serving_core_recency_channel.dl),
-  [session_tty_input_each_is_checked_at_4](../track/session/session_tty_input_each_is_checked_at_4.dl),
   [session_window_terminal_relay](../track/session/session_window_terminal_relay.dl),
   [shapes_g3_display_memdraw_display](../track/display/shapes_g3_display_memdraw_display.dl),
   [shell_console_who_may_take_console](../track/shell/shell_console_who_may_take_console.dl),
@@ -605,7 +617,12 @@ it, or if it links a tracker item that is closed
   under heavy load when its terminal does not answer in time, a grant
   left failing after its root moves, a machine-stop record that
   names a lock nobody held, and calls to another domain's server that
-  wait forever because its reply arrives wrapped; Bluetooth protocol details that refuse or
+  wait forever because its reply arrives wrapped, a listing of every
+  domain's processes that comes back `partial` while another holder of
+  scope `all` asks without pause, and input typed or pasted into a session
+  faster than it reads, which waits in the session's memory with no bound
+  of its own, so only the machine's memory stops it (a domain's memory
+  limit is not enforced, as above); Bluetooth protocol details that refuse or
   stall but expose nothing; design decisions awaiting confirmation; an
   error in a design document; features 0.2 does not have (the network
   carrier between machines, `tools/erx web --open`, the SSH domain in the
@@ -630,11 +647,14 @@ it, or if it links a tracker item that is closed
   [files_path_named_grant_moved_root](../track/storage/files_path_named_grant_moved_root.dl),
   [host_tool_front_end_tools_erx_web_open](../track/build/host_tool_front_end_tools_erx_web_open.dl),
   [include_erx_dom_h_erx_dom_devices_max](../track/domains/include_erx_dom_h_erx_dom_devices_max.dl),
+  [inspect_service_runtime_agent_leg](../track/inspection/inspect_service_runtime_agent_leg.dl),
   [manifest_check_rows_signer](../track/domains/manifest_check_rows_signer.dl),
   [network_tcp_time_wait_configuration](../track/network-stack/network_tcp_time_wait_configuration.dl),
   [origins_from_other_machines](../track/storage/origins_from_other_machines.dl),
   [pass_whose_fails_spuriously_kern_arm_64](../track/fiasco/pass_whose_fails_spuriously_kern_arm_64.dl),
   [platforms_qemu_fw_cfg_device_virt](../track/drivers/platforms_qemu_fw_cfg_device_virt.dl),
+  [runtime_origins_edit_16_wraps_every](../track/runtime/runtime_origins_edit_16_wraps_every.dl),
+  [session_tty_input_each_is_checked_at_4](../track/session/session_tty_input_each_is_checked_at_4.dl),
   [ssh_browser_demo_manifest](../track/session/ssh_browser_demo_manifest.dl),
   [tests_system_domain_suite_4_cpu_cell](../track/build/tests_system_domain_suite_4_cpu_cell.dl),
   [website_page_has_no_content_security](../track/site/website_page_has_no_content_security.dl).
@@ -642,7 +662,7 @@ it, or if it links a tracker item that is closed
   sorts the rows into two groups: those a development build makes moot,
   because they need a hostile program or cannot be reached from a
   program at all, and those that still matter. Of the rows that still
-  matter, this page repeats FD12, FD15, FD29, FD31, FD33 and FD35. The
+  matter, this page repeats FD12, FD15, FD25, FD29, FD31, FD33 and FD35. The
   others cost speed, memory or availability, hide what you could see
   when something breaks, or make a trusted program behave differently;
   none lets anyone in or reads anything out.

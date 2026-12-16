@@ -2,6 +2,8 @@ item(id: :release_02_security_limits_review, title: "0.2: every open security re
   serves(criterion: "security-limits").
   body(text: """
     `docs/guide/security-limits.md` exists and the release notes link it, but the criterion asks that every open security residual a user of a development build meets without running hostile code is on it, and that the page says which it leaves out and why. `tools/track --tag security_residual` lists about 180 open items. What is left is one pass over that list: each item either has its line on the page, pointing to its design section or its item, or is named on the page as left out with the reason (it needs hostile code, or it is not in 0.2's images). Run it after the other 0.2 work has settled the list, and again at the tag.
+
+    A pass on 2026-12-16 went over the 187 open residuals that `tools/track --tag security_residual` listed, each against its body and the design section it cites. It moved the network's buffer growth and the grants' unsummed memory (`network_autosized_buffers_hold_grant_room`, `network_grant_limits_net_facet_row_are`), which a fast or connecting peer reaches without hostile code, onto the page; moved a stalled inspection listing and unbounded tty input (`inspect_service_runtime_agent_leg`, `session_tty_input_each_is_checked_at_4`) from the hostile-code group to the availability group; linked the wrapped-reply hangs of `runtime_origins_edit_16_wraps_every` in the availability group as well; dropped TIME-WAIT from the hostile-code group's prose, since no item there is about it; and added FD25 beside the memory limit. The pass at the tag repeats it.
     """).
   see(target: "docs/guide/security-limits.md").
   see(target: "docs/plan.md").
