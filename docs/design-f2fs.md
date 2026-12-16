@@ -1243,10 +1243,15 @@ twice a sample and block 2 three times, each its own one-block request,
 beside the two node blocks of each record. Under QEMU the same calls
 make 10.2 writes a sample, 6.2 of them data and 4 the records', and
 every data write is one of dets's calls
-(`2026-12-14-kv-fsync-write-kinds`, commit `b3ac80c5`; the board's
-remaining write, a fifth in the sync that no dets call makes, is a
-tracker item). Three distinct blocks change between the two `fsync`s
-of a sample, and one request carries them.
+(`2026-12-14-kv-fsync-write-kinds`, commit `b3ac80c5`). The sync
+writes a fifth location in the samples whose key lands in an occupied
+slot and whose merged bucket outgrows the old one's size: dets moves
+the merged bucket and marks the old one free, in about a fifth of the
+samples on a small table and over a third on a larger one, and the
+board's and QEMU's writes match dets's calls
+(`2026-12-16-kv-fsync-fifth-write`, commit `14f7c694`). Three or more
+distinct blocks change between the two `fsync`s of a sample, and one
+request carries them.
 
 **The construction: a regular file's data block is dirty as a
 directory's dentry block is.** The state already holds a changed

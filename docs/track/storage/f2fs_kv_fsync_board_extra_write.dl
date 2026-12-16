@@ -11,4 +11,5 @@ item(id: :f2fs_kv_fsync_board_extra_write, title: "kv-fsync on the board: the sy
     commit b3ac80c5).
     """).
   see(target: "docs/track/bench/bench_kv_fsync_board_extra_writes.dl").
+  closed(as: :done, note: "not an F2FS write and not the board's: dets's sync writes a fifth location when the new key lands in an occupied slot and the merged bucket outgrows the old one (otp/lib/stdlib/src/dets_v9.erl updated/9: the merged bucket moved, the old one marked FREE), in 16 % of QEMU's counted samples and 37 % of the board's; the board's and QEMU's writes match dets's calls (board rings 14 of 14 samples, means 6.06 and 5.16 exactly); with the write buffer the location joins the fsync's one data run (~/erxos-history/bench-investigations/2026-12-16-kv-fsync-fifth-write/README.md, erxos-history commit 14f7c694)").
 }
