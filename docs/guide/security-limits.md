@@ -40,7 +40,7 @@ or read on it.
   [budgets](../track/fiasco/first_release_build_on_fiasco_liberx_backend.dl),
   [the budget answer](../track/fiasco/fiasco_backend_erx_info_erx_info_budget.dl);
   [design](../design-fiasco.md#memory-and-budgets);
-  [FD25](fiasco-downsides.md#fd25-a-program-can-be-refused-while-its-session-has-memory-elsewhere)).
+  [FD25: the walls are not enforced yet](fiasco-downsides.md#fd25-a-program-can-be-refused-while-its-session-has-memory-elsewhere)).
 * **Fiasco is not watched for upstream security fixes.** 0.2 ships
   without the monthly review of the upstream project's changes, so a
   defect its maintainers fixed after the imported commit may still be
@@ -226,9 +226,9 @@ or read on it.
   [design-packaging.md](../design-packaging.md#the-package)).
 * **Removing an app does not remove its data, and no command does yet.**
   Removing a package keeps its app's directory on purpose, so that
-  installing it again finds its data where it was, and `service NAME
-  purge` is meant to remove the data as well. It removes nothing until
-  the storage service offers `remove_app`. The data of an app you removed
+  installing it again finds its data where it was. `service NAME purge`,
+  which would remove the data too, does not exist yet (it answers
+  `unknown_command`) and waits on the storage service's `remove_app`. The data of an app you removed
   stays on the data partition, and so in every copy of the card, until
   root's session deletes the app's directory under `/data/apps`
   ([design-packaging.md](../design-packaging.md#invariants), PK4;
@@ -248,10 +248,14 @@ or read on it.
   [reports](../track/inspection/logging_every_domain_but_system_domain.dl),
   [shell processes](../track/shell/shell_plain_spawns_that_hold_shell.dl)).
 * **One heavy client, or one failure, can end the storage or file
-  service.** A client within its declared limits can end a shared file
-  owner's domain, because the owner runs under no heap bound, and then
-  its other clients see errors, `/tmp` restarts empty and `/data` loses
-  the writes that were not yet durable. Any end of the volume process or
+  service, or reset the machine.** A client within its declared limits
+  can make a shared file owner grow without bound, because the owner runs
+  under no heap bound. Where it serves `/data` or `/tmp`, that ends the
+  domain that serves it: its other clients see errors, `/tmp` restarts empty and `/data`
+  loses the writes that were not yet durable. In the system domain
+  (`/dev`, `/svc`, `/svc/start`, a console line) it resets the machine.
+  And on 0.2, where a domain's memory limit is not enforced (see above),
+  it can first use up the machine's memory. Any end of the volume process or
   of the block driver's device ends the whole storage domain, every
   partition's driver with it, and six in ten minutes hold it down
   ([files tracker item](../track/release/files_storage_serving_domain_memory.dl);
@@ -268,6 +272,17 @@ or read on it.
   The card then does not boot until it is written again
   ([tracker item](../track/storage/storage_host_writing_beside_boot.dl);
   [design-storage.md](../design-storage.md#removable-media-fat)).
+* **A directory swapped for a link during `rm -r` can send its deletes
+  elsewhere.** A program's request from a directory it opened, as `rm -r`
+  and `find -delete` make, finds that directory again by its name. If
+  another program replaces the directory with a link while the walk runs,
+  the later deletes follow the link into whatever directory it names that
+  the walking program can write, and a directory renamed meanwhile is
+  not followed to its new name.
+  Do not move or replace directories in a tree while `rm -r` or `find
+  -delete` runs in it
+  ([design-file-requests.md](../design-file-requests.md);
+  [tracker item](../track/files/programs_dir_open_resolves_by_name.dl)).
 
 ## Bluetooth
 
@@ -295,7 +310,10 @@ or read on it.
   enroll a network. The keys sit unsealed in a file of the domain's
   own tree on the data partition, readable by root's session and from a
   copy of the card. Root's `wlankey` derives a passphrase in the
-  session, so the passphrase itself never enters the domain
+  session, so the passphrase itself never enters the domain. A restart
+  of the Wi-Fi domain can also forget a network's pending request never
+  to fall back from WPA3 to WPA2, so an access point in radio range can
+  then offer the weaker one
   ([design-wifi.md](../design-wifi.md#decisions);
   [tracker item](../track/network-stack/wifi_key_holder_before_release_placement.dl)).
 * **With `sys:log` on, the chip process's debug log holds the network's
@@ -338,7 +356,9 @@ or read on it.
   the right to make code and run it there; on the interpreter image it
   could still run the domain's existing code against the domain's own
   authority, but could not add machine code, which makes it harder to
-  exploit. Either way it reaches no more than the domain holds. What
+  exploit. Either way it reaches no more than the domain holds, which on
+  0.2 includes a network device that can write all of memory, as the
+  IOMMU item above says. What
   still holds: no mapping the root service makes for a domain is
   writable and executable at once (the root's own window onto every
   page is), the JIT compiles only the Erlang modules the domain loads
@@ -424,13 +444,14 @@ or read on it.
   ([design-time.md](../design-time.md#security);
   [tracker item](../track/runtime/clock_approximate_start_in_release_build.dl)).
 
-## What anyone on your network or in radio range can do
+## What a peer on the network or in radio range can do
 
-These need no hostile program, only a peer: on the same link for the
-first and the last, and anywhere the machine exchanges traffic with for
-the second. Each refuses or degrades service, or leaks only what the link
-already carried, except the last, which can hand one phone's packets to
-another.
+These need no hostile program, only a peer: a device on your local
+network for the first, any host the machine exchanges traffic with, or
+that can reach a port it listens on, for the second, and a phone in radio
+range for the last. Each refuses or degrades service, or leaks only what
+the link already carried, except the last, which can hand one phone's
+packets to another.
 
 * A device on your local network can fill the machine's neighbour table
   and its IPv6 prefix list until reboot, send blind acknowledgements that
@@ -442,14 +463,18 @@ another.
   ["packet too big"](../track/network-stack/erx_net_tcp_icmp_time_wait_inherited.dl)).
 * A peer that sends fast, or reads fast from large answers, on a few
   connections, such as a fast server you download from, can take all the
-  room a program's network grant has for growing its buffers. The grant's
-  other connections then keep their first, smaller windows and run slower
-  until those connections close, and a connection refused that growth once
-  never grows again. Nothing sums what all the grants may hold against the
-  network domain's memory either, so peers that open connections to the
-  services the machine listens on can, beside the machine's own
-  connections, use it up; the network domain then restarts and every
-  program's connections drop
+  room your session's network grant has for growing buffers, which every
+  program of the session shares, the SSH daemon included. Connections
+  opened meanwhile, and any connection refused that growth once, keep
+  their first, smaller windows and run slower for as long as they last.
+  Closing the large transfers frees the room for new connections only, so
+  reopen the slow ones. Nothing sums what all the grants may hold against
+  the network domain's memory either, so peers that open connections to
+  the services the machine listens on can, beside the machine's own
+  connections, make the network domain hold more than its 36 MiB, out of
+  the machine's free memory, since a domain's memory limit is not enforced
+  (see above). When that memory runs out, the network domain or another
+  domain fails, and the network domain's restart drops every connection
   (tracker items
   [buffer growth](../track/network-stack/network_autosized_buffers_hold_grant_room.dl),
   [the grants' sum](../track/network-stack/network_grant_limits_net_facet_row_are.dl)).
@@ -491,9 +516,8 @@ it, or if it links a tracker item that is closed
   runtime spends on other CPUs by posting wakes in a loop, timing and
   counting channels between programs (the kernel's lock releases, the
   machine's memory figure, its CPU count, a file server's version
-  counter and share), a key copy left in freed memory, a writer racing a
-  program's `rm -r`, and the storage domain's windows and write
-  authority.
+  counter and share), a key copy left in freed memory, and the storage
+  domain's windows and write authority.
   Tracker items:
   [blocks_release_gate_notice_liberx](../track/liberx/blocks_release_gate_notice_liberx.dl),
   [bluetooth_link_events_reach_every_app](../track/bluetooth/bluetooth_link_events_reach_every_app.dl),
@@ -526,10 +550,8 @@ it, or if it links a tracker item that is closed
   [network_portable_erx_bytes_siphash24_2](../track/network-stack/network_portable_erx_bytes_siphash24_2.dl),
   [network_sockets_socket_bound_specific](../track/network-stack/network_sockets_socket_bound_specific.dl),
   [pixel_area_zero_before_reuse](../track/display/pixel_area_zero_before_reuse.dl),
-  [programs_dir_open_resolves_by_name](../track/files/programs_dir_open_resolves_by_name.dl),
   [runtime_group_leaders_toward_another](../track/runtime/runtime_group_leaders_toward_another.dl),
   [runtime_local_decode_echoed_reference](../track/runtime/runtime_local_decode_echoed_reference.dl),
-  [runtime_origins_edit_16_wraps_every](../track/runtime/runtime_origins_edit_16_wraps_every.dl),
   [runtime_origins_reply_needs_no_check](../track/runtime/runtime_origins_reply_needs_no_check.dl),
   [runtime_reads_pid_creation_alone_while](../track/release/runtime_reads_pid_creation_alone_while.dl),
   [runtime_system_domain_safe_decode](../track/runtime/runtime_system_domain_safe_decode.dl),
@@ -599,6 +621,7 @@ it, or if it links a tracker item that is closed
   [manifest_abi_manifest_txt_erx_mf_domain](../track/domains/manifest_abi_manifest_txt_erx_mf_domain.dl),
   [manifest_check_line_grants](../track/domains/manifest_check_line_grants.dl),
   [manifest_check_property_8_pin_controller](../track/domains/manifest_check_property_8_pin_controller.dl),
+  [manifest_check_rows_signer](../track/domains/manifest_check_rows_signer.dl),
   [manifest_check_who_may_hold_raw_input](../track/domains/manifest_check_who_may_hold_raw_input.dl),
   [namespace_raw_resolved_tables](../track/domains/namespace_raw_resolved_tables.dl),
   [pipe_core_exploration_covers_one_write](../track/shell/pipe_core_exploration_covers_one_write.dl),
@@ -616,10 +639,12 @@ it, or if it links a tracker item that is closed
   lack of memory until the next boot, the system's Erlang shell ending
   under heavy load when its terminal does not answer in time, a grant
   left failing after its root moves, a machine-stop record that
-  names a lock nobody held, and calls to another domain's server that
-  wait forever because its reply arrives wrapped, a listing of every
-  domain's processes that comes back `partial` while another holder of
-  scope `all` asks without pause, and input typed or pasted into a session
+  names a lock nobody held, calls to another domain's server that wait
+  forever because its reply arrives wrapped (the same item's other half,
+  replies taken without a check of the domain they come from, needs a
+  hostile domain), a listing of every domain's processes that comes back
+  `partial` while another root session or browser view keeps listing
+  them, and input typed or pasted into a session
   faster than it reads, which waits in the session's memory with no bound
   of its own, so only the machine's memory stops it (a domain's memory
   limit is not enforced, as above); Bluetooth protocol details that refuse or
@@ -648,7 +673,6 @@ it, or if it links a tracker item that is closed
   [host_tool_front_end_tools_erx_web_open](../track/build/host_tool_front_end_tools_erx_web_open.dl),
   [include_erx_dom_h_erx_dom_devices_max](../track/domains/include_erx_dom_h_erx_dom_devices_max.dl),
   [inspect_service_runtime_agent_leg](../track/inspection/inspect_service_runtime_agent_leg.dl),
-  [manifest_check_rows_signer](../track/domains/manifest_check_rows_signer.dl),
   [network_tcp_time_wait_configuration](../track/network-stack/network_tcp_time_wait_configuration.dl),
   [origins_from_other_machines](../track/storage/origins_from_other_machines.dl),
   [pass_whose_fails_spuriously_kern_arm_64](../track/fiasco/pass_whose_fails_spuriously_kern_arm_64.dl),
