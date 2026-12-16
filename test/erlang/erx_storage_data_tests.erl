@@ -451,6 +451,143 @@ boot_state({Epoch, Blocks, Flag}) ->
 
 writes_block_zero(Journal) -> [Write || {write, 0, _} = Write <- Journal] =/= [].
 
+%%% Cuts in the first boot, through the partition process and the mount step together
+
+%% The cuts of the table's rewrite and of the clear, each booted through the partition
+%% process, erx_blk_service, over erx_blk_service_tests's stand-in device, and the mount
+%% step over the data window the process names (docs/design-storage.md, "Verification and
+%% testing", "Cuts in the first boot"); the medium ends past the packed table, so the first
+%% boot grows the data partition.
+
+%% Every mix of old, new and torn among the three length records that a cut of the rewrite
+%% leaves, booted: the partition process mends it and names the data window fresh at the
+%% grown end, and the mount step formats a volume of the window's length, mounts it and
+%% clears the data flag alone. A file made on that volume is there at the next boot, which
+%% writes no record, no fresh sector and no block 0, and formats nothing.
+every_cut_of_the_rewrite_boots_to_a_volume_at_the_grown_end_test_() ->
+    {timeout, 300, fun() ->
+                           Mixes = erx_blk_service_tests:mixes(erx_blk_service_tests:new_records()),
+                           ?assertEqual(27, length(Mixes)),
+                           lists:foreach(fun rewrite_cut_booted/1, Mixes)
+                   end}.
+
+rewrite_cut_booted(Mix) ->
+    erx_blk_service_tests:start(fresh_sector([vault, data]), #{}, maps:from_list(Mix),
+                                erx_blk_service_tests:long()),
+    try
+        Grown = erx_blk_service_tests:grown(),
+        ?assertMatch({_, {ok, #{sectors := Grown, fresh := true}}}, {Mix, erx_blk_window:info(data_window())}),
+        Volume = booted(Mix),
+        ok = made(Volume, <<"kept">>),
+        ok = erx_f2fs_volume:unmount(Volume),
+        ?assertEqual({Mix, fresh_sector([vault])}, {Mix, erx_blk_service_tests:medium_sector(erx_blk_table:fresh_place())}),
+        ?assertEqual({Mix, Grown div (?BLOCK div ?SECTOR)}, {Mix, volume_blocks()}),
+        Before = length(erx_blk_service_tests:ops()),
+        erx_blk_service_tests:restart(#{}),
+        ?assertMatch({_, {ok, #{sectors := Grown, fresh := false}}}, {Mix, erx_blk_window:info(data_window())}),
+        Again = booted(Mix),
+        ?assertMatch({_, {ok, _, _}}, {Mix, walked_root(Again, <<"kept">>)}),
+        ok = erx_f2fs_volume:unmount(Again),
+        ?assertEqual({Mix, []}, {Mix, first_boot_writes(lists:nthtail(Before, erx_blk_service_tests:ops()))})
+    after
+        erx_blk_service_tests:stop()
+    end.
+
+%% Every state a cut of the data window's clear leaves in the fresh sector, the sector as
+%% it was, as the clear writes it and torn, over the volume the first boot made and
+%% mounted, booted: the data window is not fresh, its block 0 no longer the stamp, and the
+%% mount step mounts the volume made, writing no block 0, and nothing writes the fresh
+%% sector, whose data flag, where the cut kept it, names nothing and stays. The vault's
+%% flag is kept, its window fresh, unless the cut tore the sector: then its window is not
+%% fresh and the vault's partition, still the stamp, fails its mount, eintegrity, with no
+%% write.
+every_cut_of_the_clear_boots_to_the_volume_made_test_() ->
+    {timeout, 120, fun() ->
+                           Made = cleared_medium_cut(),
+                           Cleared = fresh_sector([vault]),
+                           lists:foreach(fun(Sector) -> clear_cut_booted(Made, Sector) end,
+                                         [fresh_sector([vault, data]), Cleared, erx_blk_service_tests:torn(Cleared)])
+                   end}.
+
+%% The medium of a first boot whose clear the device refused: the table grown, the data
+%% partition formatted and mounted, the fresh sector as the packer wrote it.
+cleared_medium_cut() ->
+    Fresh = erx_blk_table:fresh_place(),
+    erx_blk_service_tests:start(fresh_sector([vault, data]), #{{write, Fresh} => {error, eio}}, #{},
+                                erx_blk_service_tests:long()),
+    try
+        ok = erx_fs_version:init(),
+        ?assertMatch({error, _}, erx_storage_data:mount(data_window(), read_write, none)),
+        erx_blk_service_tests:medium()
+    after
+        erx_blk_service_tests:stop()
+    end.
+
+clear_cut_booted(Made, Sector) ->
+    Fresh = erx_blk_table:fresh_place(),
+    erx_blk_service_tests:start(Sector, #{}, maps:remove(Fresh, Made), erx_blk_service_tests:long()),
+    try
+        Torn = not lists:member(vault, erx_blk_table:flags(Sector)),
+        ?assertMatch({_, {ok, #{fresh := false}}}, {Sector, erx_blk_window:info(data_window())}),
+        Volume = booted(Sector),
+        ok = erx_f2fs_volume:unmount(Volume),
+        {ok, Vault} = erx_blk_service:window(vault),
+        Kept = not Torn,
+        ?assertMatch({_, {ok, #{fresh := Kept}}}, {Sector, erx_blk_window:info(Vault)}),
+        case Torn of
+            true -> ?assertEqual({Sector, {error, eintegrity}}, {Sector, erx_storage_data:mount(Vault, read_write, none)});
+            false -> ok
+        end,
+        ?assertEqual({Sector, Sector}, {Sector, erx_blk_service_tests:medium_sector(Fresh)}),
+        ?assertEqual({Sector, []}, {Sector, first_boot_writes(erx_blk_service_tests:ops())}),
+        ?assertEqual({Sector, []}, {Sector, [Op || {write, S, _} = Op <- erx_blk_service_tests:ops(),
+                                                  S >= ?ERX_MEDIUM_VAULT_START, S < ?ERX_MEDIUM_DATA_START]})
+    after
+        erx_blk_service_tests:stop()
+    end.
+
+%% The mount step over the data window the partition process names, its volume
+%% started: the volume, which must mount with the layout.
+booted(State) ->
+    ok = erx_fs_version:init(),
+    Mounted = volume_mount(data_window(), read_write, none),
+    ?assertMatch({_, {ok, _}}, {State, Mounted}),
+    {ok, Volume} = Mounted,
+    ?assertEqual({State, 4}, {State, map_size(layout_qids(Volume))}),
+    Volume.
+
+data_window() ->
+    {ok, Window} = erx_blk_service:window(data),
+    Window.
+
+fresh_sector(Fresh) -> erx_blk_table:fresh_sector(Fresh).
+
+%% The writes among Ops that only a first boot makes: a length record, the fresh sector
+%% or block 0 of the vault's or the data partition, the stamp's or a format's.
+first_boot_writes(Ops) ->
+    Firsts = [0, ?ERX_MEDIUM_VAULT_EBR, ?ERX_MEDIUM_DATA_EBR, erx_blk_table:fresh_place()],
+    Blocks0 = [{Start, Start + ?BLOCK div ?SECTOR} || Start <- [?ERX_MEDIUM_VAULT_START, ?ERX_MEDIUM_DATA_START]],
+    [{write, S, Bytes} || {write, S, Bytes} <- Ops,
+                          lists:member(S, Firsts) orelse
+                              lists:any(fun({First, End}) -> S < End andalso S + byte_size(Bytes) div ?SECTOR > First end, Blocks0)].
+
+%% The data volume's length in blocks, as its superblock's first copy names it.
+volume_blocks() ->
+    Block0 = << <<(erx_blk_service_tests:medium_sector(?ERX_MEDIUM_DATA_START + I))/binary>>
+                || I <- lists:seq(0, ?BLOCK div ?SECTOR - 1) >>,
+    {ok, #{block_count := Blocks}} = erx_f2fs_codec:superblock(Block0),
+    Blocks.
+
+%% A file Name made in the root of Volume.
+made(Volume, Name) ->
+    {ok, _, Root, _} = erx_f2fs_calls:root(Volume),
+    {ok, _Node, _Qid, _Handle} = erx_f2fs_calls:make(Root, Name, ?RDWR, Volume),
+    ok.
+
+walked_root(Volume, Name) ->
+    {ok, _, Root, _} = erx_f2fs_calls:root(Volume),
+    erx_f2fs_calls:walk(Root, Name, Volume).
+
 %% The packer's stamp over one block, and a fresh partition's blocks 0 and 1.
 stamp() -> binary:copy(?ERX_MEDIUM_PARTITION_STAMP_BYTES, ?BLOCK div ?ERX_MEDIUM_PARTITION_STAMP_SIZE).
 

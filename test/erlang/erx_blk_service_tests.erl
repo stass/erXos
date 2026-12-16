@@ -14,6 +14,11 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 
+%% The stand-in, its medium and the table's cuts, for the cases that boot the partition
+%% process and the mount step together (erx_storage_data_tests).
+-export([start/4, stop/0, restart/1, windows/0, ops/0, medium/0, medium_sector/1,
+         new_records/0, mixes/1, torn/1, long/0, grown/0]).
+
 -define(SECTOR, 512).
 -define(DATA, ?ERX_MEDIUM_DATA_SECTORS_MIN).
 -define(CAPACITY, (?ERX_MEDIUM_DATA_START + ?DATA)).
@@ -232,6 +237,9 @@ a_window_whose_block_0_a_format_replaced_is_no_longer_fresh() ->
 -define(LONG, (?CAPACITY + 10 * 2048 + 100)).
 -define(GROWN, (?DATA + 10 * 2048)).
 -define(LENGTH_RECORDS, [0, ?ERX_MEDIUM_VAULT_EBR, ?ERX_MEDIUM_DATA_EBR]).
+
+long() -> ?LONG.
+grown() -> ?GROWN.
 
 %% Under the data flag over the stamp, the three records are written, then flushed once,
 %% and only then are the five read again and admitted, so the data window is born at the
@@ -460,6 +468,7 @@ fresh(Window) ->
 ops() -> control(ops).
 writes() -> [Op || Op = {write, _, _} <- ops()].
 medium_sector(Sector) -> control({sector, Sector}).
+medium() -> control(medium).
 fault(Faults) -> control({faults, Faults}).
 
 control(Request) ->
@@ -470,7 +479,7 @@ control(Request) ->
 %% fault {read, Sector} answers its value instead to any read that covers Sector, a fault
 %% write or flush to every write or flush, a fault {write, Sector} to a write of Sector, and
 %% {read_back, Sector} answers its bytes to a
-%% read of Sector once that sector has been written.
+%% read of Sector once that sector has been written. A write of several sectors places each.
 device(State = #{medium := Medium, ops := Ops}) ->
     receive
         {'$gen_call', From, Stamped} ->
@@ -480,6 +489,9 @@ device(State = #{medium := Medium, ops := Ops}) ->
             device(Next#{ops := Ops ++ [Request]});
         {control, From, ops} ->
             From ! {control, Ops},
+            device(State);
+        {control, From, medium} ->
+            From ! {control, Medium},
             device(State);
         {control, From, {sector, Sector}} ->
             From ! {control, maps:get(Sector, Medium, zeros())},
@@ -517,7 +529,12 @@ answer({write, Sector, Bytes}, State = #{medium := Medium, faults := Faults}) ->
     case Faults of
         #{write := Failed} -> {Failed, State};
         #{{write, Sector} := Failed} -> {Failed, State};
-        #{} -> {ok, State#{medium := Medium#{Sector => Bytes}, written => true}}
+        #{} -> {ok, State#{medium := maps:merge(Medium, sectors_of(Sector, Bytes)), written => true}}
     end;
 answer(flush, State = #{faults := Faults}) ->
     {maps:get(flush, Faults, ok), State}.
+
+%% A write of Bytes at Sector as the sectors it places, one entry a sector.
+sectors_of(Sector, Bytes) ->
+    maps:from_list([{Sector + I, binary:part(Bytes, I * ?SECTOR, ?SECTOR)}
+                    || I <- lists:seq(0, byte_size(Bytes) div ?SECTOR - 1)]).

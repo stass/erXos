@@ -17,13 +17,19 @@ class ErxStorageDataTest < Minitest::Test
   GRANTS = 'erlang/apps/erx_files/src/erx_fs_grants.erl'
   REQUEST = 'erlang/apps/erx_f2fs/src/erx_f2fs_request.erl'
   CASES = 'test/erlang/erx_storage_data_tests.erl'
+  TABLE = 'erlang/apps/erx_blk/src/erx_blk_table.erl'
+  SERVICE = 'erlang/apps/erx_blk/src/erx_blk_service.erl'
   # erx_f2fs_volume_tests starts the volumes, and needs the modules its helpers call.
   # The cuts case draws its crash states from erx_crash_states.
   TESTS = [*%w[test/erlang/erx_f2fs_calls.erl test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl
                test/erlang/erx_f2fs_cached.erl test/erlang/erx_f2fs_mount_tests.erl test/erlang/erx_f2fs_core_tests.erl
                test/erlang/erx_f2fs_listing.erl test/erlang/erx_f2fs_volume_tests.erl
-               test/erlang/erx_crash_states.erl], CASES].freeze
+               test/erlang/erx_crash_states.erl test/erlang/erx_blk_table_tests.erl
+               test/erlang/erx_blk_service_tests.erl], CASES].freeze
   LOCK = File.join(ROOT, 'deps.lock')
+  # The partition process, which the cuts booted through it start, logs through erx_log,
+  # whose NIF stock's emulator cannot load.
+  LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
   # A fresh window's first boot in the mount step: format, mount, clear.
   FIRST_MOUNT = "    ok = formatted(Window),\n    Volume = volume(started(Window, read_write)),\n" \
                 "    ok = cleared(erx_blk_window:clear_fresh(Window)),\n"
@@ -180,7 +186,17 @@ class ErxStorageDataTest < Minitest::Test
              anchor: "        _ -> erx_f2fs_volume:checkpoint(Volume, \#{freeze => true})\n",
              replacement: "        _ -> case erx_f2fs_volume:checkpoint(Volume, \#{freeze => true}) of\n" \
                           "                 {error, eio} -> ok;\n                 Answer -> Answer\n             end\n",
-             caught_by: 'a_freeze_of_an_ended_volume_with_a_window_answers_eio_test')
+             caught_by: 'a_freeze_of_an_ended_volume_with_a_window_answers_eio_test'),
+    # The cuts booted through the partition process and the mount step together.
+    Seed.new(fault: 'a partition fresh on its flag alone, which formats the volume a cut of the clear left',
+             source: TABLE,
+             anchor: '    [Role || Role <- Flags, maps:get(Role, Blocks, none) =:= Stamp].',
+             replacement: '    [Role || Role <- Flags, is_map(Blocks), is_binary(Stamp)].',
+             caught_by: 'every_cut_of_the_clear_boots_to_the_volume_made_test_'),
+    Seed.new(fault: "the data window's clear dropping the vault's flag too", source: SERVICE,
+             anchor: '    Left = Flags -- [Role],',
+             replacement: '    Left = Flags -- [Role | Flags],',
+             caught_by: 'every_cut_of_the_rewrite_boots_to_a_volume_at_the_grown_end_test_')
   ].freeze
 
   def test_eunit_cases_pass
@@ -207,7 +223,7 @@ class ErxStorageDataTest < Minitest::Test
   def eunit(replaced, only: nil)
     Dir.mktmpdir('erx-storage-data-test') do |work|
       ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs erx_storage], tests: TESTS,
-                                replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }.merge(replaced),
+                                replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }.merge(LOG, replaced),
                                 defines: %w[TEST])
       ErlangBuild.capture_eunit({ 'ERX_DEPS_LOCK' => LOCK }, 'gtimeout', '-k', '10', '120',
                                 ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
