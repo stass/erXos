@@ -4648,7 +4648,8 @@ A domain on the interpreter image holds no such right: the same bug can
 still run the domain's existing code against the domain's own
 authority, but cannot add machine code, which makes it harder to
 exploit without widening what it reaches. The system domain, every
-session template and every command domain never hold the right. Which
+session template and every domain created on request, a command
+domain among them, never hold the right. Which
 configured domains hold it is stated once per board, by the `jit` lines
 of the board's part of its manifest
 ([design-system.md](design-system.md#the-manifest), property 21): each
@@ -4738,8 +4739,10 @@ gate it as follows:
   may map anonymous memory executable; a program
   that maps one file twice, once writable and once executable, is not
   subject to `execmem`, which is the gap FD8 leaves on Fiasco.
-* Android 10 refuses to run files from an app's writable home directory
-  and has its runtime accept only compiled code the system generated;
+* Android 10 refuses an untrusted app that targets it (API level 29 or
+  later) `execve` of files in its writable home directory, and its
+  runtime, ART, accepts only the OAT files (ahead-of-time compiled
+  code) the system generated;
   how its SELinux policy grants `execmem` to app domains was not read for
   this design.
 

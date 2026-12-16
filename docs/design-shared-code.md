@@ -64,9 +64,10 @@ Decisions every reader needs:
   domains run the interpreter, except the sessions of an app that
   declares `runtime jit`
   ([design-packaging.md](design-packaging.md#an-apps-runtime)); the
-  system domain runs it but never adopts the image; every other ERTS
-  domain runs BeamAsm by default
-  ([design-runtime.md](design-runtime.md#beamasm)). The grant's runtime
+  system domain runs it but never adopts the image; a configured
+  domain runs BeamAsm exactly when its board marks it with a `jit` line
+  ([design-system.md](design-system.md#the-manifest), property 21), and
+  the interpreter otherwise. The grant's runtime
   comparison keeps every BeamAsm domain out, an app's session among
   them, with no rule of its own.
 
@@ -942,9 +943,9 @@ and the web domain run the interpreter (the
 manifest of 1b-E in [plan.md](plan.md)), so they and the display domain can adopt it; a
 count of interpreter domains overstates the gain, since with two adopters
 the image about breaks even. The storage and network domains run
-BeamAsm, the default of [design-runtime.md](design-runtime.md#beamasm)
-for an ordinary domain, the storage domain for the time of a synced
-write and the network domain for bulk TCP
+BeamAsm, as both boards' `jit` lines mark them
+([design-system.md](design-system.md#the-manifest), property 21), the
+storage domain for the time of a synced write and the network domain for bulk TCP
 ([design-runtime.md](design-runtime.md#who-may-make-code)), so neither
 adopts the image. BeamAsm's memory cost at rest is about 0.4 MB for the
 medium boot cell's domain (`DlJitExtra`). For the storage domain,

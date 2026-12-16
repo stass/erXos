@@ -16,8 +16,9 @@
 > parking in place of spinning; the urgent scheduler, the one way a
 > thread runs above its band's base; CPU sets and thread limits; refusing a scheduler thread every other blocking wait;
 > refusing code that is not installed; one shared copy of common code;
-> native programs in `ps`; and services that admit each client within a
-> share of their time.
+> native programs in `ps`; services that admit each client within a
+> share of their time; every domain on the interpreter in deterministic
+> mode; and each board's one list of the domains that run BeamAsm.
 
 **Background needed.** [Chapter 8](08-kernel-interface.md) for
 `liberx`, the root service, threads and waits;
@@ -718,7 +719,10 @@ both images, and a declaration that says `runtime jit` picks BeamAsm
 (chapter 23, section
 [23.2.1](23-apps.md#2321-the-declaration)). Both the
 interpreter and BeamAsm are **Built**, and so is that
-choice; the manifests in `config/manifest/` choose the
+choice. Deterministic mode's rule is **Designed**: the built domain
+library starts each domain on the image its specification names under
+`erx.det=1` too
+([tracker item](../track/release/deterministic_mode_interpreter_rule.dl)); the manifests in `config/manifest/` choose the
 interpreter for every domain but the storage domain, the network
 domain and the Raspberry Pi 4's Bluetooth domain, which run BeamAsm
 ([section 5.1.3](05-overview.md#513-runtime)). The built manifests

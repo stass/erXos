@@ -887,7 +887,8 @@ every installed app present, is the packaging design's
     once, which admits a server whose quota a template's second session
     fills; image packages not counted once more; and a count without the
     predecessor's one more.
-21. **Only the domains a board marks make code:** a `jit` line names a
+21. **Only the domains a board marks, and the apps that ask, make
+    code:** a `jit` line names a
     configured domain and the open security residual of
     [docs/track](track) that publishes its price, as QEMU virt's part
     of its development manifest does for the network domain:
@@ -915,12 +916,29 @@ every installed app present, is the packaging design's
     line that names anything but a configured domain, a second line for
     one domain, which could cite a second residual, and, as for any
     field a record does not have, a `runtime` line in a domain or
-    session row. A
-    manifest with a `jit` line packs only into a boot image that carries
-    the BeamAsm image, as one with an `apps` row does. Taking a domain
-    out of a manifest (`Manifest::Edit.without_domain`, which makes the
-    website's manifest and the medium boots') takes its `jit` line with
-    it.
+    session row. A manifest with a `jit` line packs only into a boot
+    image that carries the BeamAsm image, as one with an `apps` row
+    does. Taking a domain out of a manifest
+    (`Manifest::Edit.without_domain`, which makes the website's manifest
+    and the medium boots') takes its `jit` line with it.
+
+    A requested domain runs the interpreter image too. The packer writes
+    the interpreter's boot-image entry once more, as the machine
+    record's derived `interpreter_runtime`, and the domain library's
+    request constructor (`dom_spec_request`, `liberx/system/dom_core.c`)
+    puts that entry into every requested domain's specification. A
+    request carries no runtime: `erx_domain:create/1` refuses a spec
+    with a `runtime` key `{error, {bad_spec, runtime}}`, as it refuses
+    every key the spec does not take
+    ([design-domains.md](design-domains.md#erlang-interface)). So every
+    domain the system creates takes its image from one of five places,
+    none of them a request: the system image for the system domain, a
+    configured row's derived entry, a session template's interpreter
+    entry, `interpreter_runtime` for a requested domain, a command
+    domain among them, and, for an app's session, the one of the app
+    template's two images its sealed declaration picks.
+    The same `interpreter_runtime` is the entry deterministic mode puts
+    in place of every image but the system domain's.
 
     The packer does not read the tracker, so the residual's state is
     `erx check`'s: for each board's development manifest it refuses a
@@ -929,7 +947,10 @@ every installed app present, is the packaging design's
     [the security limits page](guide/security-limits.md) to link every
     open security residual, so every domain a board marks is on the
     page, and a residual cannot be closed while a board still marks its
-    domain. Which configured domains carry a line, and why, is
+    domain. The checks prove only that the cited item is an open
+    security residual; that it is the residual about the domain the line
+    names is a review obligation of every change to a `jit` line.
+    Which configured domains carry a line, and why, is
     [design-runtime.md](design-runtime.md#who-may-make-code)'s.
 
     The lines describe a normal boot. Under `erx.det=1` the domain
@@ -954,7 +975,13 @@ every installed app present, is the packaging design's
     the derivation ignores the lines and when it gives every configured
     domain the BeamAsm image. Removing a marked domain with
     `Manifest::Edit.without_domain` leaves a manifest the check accepts,
-    which fails when the edit keeps the line.
+    which fails when the edit keeps the line. On the request path, a
+    host test of the domain library plans a request whose specification
+    names the BeamAsm entry and gets the interpreter entry and a space
+    without `ERX_SPACE_JIT`, which fails when the request constructor
+    copies the caller's runtime; and the domain service refuses a spec
+    with a `runtime` key, which fails when `runtime` is among the keys a
+    request takes.
 
 **Record lanes are derived into outer budgets.** A connection whose one
 party is a configured domain serving a service whose grants `files_grant`
@@ -6939,6 +6966,28 @@ Open questions, with recommended answers:
   residual and a bullet in the security limits page's Bluetooth
   section, with a measurement of what BeamAsm buys there. Recommended:
   (a). Only the Raspberry Pi 4's manifest waits on this answer.
+* **How do the test harnesses that create BeamAsm domains on request
+  get one?** Property 21 gives every requested domain the interpreter,
+  and three development harnesses create domains on request with a
+  runtime of their choice: the G5 benchmark (`tools/lib/erx/bench_g5.rb`,
+  the source of [research-g5-beamasm.md](research-g5-beamasm.md)'s
+  speeds) creates a pair on each image; the medium boot's `DlJit` and
+  `DlJitExtra` cells (`tools/lib/erx/medium_boot.rb`) create one on the
+  BeamAsm image to check its JIT space and its extra memory; and the
+  native domain guest (`test/guest/native_domain/guest.c`) plans
+  requests whose runtime is a native program, the interpreter or the
+  BeamAsm image. The other harnesses that create domains name only the
+  interpreter's entry and drop the key. The options: (a) each
+  takes a BeamAsm domain the way the design gives one: the G5 benchmark
+  and the two cells as sessions of a fixture app that declares
+  `runtime jit`, which also measures what
+  [design-packaging.md](design-packaging.md#an-apps-runtime) cites them
+  for, and the native guest by planning configured rows of a view it
+  builds; (b) a request key for the runtime that only a development
+  build takes, which keeps the harnesses as they are and puts a second
+  way to make code beside the `jit` lines. Recommended: (a). The request
+  half of property 21 waits on this answer; the `jit` lines and the
+  templates do not.
 * **Do the same lines withhold BeamAsm from apps?**
   [design-packaging.md](design-packaging.md#open-decisions)'s open
   decision 2 asks whether a board may offer apps no BeamAsm while its

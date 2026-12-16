@@ -3177,8 +3177,10 @@ from a control slot, and the agent acts only on the system domain's.
 -type spec() :: #{name := binary(),            % an identifier; the domain's node is
                                                % Name@Host, at most one live domain
                                                % per name
-                  release := binary(),         % a boot script in the boot image
-                  flavour => jit | emu,        % default jit; deterministic mode forces emu
+                  release := binary(),         % a boot script in the boot image;
+                                               % no runtime key: a requested domain
+                                               % runs the interpreter image
+                                               % (design-system.md, property 21)
                   facets => #{atom() => pid() | {pid(), #{max_request => pos_integer(),
                                                           in_flight => pos_integer()}}},
                                                % facets the domain starts with, each

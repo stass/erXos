@@ -519,9 +519,11 @@ manifest](../design-system.md#the-manifest). Among them:
 * the system domain, which every other domain depends on, gets no
   runtime with a just-in-time compiler, so it never makes code at run
   time;
-* only the domains a board's `jit` lines name run one, and each line
-  names a security residual that is open and so on the published
-  list of security limits (**Designed**);
+* of the configured domains, only those a board's `jit` lines name
+  run one, beside the sessions of an app that asks for it; a domain
+  created on request runs the interpreter; and each line names a
+  security residual that is open and so on the published list of
+  security limits (**Designed**);
 * the domains' boot order has no cycle.
 
 These are build-time checks. At run time no budget refuses a charge.
