@@ -47,6 +47,45 @@ class CheckoutCopyTest < Minitest::Test
     end
   end
 
+# A nested checkout whose .git file names its repository relatively is copied naming
+  # the same repository absolutely, so git still finds it from the copy.
+  def test_a_relative_gitdir_of_a_nested_checkout_is_anchored
+    Dir.mktmpdir('erx-checkout-copy-') do |work|
+      root = File.join(work, 'tree')
+      write(root, '.gitignore', "/build/\n/modules/\n")
+      git(root, 'init', '-q')
+      write(root, 'nested/file.c', "int nested;\n")
+      git(File.join(root, 'nested'), 'init', '-q')
+      FileUtils.mkdir_p(File.join(root, 'modules'))
+      File.rename(File.join(root, 'nested/.git'), File.join(root, 'modules/nested'))
+      write(root, 'nested/.git', "gitdir: ../modules/nested\n")
+      runner = Erx::Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs'))
+
+      copy = Erx::CheckoutCopy.make(root: root, runner: runner, into: File.join(root, 'build/copy'))
+
+      assert_equal "gitdir: #{File.join(root, 'modules/nested')}\n", File.read(File.join(copy, 'nested/.git'))
+    end
+  end
+
+  # A tracked directory the worktree replaced by a link is refused, never written through.
+  def test_a_listed_file_below_a_link_is_not_written_through_it
+    Dir.mktmpdir('erx-checkout-copy-') do |work|
+      root = File.join(work, 'tree')
+      outside = File.join(work, 'outside')
+      write(root, '.gitignore', "/build/\n")
+      write(root, 'a/x', "tracked\n")
+      git(root, 'init', '-q')
+      git(root, 'add', '.')
+      write(outside, 'x', "precious\n")
+      FileUtils.rm_rf(File.join(root, 'a'))
+      File.symlink(outside, File.join(root, 'a'))
+      runner = Erx::Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs'))
+
+      assert_raises(Erx::Error) { Erx::CheckoutCopy.make(root: root, runner: runner, into: File.join(root, 'build/copy')) }
+      assert_equal "precious\n", File.read(File.join(outside, 'x'))
+    end
+  end
+
   private
 
   def write(root, relative, text)

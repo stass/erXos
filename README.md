@@ -846,8 +846,9 @@ for what counts as evidence.
   graph. A frame over the cap, an unlisted indirect call or a cycle that
   is not a tail jump fails the build.
 * **Reproducible images** (`make check-reproducible`). Two clean builds of
-  the production boot image and its medium, both packing one build of the
-  kernel, must be byte-identical, for the published media: QEMU's disk
+  the kernel, and of the production boot image and its medium, one in the
+  checkout and one in its copy at another path, so that a build or
+  source path that reached them shows, must be byte-identical, for the published media: QEMU's disk
   image and the Raspberry Pi 4's SD card image, each with the kiosk and
   the Doom example (`tools/erx fetch --example doom` first), every native
   compile run in both builds, and for the card BL31 built for each. In

@@ -9,6 +9,7 @@ require_relative 'example_fetch'
 require_relative 'fsimg'
 require_relative 'host_os'
 require_relative 'oracle'
+require_relative 'output_directory'
 require_relative 'project_files'
 require_relative 'runner'
 require_relative 'web_build'
@@ -27,7 +28,9 @@ module Erx
     # What setup and the example fetch put under build/ and the builds read without
     # making: the fetched sources, the stock OTP oracles, fsimg, the web client's
     # packages and the examples' downloads. An input the checkout lacks is left out, and
-    # the build that reads it fails in the copy as it would in the checkout.
+    # the build that reads it fails in the copy as it would in the checkout. The oracles'
+    # installed scripts name the checkout's own install, so both builds run the one stock
+    # OTP: a path of the oracle's that reached an output would be the same in both.
     INPUTS = [Dependencies::THIRD_PARTY, Oracle::BUILD, Fsimg::OUTPUT, WebBuild::MODULES, ExampleFetch::WORKSPACE].freeze
     # A whole tree (a submodule's checkout, .git, an input) is cloned where the file
     # system can, so a copy of the multi-gigabyte oracles costs no space until written.
@@ -40,6 +43,7 @@ module Erx
     def make(root:, runner:, into:)
       raise Error, "the checkout's copy goes to a new directory, and #{into} exists" if File.exist?(into)
 
+      FileUtils.mkdir_p(into)
       ProjectFiles.list(root: root, runner: runner).each do |relative|
         copy_listed(root: root, runner: runner, into: into, relative: relative)
       end
@@ -53,22 +57,37 @@ module Erx
 
     # One name git lists: a file or link copied with its mode, a submodule's checkout
     # (listed as its directory) cloned whole, and a tracked file the worktree has deleted
-    # left out, as the checkout's own build does not read it either.
+    # left out, as the checkout's own build does not read it either. The name's directory
+    # is made under into by OutputDirectory, which refuses a link on the way, so a listed
+    # file below a directory the worktree turned into a link is never written through it.
     def copy_listed(root:, runner:, into:, relative:)
       source = File.join(root, relative)
       target = File.join(into, relative)
       return unless File.symlink?(source) || File.exist?(source)
 
-      FileUtils.mkdir_p(File.dirname(target))
+      OutputDirectory.prepare(root: into, path: File.dirname(target))
       if File.symlink?(source)
         File.symlink(File.readlink(source), target)
       elsif File.directory?(source)
         clone(runner: runner, from: source, to: target)
+        anchor_gitdir(source: source, target: target)
       else
         FileUtils.copy_file(source, target)
       end
     end
     private_class_method :copy_listed
+
+    # A nested checkout's .git file may name its repository relative to the checkout
+    # (git writes a submodule's so), which does not resolve from the copy's other depth;
+    # the copy's names it by its absolute path, the same repository the checkout's names.
+    def anchor_gitdir(source:, target:)
+      link = File.join(target, '.git')
+      return unless File.file?(link) && !File.symlink?(link)
+
+      gitdir = File.read(link)[/\Agitdir: (.+)\n?\z/, 1]
+      File.write(link, "gitdir: #{File.expand_path(gitdir, source)}\n") if gitdir
+    end
+    private_class_method :anchor_gitdir
 
     def clone(runner:, from:, to:)
       FileUtils.mkdir_p(File.dirname(to))

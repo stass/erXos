@@ -495,8 +495,9 @@ No generated file is checked in or edited. Its properties hold as follows:
   reads an unrecorded input fails it. `make check-reproducible` generates a
   tree of its own into its output directory and requires it byte-identical
   to `build/gen/`, read under the lock (`Erx::Generated.regeneration_differences`),
-  and both its builds read `build/gen/`, which it never replaces while the
-  inputs are unchanged.
+  and its first build reads `build/gen/`, which it never replaces while the
+  inputs are unchanged; its second build runs in the checkout's copy at
+  another path (`Erx::CheckoutCopy`), which generates its own.
 * `Erx::Generated` refuses any output that is not ASCII before anything is
   written.
 * `Erx::Generated.ensure` refuses the repository's own tree while any file of
@@ -585,7 +586,8 @@ dated by the commit's date, which a tree that is no git checkout leaves
 unrecorded. The bootable file's own record is the image's, in the same
 directory.
 `make check-reproducible` builds the Pi's image, BL31 and board tree
-twice and compares the card's bytes, as it does QEMU's medium.
+twice, in the checkout and in its copy at another path, and compares the
+card's bytes, as it does QEMU's medium.
 
 The QEMU harness uses the pinned `virt-11.1` machine, an explicit accelerator,
 serial logs, `-no-reboot` and named transcript deadlines. It terminates the

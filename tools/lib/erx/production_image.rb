@@ -892,15 +892,16 @@ module Erx
       directory = OutputDirectory.prepare(root: @root, path: directory)
       raise Error, 'a reproducibility check needs a clean directory' unless Dir.empty?(directory)
 
-      [self, second].each(&:check_doom_fetched)
+      check_doom_fetched
+      second.check_doom_fetched
       generated = Generated.regeneration_differences(root: @root, scratch: File.join(directory, 'gen'))
       compared = generated_stamp
       first, first_medium = fresh_published_medium(directory: File.join(directory, 'first'))
-      second_built, second_medium = second.fresh_published_medium(directory: File.join(second.root, REPRODUCIBLE_SECOND))
+      copied, copied_medium = second.fresh_published_medium(directory: File.join(second.root, REPRODUCIBLE_SECOND))
       raise Error, 'build/gen was regenerated during the reproducibility check; run it again' unless generated_stamp == compared
 
       first_digests = digests(first, first_medium)
-      second_digests = digests(second_built, second_medium)
+      second_digests = digests(copied, copied_medium)
       differing = generated.map { |relative| File.join(Generated::OUTPUT, relative) } +
                   first_digests.keys.reject { |part| first_digests.fetch(part) == second_digests.fetch(part) }
       report = { 'kind' => 'production_image_reproducibility', 'byte_identical' => differing.empty?,
