@@ -32,6 +32,9 @@
 -define(DATA_HEAP_WORDS, 262144).
 %% The files the fs bench's directory cells make, and one more.
 -define(LARGE_ENTRIES, 2001).
+%% The data partition sizes a fresh partition's case formats and mounts, in GiB:
+%% those the mount's allowance admits (docs/track/storage/storage_mount_allowance.dl).
+-define(CARD_GIB, [64]).
 
 %% Two signers' SIGNERs, as erx_pkg_header:signer_id/1 names a key's.
 -define(SIGNER_A, <<"00112233445566778899aabbccddeeff">>).
@@ -124,6 +127,23 @@ a_fresh_partition_is_formatted_mounted_and_laid_out_once_test() ->
     ?assertEqual([], [Entry || {write, Block, _} = Entry <- journal(Second), Block < 2] ++
                      [clear || clear <- journal(Second)]),
     ok = erx_f2fs_volume:unmount(Again).
+
+%% A fresh data partition of each size formats and mounts read-write in the
+%% storage domain's mount step, at the mount's allowance the domain passes
+%% (?ALLOWANCE in erx_storage_data): partition growth gives the data window
+%% the card's end, so a larger card is a larger data partition. The allowance
+%% admits the SIT of a partition up to about 102.8 GiB, so ?CARD_GIB grows
+%% once docs/track/storage/storage_mount_allowance.dl is settled.
+a_large_fresh_partition_formats_and_mounts_test_() ->
+    [{lists:flatten(io_lib:format("~b GiB", [GiB])), fun() -> partition_mounts(GiB) end} || GiB <- ?CARD_GIB].
+
+%% The window, which keeps every block the format wrote, is ended with the case.
+partition_mounts(GiB) ->
+    Window = window({GiB * (1 bsl 30) div ?BLOCK, stamped()}, #{flag => true, failing => false}),
+    {ok, Volume} = volume_mount(Window, read_write, none),
+    ok = erx_f2fs_volume:unmount(Volume),
+    unlink(Window),
+    exit(Window, kill).
 
 %% The data volume mounts read-only on a trial boot of either slot, whose
 %% mount writes nothing (docs/design-f2fs.md, F2-R5), and on boot words
@@ -1242,4 +1262,3 @@ started({ok, Owner, Handle}) ->
     {Owner, erx_fs:handle_number(Handle)}.
 
 pid({Owner, _No}) -> Owner.
-
