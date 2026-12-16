@@ -12,7 +12,7 @@ item(id: :bench_storage_domain_jit, title: "the storage domain on the JIT runtim
     The record is
     ~/erxos-history/bench-investigations/2026-12-16-storage-jit/README.md (erxos-history commit 36acf74f).
     """).
-  asks(question: "does the storage domain run BeamAsm, for -13 percent on the board and +3 to 3.75 MiB of pool, given that design-runtime.md names only the network and Bluetooth domains as holders of the right to make code?").
+  closed(as: :done, note: "decided: the storage domain runs BeamAsm, with its trade-off and published downside in design-runtime.md \"Who may make code\" and the residual security_residual_storage_domain_makes_code").
   see(target: "docs/design-storage.md").
   see(target: "docs/design-runtime.md").
 }
