@@ -122,6 +122,8 @@ module Erx
   class Dependencies
     # Where each fetched source is extracted, at THIRD_PARTY/ID.
     THIRD_PARTY = 'build/third_party'
+    # Where fetch keeps each verified download, which a build may read again.
+    DOWNLOADS = 'build/downloads'
     MAX_ARCHIVE_BYTES = Sources::MAX_ARCHIVE_BYTES
     # The markers fetch writes at the top of build/third_party/ID once the tree
     # below is extracted: the pin it extracted, and the digest of what it extracted.
@@ -309,7 +311,7 @@ module Erx
                when 'zip' then '.zip'
                else File.extname(source.fetch('filename'))
                end
-      parent = OutputDirectory.check(root: @root, path: File.join(@root, 'build/downloads'))
+      parent = OutputDirectory.check(root: @root, path: File.join(@root, DOWNLOADS))
       path = File.join(parent, "#{source.fetch('id')}-#{source.fetch('sha256')}#{suffix}")
       raise Error, 'downloaded source archive must not be a symbolic link' if File.symlink?(path)
       path

@@ -26,12 +26,14 @@ module Erx
   # so a product that records a source's time differs between the checkouts too.
   module CheckoutCopy
     # What setup and the example fetch put under build/ and the builds read without
-    # making: the fetched sources, the stock OTP oracles, fsimg, the web client's
-    # packages and the examples' downloads. An input the checkout lacks is left out, and
-    # the build that reads it fails in the copy as it would in the checkout. The oracles'
-    # installed scripts name the checkout's own install, so both builds run the one stock
-    # OTP: a path of the oracle's that reached an output would be the same in both.
-    INPUTS = [Dependencies::THIRD_PARTY, Oracle::BUILD, Fsimg::OUTPUT, WebBuild::MODULES, ExampleFetch::WORKSPACE].freeze
+    # making: the fetched sources and their downloads, the stock OTP oracles, fsimg, the
+    # web client's packages and the examples' downloads. An input the checkout lacks is
+    # left out, and the build that reads it fails in the copy as it would in the checkout.
+    # The oracles' installed scripts name the checkout's own install, so both builds run
+    # the one stock OTP: a path of the oracle's that reached an output would be the same
+    # in both.
+    INPUTS = [Dependencies::THIRD_PARTY, Dependencies::DOWNLOADS, Oracle::BUILD, Fsimg::OUTPUT, WebBuild::MODULES,
+              ExampleFetch::WORKSPACE].freeze
     # A whole tree (a submodule's checkout, .git, an input) is cloned where the file
     # system can, so a copy of the multi-gigabyte oracles costs no space until written.
     CLONE = HostOs::MACOS ? %w[cp -c -R] : %w[cp -R --reflink=auto]
