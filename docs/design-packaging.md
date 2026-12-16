@@ -3058,8 +3058,13 @@ Decisions:
    would then judge with a refusal of its own. Without the field, a
    board cannot take apps and leave the BeamAsm runtime out of its
    image, since the manifest check requires the runtime beside an
-   `apps` row; every image carries it today. Recommended: no field
-   until a board needs one.
+   `apps` row; every image carries it today. If a board needs it, its
+   form would be a `jit apps` line beside the `jit` lines that name the
+   configured domains making code
+   ([design-system.md](design-system.md#risks-and-open-questions)), so
+   that one list per board says what makes code there, rather than a
+   field of the `apps` row. Recommended: no field until a board needs
+   one.
 
 ## References
 

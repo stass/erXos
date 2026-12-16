@@ -84,11 +84,11 @@ Functional requirements:
 4. **Adapt to capacity**: change the number of active schedulers at a safe
    point when the group's capacity changes.
 5. **Two execution flavours, three images**: the system image in the
-   system domain, in every mode; the interpreter image in command domains
-   and, in deterministic mode, in every other domain; the BeamAsm image by
-   default in every other ERTS domain, the interpreter image where a
-   domain's specification asks for it; an app's session runs the image
-   its declaration's `runtime` picks of the app template's two.
+   system domain, in every mode; the BeamAsm image in the configured
+   domains the board's manifest marks for it and in the sessions of an
+   app whose declaration's `runtime` picks it of the app template's two;
+   the interpreter image in every other ERTS domain, and in
+   deterministic mode in every domain but the system domain.
 6. **Connections**: every cross-domain signal of Erlang's semantics (send,
    alias send, link, monitor, exit, spawn) over the domain's
    lanes, through the funnel, against the domain's export table, with stock
@@ -243,7 +243,7 @@ simplicity first, speed second. Paths are relative to `otp/`; `beam/` is
 | Operating-system adaptation | the UNIX sys layer, UNIX signals, dynamic loading | `liberx` | **dropped**; `sys/erxos` implements the little that remains (time, float conversion, the C path for standard output and error, `prim_file`'s platform layer, crash output, the adapter) | nothing to adapt to |
 | Time | the time supervisor's correction over OS clocks (`erl_time_sup.c`) | the counter and the time page | **redone**: one clock; correction for imperfect clocks deleted; Erlang's monotonic and system time semantics kept | the counter is exact |
 | Code from storage | `erl_prim_loader` through `prim_file` | boot-image slices mapped read-only | **kept**, with whole-file reads returning binaries over the slice's pages, without a copy, and an EROFS image's files read by the EROFS reader, preloaded Erlang, from blocks the hash-checking reader, `erx_verity`, returned; the code server checks the hash of every blob it fetches from the code service ([Code in the system domain](#code-in-the-system-domain)) | `init` and boot scripts need no change, and a slice's files are covered by the boot image's validation |
-| Executing Erlang code | the interpreter and BeamAsm, one per build | memory objects mapped writable at one address and executable at another | **both kept**, as three runtime images: the system image, of the interpreter build without OpenSSL, for the system domain; the interpreter image, the same build with OpenSSL, for command domains and deterministic mode; the BeamAsm image for other domains ([BeamAsm](#beamasm), [design-crypto.md](design-crypto.md#three-runtime-images-and-openssl-in-two-of-them)) | the interpreter keeps generated code, JIT objects and C++ out of the trusted base and is deterministic; BeamAsm is up to four times faster; OpenSSL's constructor would run in any domain that maps it, so only an image without it keeps it out of the trusted base |
+| Executing Erlang code | the interpreter and BeamAsm, one per build | memory objects mapped writable at one address and executable at another | **both kept**, as three runtime images: the system image, of the interpreter build without OpenSSL, for the system domain; the interpreter image, the same build with OpenSSL, for the other domains and for deterministic mode; the BeamAsm image for the configured domains a board marks for it and the sessions of a `runtime jit` app ([BeamAsm](#beamasm), [design-crypto.md](design-crypto.md#three-runtime-images-and-openssl-in-two-of-them)) | the interpreter keeps generated code, JIT objects and C++ out of the trusted base and is deterministic; BeamAsm is up to four times faster; OpenSSL's constructor would run in any domain that maps it, so only an image without it keeps it out of the trusted base |
 | Crash diagnostics | crash dumps to a file | a crash area handed out at domain creation | **redone**: the dump goes to the crash area, and the domain stops itself ([Crash handling](#crash-handling)) | one diagnostic path, read by the system domain |
 | Tracing | trace sessions and tracers | the kernel trace ring | **both kept, one viewer** ([design-live.md](design-live.md#tracing)) | they observe different layers |
 | Third-party code inside OTP's tree | asmjit (Zlib), PCRE2 (BSD-3-Clause WITH PCRE2-exception), zlib (Zlib), zstd (BSD-3-Clause, or GPL-2.0-only, used under BSD), Ryu (Apache-2.0 or BSL-1.0) | none | **kept**, each under its license; asmjit only in the BeamAsm image | they serve kept features |
@@ -4579,8 +4579,10 @@ around them.
 
 ### BeamAsm
 
-BeamAsm runs in the BeamAsm image, which every ERTS domain other than the
-system domain runs unless its specification chooses the interpreter
+BeamAsm runs in the BeamAsm image, which a configured domain runs
+exactly when its board's manifest marks it with a `jit` line
+([design-system.md](design-system.md#the-manifest), property 21), and
+every other ERTS domain but the system domain runs the interpreter
 image. The system domain runs the system image, of the interpreter
 build, built without BeamAsm, asmjit, libc++ and libc++abi and linked
 without OpenSSL, so the trusted base holds no generated machine code, no
@@ -4596,14 +4598,16 @@ program does ([Native programs](#native-programs)), and under
 image, whatever its specification names, because BeamAsm's output
 depends on addresses and hash order
 ([research](research-erts-internals.md#beamasm-on-aarch64)). Sessions
-run the interpreter image their templates name, except an app's session
-whose declaration says `runtime jit`, which the domain library plans
-with the BeamAsm image the app template names beside the interpreter's
+run the interpreter image, which the check writes into every session
+template, except an app's session whose declaration says `runtime jit`,
+which the domain library plans with the BeamAsm image the app template
+names beside the interpreter's
 ([design-packaging.md](design-packaging.md#an-apps-runtime)). Which image
 a domain runs follows from whether it is the system domain, one field of
-its specification and the boot's mode, and which image may make code
-follows from the image's manifest, so no domain decides its flavour at
-run time.
+its specification, which for a configured domain the check derived from
+its board's `jit` lines, and the boot's mode; and which image may make
+code follows from the image's manifest, so no domain decides its flavour
+at run time.
 
 * **Executable memory.** asmjit's `VirtMem` gets an erXos backend: a block
   is a memory object created with `ERX_MEM_JIT`, mapped twice into the
@@ -4643,11 +4647,16 @@ code into a JIT object and run it through the object's executable view.
 A domain on the interpreter image holds no such right: the same bug can
 still run the domain's existing code against the domain's own
 authority, but cannot add machine code, which makes it harder to
-exploit without widening what it reaches. The system domain and every
-command domain never hold the right. Of the configured domains of the
-development manifests, and of the website image built from QEMU's,
-three hold it on the Raspberry Pi 4 and two on QEMU virt, which has no
-Bluetooth domain, and every other runs the interpreter image:
+exploit without widening what it reaches. The system domain, every
+session template and every command domain never hold the right. Which
+configured domains hold it is stated once per board, by the `jit` lines
+of the board's part of its manifest
+([design-system.md](design-system.md#the-manifest), property 21): each
+names its domain and the open security residual that publishes its
+price, and every configured domain no line names runs the interpreter
+image. The website's image is made from QEMU virt's manifest and keeps
+its lines. The lines of the development manifests are there for these
+reasons:
 
 * **The network domain**, for the stack's throughput. On the Raspberry
   Pi 4, BeamAsm moves a TCP stream in at 36.1 MiB/s against the
@@ -4692,7 +4701,10 @@ Bluetooth domain, and every other runs the interpreter image:
   domain parses unchecked. It is a published downside
   ([security limits](guide/security-limits.md#data-on-the-card)).
 * **The Bluetooth domain** of the Raspberry Pi's manifest
-  ([design-bluetooth.md](design-bluetooth.md#the-bluetooth-domain)).
+  ([design-bluetooth.md](design-bluetooth.md#the-bluetooth-domain)), with
+  no trade-off measured and no residual; whether it keeps its line is an
+  open question of
+  [design-system.md](design-system.md#risks-and-open-questions).
 
 What holds in every domain holds there too: no mapping is ever writable
 and executable at once (K8), and BeamAsm compiles only the Erlang
@@ -4704,16 +4716,53 @@ another
 so there the interpreter image withholds nothing the root enforces, and
 BeamAsm's JIT objects only make a bug easier to exploit.
 
+**How other systems grant the right.** The systems read for this design
+gate it as follows:
+
+* macOS's hardened runtime refuses writable and executable memory
+  unless the app's signed entitlements carry
+  `com.apple.security.cs.allow-jit`, which allows such memory only
+  through `mmap`'s `MAP_JIT`; a broader entitlement,
+  `com.apple.security.cs.allow-unsigned-executable-memory`, lifts the
+  restriction without `MAP_JIT`, and Apple warns that it "exposes your
+  app to common vulnerabilities in memory-unsafe code languages".
+* FreeBSD allows a writable and executable mapping when the sysctl
+  `kern.elf64.allow_wx` allows it for every process, when the binary's
+  feature note carries `wxneeded` (`NT_FREEBSD_FCTL_WXNEEDED`, which
+  `elfctl(1)` sets), or when `procctl(2)`'s `PROC_WXMAP_CTL` permits it
+  at run time, after which "it is impossible (and pointless) to disable
+  it" until the next `execve`.
+* SELinux checks the right as the permission `execmem` against the
+  system's policy and its switches, such as `allow_execmem`, so the
+  system's configuration, not the program, says which process domains
+  may map anonymous memory executable; a program
+  that maps one file twice, once writable and once executable, is not
+  subject to `execmem`, which is the gap FD8 leaves on Fiasco.
+* Android 10 refuses to run files from an app's writable home directory
+  and has its runtime accept only compiled code the system generated;
+  how its SELinux policy grants `execmem` to app domains was not read for
+  this design.
+
+erXos takes the mark on the image from Apple and FreeBSD
+(`ERX_IMAGE_JIT`, which only the packer sets), and from SELinux the list
+of domains in the system's own configuration rather than in the
+program, since one BeamAsm image serves every domain that runs it. It
+rejects a machine-wide switch, a switch at run time and any exception
+broader than JIT objects: no mapping is ever writable and executable
+(K8), and a space's right is fixed when it is created.
+
 ### Running Erlang code: the options
 
 Four ways to run a domain's Erlang code, kept with their trade-offs so the
-choice can be revisited. Option 1 is the design for the system domain,
-and option 2 for every other domain.
+choice can be revisited. Option 1 is the design for the system domain
+and every domain that does not run BeamAsm, and option 2 for the
+configured domains a board marks for it and the sessions of a
+`runtime jit` app.
 
 | Option | How it works | Gains | Costs |
 | --- | --- | --- | --- |
 | **1. Interpreter only** (the design for the system domain) | ERTS's interpreter; loading writes threaded code, which is data | no generated machine code; no C++ runtime; deterministic | the slowest: BeamAsm is "anything from no difference to up to four times as fast" (OTP 29.1.2's `erts/emulator/internal_doc/BeamAsm.md`) |
-| **2. JIT in each domain** (the design for every other domain) | BeamAsm translates each module once at load into a JIT object | up to four times faster; hot loading unchanged | the translator and asmjit and a C++ runtime in the BeamAsm image; a writable alias of each domain's code, inside that domain |
+| **2. JIT in each domain** (the design for the domains that run BeamAsm) | BeamAsm translates each module once at load into a JIT object | up to four times faster; hot loading unchanged | the translator and asmjit and a C++ runtime in the BeamAsm image; a writable alias of each domain's code, inside that domain |
 | **3. Ahead-of-time translation on the host** | the host runs BeamAsm's translator over a release's modules; the boot image ships native code | no translator in the domain; boot translates nothing; reproducible native images; native speed in a domain whose space allows no JIT objects | BeamAsm's output must become relocatable (it embeds absolute addresses, atom numbers and a dispatch table keyed by code pointers, `beam/jit/arm/beam_asm.hpp`); a native-code loader; a hot load needs a translation first |
 | **4. An ahead-of-time image with hot-loaded code interpreted** | the boot image's modules are native; a module loaded after boot runs on the interpreter until the next image | no code generation at run time; hot loading still works | native and interpreted modules must call each other, which ERTS lost when HiPE was removed in OTP 24 (`erts/doc/notes.md`, Erts 12.0) |
 
@@ -6025,13 +6074,14 @@ they give is already given by the facet's `max_heap_size`, the lane and
 lazy decode, which cost no edit to the allocators ([Memory](#memory)).
 
 **One image for every domain, BeamAsm in the system domain.** The system
-domain would run the BeamAsm image like every other domain. It buys one
+domain would run the BeamAsm image like the domains a board marks. It buys one
 image exercised by every domain and faster system services. erXos does
 not take it: it puts BeamAsm's translator, asmjit, a C++ runtime, JIT
 objects and a writable view of the most trusted runtime's code into the
 trusted base, for speed that bounded control does not need. The
 interpreter build is exercised in every test boot by the system domain
-itself, command domains and deterministic mode, and the oracle runs
+itself, every domain no board marks, command domains and deterministic
+mode, and the oracle runs
 every suite on both builds.
 
 **One node name for the machine.** Every runtime would run as the
@@ -6197,3 +6247,24 @@ Open questions, each with its recommended answer:
 * T. E. Anderson et al., "Scheduler Activations", SOSP 1991; details in
   [research-hierarchical-scheduling.md](research-hierarchical-scheduling.md#negative-evidence).
 * Apple, `os_sync_wait_on_address(3)`, macOS 14.4 and later.
+* Who may make code, read 2026-12-16 over HTTPS:
+  FreeBSD `release/15.1.0`: `lib/libsys/procctl.2` (`PROC_WXMAP_CTL`;
+  SHA-256 `4db0be8f532e845b224c927e9f66f15e3ee3be338f1ffcae88fb7cd047ae62ad`),
+  `share/man/man7/security.7` (`kern.elf64.allow_wx`; SHA-256
+  `214904ffd6051db04b5e985a3f58a2536a652c8658d2278ef201b57acbe653c3`),
+  `sys/sys/elf_common.h` (`NT_FREEBSD_FCTL_WXNEEDED`; SHA-256
+  `44647772def051b2d2eacfb7bf80b7db5fb69ffe75dcfd2214d0d5b2775b19ce`)
+  and `usr.bin/elfctl/elfctl.1` (SHA-256
+  `902283d8c817d489f67c6f0e21c62e07ab29d84930f44af44b5b70fc1b4b29fd`);
+  Apple developer documentation, the entitlements
+  `com.apple.security.cs.allow-jit` (SHA-256
+  `96fe7430abaa6a8a0a44994a7d03f507de8bca3ba506488f2cf83456006164cc`) and
+  `com.apple.security.cs.allow-unsigned-executable-memory` (SHA-256
+  `0ca3c3ceb98c9c40144562658bf287475b2970503e70e65fb62a3e349f3237c0`),
+  each page's JSON form, unversioned; Android, "Behavior changes: apps
+  targeting Android 10", "Removed execute permission for app home
+  directory" (SHA-256
+  `417264d29ecce84665356ea1db9d27bb7f5aefa9aafb662f4139348984e54a3c`);
+  U. Drepper, "SELinux memory protection tests",
+  <https://akkadia.org/drepper/selinux-mem.html> (SHA-256
+  `26ac5d325e403a1586ea2517ee716e1cdf2809a5d029753d07b1678ac60f9bc4`).

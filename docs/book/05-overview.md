@@ -137,6 +137,10 @@ domain trusts; another domain may be given the JIT
 **Built**. The development manifests in `config/manifest/` start every
 domain on the interpreter but three, which run BeamAsm: the storage
 domain, the network domain and the Raspberry Pi 4's Bluetooth domain.
+In the design, each board names the domains that run BeamAsm in one
+list of its manifest, and every other domain runs the interpreter
+([section 7.7](07-one-source.md#77-the-system-manifest-the-machines-configuration-checked));
+that list is **Designed**.
 
 ### 5.1.4 Group
 

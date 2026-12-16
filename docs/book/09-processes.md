@@ -702,15 +702,16 @@ erXos builds ERTS three ways, listed in table 9.3
 | Image | What it is | Who runs it |
 | --- | --- | --- |
 | system image | the interpreter, without BeamAsm, its C++ runtime or OpenSSL | the system domain |
-| interpreter image | the same build with OpenSSL | command domains (where a shell command with less authority than its session runs), every domain in deterministic mode, and any domain whose manifest row chooses it |
-| BeamAsm image | ERTS with BeamAsm, OTP's JIT | every other domain, and the sessions of an app whose declaration asks for it |
+| interpreter image | the same build with OpenSSL | every domain that runs neither of the other two, command domains (where a shell command with less authority than its session runs) among them, and every domain but the system domain in deterministic mode |
+| BeamAsm image | ERTS with BeamAsm, OTP's JIT | the configured domains a board's `jit` lines name, and the sessions of an app whose declaration asks for it |
 
 *Table 9.3. The three runtime images.*
 
 Which image a domain runs follows from three facts fixed at boot:
-whether it is the system domain, one field of its manifest row, and
-whether the machine boots in deterministic mode (`erx.det=1`, a mode
-whose runs repeat exactly, in which BeamAsm's output would vary with
+whether it is the system domain, for a configured domain whether its
+board's manifest names it in a `jit` line, and whether the machine
+boots in deterministic mode (`erx.det=1`, a mode whose runs repeat
+exactly, in which BeamAsm's output would vary with
 addresses and hash order). No domain chooses at run time. An app's
 sessions are the one place a package picks: the app template names
 both images, and a declaration that says `runtime jit` picks BeamAsm
@@ -720,7 +721,11 @@ interpreter and BeamAsm are **Built**, and so is that
 choice; the manifests in `config/manifest/` choose the
 interpreter for every domain but the storage domain, the network
 domain and the Raspberry Pi 4's Bluetooth domain, which run BeamAsm
-([section 5.1.3](05-overview.md#513-runtime)).
+([section 5.1.3](05-overview.md#513-runtime)). The built manifests
+still choose by a field of each domain's row; the `jit` lines, from
+which the check derives that field
+([section 7.7](07-one-source.md#77-the-system-manifest-the-machines-configuration-checked)),
+are **Designed**.
 
 The system domain interprets because it is the trusted base, and its
 image holds no JIT and no C++. OTP's own notes put BeamAsm at "anything from no difference to up to four times as

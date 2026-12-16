@@ -7,7 +7,8 @@
 > **Designed**: the ABI file declaring every kernel call (it declares
 > one); budgets that refuse a charge at run time; per-domain CPU
 > limits; the ADMA2 descriptor form for the SD controller; the grant
-> rules as a Strata program.
+> rules as a Strata program; each board's `jit` lines, its one list
+> of the domains that make code.
 
 **Background needed.** [Chapter 6](06-construction.md) for "by
 construction" and chokepoint checks; [chapter 3](03-erlang.md) for
@@ -467,21 +468,32 @@ domain storage
   limits @limits.storage
   kind service
   # ...
-  runtime @artifact.emu
   release @artifact.storage
   # ...
 unit block
   placement "block"
   holder @domain.storage
+jit @domain.storage security_residual_storage_domain_makes_code
 ```
 
 An `@` name refers to another record. The domain record names the
-user it runs for (its principal), its memory and CPU limits, the
-runtime it boots (`emu`, the ERTS emulator) and the OTP release with
-its Erlang code. Devices are given out by **unit**. Devices that share
-a register page or an interrupt line form one unit, given whole to one
-domain, so no page or line is ever held by two. The `unit` record
-gives the board's block device to the storage domain.
+user it runs for (its principal), its memory and CPU limits and the
+OTP release with its Erlang code. Devices are given out by **unit**.
+Devices that share a register page or an interrupt line form one
+unit, given whole to one domain, so no page or line is ever held by
+two. The `unit` record gives the board's block device to the storage
+domain.
+
+The `jit` line, in the board's part, says that on this board the
+storage domain runs BeamAsm, the JIT compiler, and so may make
+machine code, and names the open security residual that publishes
+what that costs. A board's `jit` lines are its one list of the
+domains that make code: the check derives every domain's runtime
+image from them, BeamAsm for a domain a line names and the
+interpreter for every other, so no domain record names a runtime
+([design-system.md, property
+21](../design-system.md#the-manifest)). The lines are **Designed**;
+the built manifests still name each domain's runtime in its record.
 
 ### 7.7.1 The check
 
@@ -507,6 +519,9 @@ manifest](../design-system.md#the-manifest). Among them:
 * the system domain, which every other domain depends on, gets no
   runtime with a just-in-time compiler, so it never makes code at run
   time;
+* only the domains a board's `jit` lines name run one, and each line
+  names a security residual that is open and so on the published
+  list of security limits (**Designed**);
 * the domains' boot order has no cycle.
 
 These are build-time checks. At run time no budget refuses a charge.

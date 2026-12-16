@@ -6,8 +6,9 @@
 > runtime images; and the escaping of untrusted text. Designed: budgets that refuse, CPU bands, devices behind an IOMMU,
 > the branch-predictor workaround at kernel entry, a safe decode of other domains' messages in the system domain, login
 > with a passphrase, the key vault, the manifest's grants written
-> as lines of each service's row, and drives' raw sectors held in every
-> build and offered to apps. Table 11.4 in section 11.13
+> as lines of each service's row, drives' raw sectors held in every
+> build and offered to apps, and each board's one list of the domains
+> that make code. Table 11.4 in section 11.13
 > lists both in full.
 
 **Background needed.** [Chapter 2](02-microkernels.md) for
@@ -881,9 +882,15 @@ hold: no file grant carries write and run together (section 11.7.1).
 On erXos's kernel the flag is the whole rule, so the choice of image
 decides which domains could turn a memory-safety bug into code of an
 attacker's choosing. The system domain and every command domain never
-can. Of the configured domains, the development manifests put three on
-the BeamAsm image and the rest on the interpreter: the Bluetooth
-domain on the Pi 4; the network domain, which parses every packet
+can. Which configured domains run the BeamAsm image is one list per
+board, the `jit` lines of its manifest; the check derives every
+domain's image from them, and every line names the open security
+residual that publishes its price, which the security limits page
+must link ([design-system.md, property
+21](../design-system.md#the-manifest); **Designed**). The development
+manifests put three domains on the BeamAsm image and the rest on the
+interpreter: the Bluetooth domain on the Pi 4, whose price is not
+recorded, an open question of the design; the network domain, which parses every packet
 from the network, because BeamAsm moves a TCP stream 14 to 16 percent
 faster on the Pi 4; and the storage domain, which parses the card's
 partition table and file systems beside a controller that can write
@@ -913,8 +920,8 @@ ERTS is linked into three runtime images
 | Image | Build | OpenSSL | Run by |
 | --- | --- | --- | --- |
 | system image | interpreter | no | the system domain alone |
-| interpreter image | interpreter | yes | command domains, and domains that choose it |
-| BeamAsm image | BeamAsm JIT | yes | every other Erlang domain, and the sessions of an app whose declaration says `runtime jit` |
+| interpreter image | interpreter | yes | command domains, and every other Erlang domain a board does not mark |
+| BeamAsm image | BeamAsm JIT | yes | the configured domains a board's `jit` lines name, and the sessions of an app whose declaration says `runtime jit` |
 
 *Table 11.3. The three runtime images. The interpreter runs compiled
 Erlang code directly; the JIT first turns it into machine code.*
@@ -1045,7 +1052,7 @@ gathers what holds today and what is designed.
 | files | file grants of `ro`, `rw` or `rx`; narrowing for programs | drives' raw sectors held in every build and offered to apps |
 | the clock | the facet path; the root's setter, a mapping of the time page and a copy into it each check the write right | |
 | memory and CPU | budget records that refuse nothing; a priority per band, apps lowest | budgets as walls; bands as a base and a ceiling; the urgent scheduler |
-| machine code | no single mapping writable and executable; JIT memory only for marked images; a plain object mappable writable and executable at two addresses | Fiasco's own refusal of a writable and executable mapping |
+| machine code | no single mapping writable and executable; JIT memory only for marked images; a plain object mappable writable and executable at two addresses | Fiasco's own refusal of a writable and executable mapping; each board's one list of the domains that run the JIT, each with a published residual |
 | keys | three runtime images; the Ed25519 check; development keys | the vault, key facets and login with a passphrase |
 | text | the line and field escapes from one table; `erx_report` | |
 

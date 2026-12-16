@@ -250,8 +250,9 @@ manifest holds:
 * **Each principal:** its name, budget, share of `users`, quota of
   domains, and quota of names it may bind.
 * **Each configured domain:** its name; its principal; its kind (`service`
-  or `secret`); its runtime image and release, as boot-image entries,
-  and the supplement hash of its supplement file where the placement of
+  or `secret`); its runtime image, which the check derives from the
+  board's `jit` lines (property 21), and its release, as boot-image
+  entries, and the supplement hash of its supplement file where the placement of
   [design-storage.md](design-storage.md#data-model) splits its release,
   from the packed placement record, which gives a session template's the
   same way; its
@@ -283,6 +284,12 @@ manifest holds:
   ([design-drives.md](design-drives.md#manifest-rows));
   and its **introductions**, each naming another configured domain. The
   services it holds are the lines of the service rows that name it.
+* **The `jit` lines:** each names a configured domain that runs the
+  BeamAsm image, and so may make code, and the open security residual
+  that publishes what that costs (property 21). They are written in the
+  board's own part of the manifest's source, not in the part every
+  board shares, so a board's whole list is read in one place and a new
+  board inherits none.
 * **Each service:** its row, naming its server and interface, its
   rights ceiling, its role and mount, and its `grant` and `offer`
   lines, which say who holds it, with what rights, at what root and with
@@ -596,9 +603,10 @@ violation fails the build with the property, the record and the field:
     ([Resource policy](#resource-policy)).
 14. **A session template is not a domain, and the boot never creates
     one:** a record of the manifest's own session table, keyed by its
-    principal, names the release, runtime, limits, arguments and
-    environment from which the domain service makes each session domain
-    of that principal on request
+    principal, names the release, limits, arguments and environment,
+    with the interpreter image as its runtime (property 21), from which
+    the domain service makes each session domain of that principal on
+    request
     ([design-domains.md](design-domains.md#principals-sessions-and-quotas)).
     The key gives a principal at most one; the template names a principal
     that exists, and its limits enable `SPACES`, since a session's programs
@@ -879,6 +887,74 @@ every installed app present, is the packaging design's
     once, which admits a server whose quota a template's second session
     fills; image packages not counted once more; and a count without the
     predecessor's one more.
+21. **Only the domains a board marks make code:** a `jit` line names a
+    configured domain and the open security residual of
+    [docs/track](track) that publishes its price, as QEMU virt's part
+    of its development manifest does for the network domain:
+
+    ```text
+    jit @domain.network security_residual_network_domain_makes_code
+    ```
+
+    The check derives every runtime image the manifest packs from these
+    lines. A configured domain runs the BeamAsm image
+    (`DomainStartup::JIT_RUNTIME_ARTIFACT`) when a `jit` line names it
+    and the interpreter image (`DomainStartup::RUNTIME_ARTIFACT`)
+    otherwise; every session template runs the interpreter image, as
+    the app template does, whose second image, the `apps` row's
+    `jit_runtime`, serves only an app that declares `runtime jit`
+    ([design-packaging.md](design-packaging.md#an-apps-runtime)). No
+    domain or session row states a runtime, so no row can put an
+    unmarked domain on BeamAsm or a marked one on the interpreter: the
+    lines are exactly the configured domains that make code, in both
+    directions, with nothing to compare. The domain library then gives a
+    space `ERX_SPACE_JIT` from its runtime image alone
+    (`dom_check_files`, `liberx/system/dom_core.c`), as for every
+    domain: the packed form carries each row's derived runtime entry and
+    no mark, so nothing at boot reads one. The check refuses a `jit`
+    line that names anything but a configured domain, a second line for
+    one domain, which could cite a second residual, and, as for any
+    field a record does not have, a `runtime` line in a domain or
+    session row. A
+    manifest with a `jit` line packs only into a boot image that carries
+    the BeamAsm image, as one with an `apps` row does. Taking a domain
+    out of a manifest (`Manifest::Edit.without_domain`, which makes the
+    website's manifest and the medium boots') takes its `jit` line with
+    it.
+
+    The packer does not read the tracker, so the residual's state is
+    `erx check`'s: for each board's development manifest it refuses a
+    `jit` line whose item does not exist, is closed or is not tagged
+    `security_residual`. `Erx::SecurityLimits` already holds
+    [the security limits page](guide/security-limits.md) to link every
+    open security residual, so every domain a board marks is on the
+    page, and a residual cannot be closed while a board still marks its
+    domain. Which configured domains carry a line, and why, is
+    [design-runtime.md](design-runtime.md#who-may-make-code)'s.
+
+    The lines describe a normal boot. Under `erx.det=1` the domain
+    library starts every domain but the system domain on the
+    interpreter, whatever its specification names
+    ([design-runtime.md](design-runtime.md#beamasm)), so a marked domain
+    runs the interpreter there and its line plays no part. On Fiasco
+    the right does not follow from the image
+    ([FD8](guide/fiasco-downsides.md#fd8-any-domain-can-run-code-it-wrote)):
+    any domain can map memory it wrote as code, so there a line says
+    which domains run the JIT, not which alone can make code.
+
+    Seeded violations: a `jit` line naming a session template, one
+    naming a principal and one naming no record; two lines for one
+    domain; a domain row and a session row that state `runtime`; a
+    `jit` line in a manifest whose boot image has no BeamAsm image; and,
+    for `erx check`, a line citing a closed item, an item without the
+    tag and no item. The derivation has a test of its own: packing QEMU
+    virt's development manifest gives the BeamAsm entry to exactly the
+    domains its `jit` lines name and the interpreter entry to every
+    other configured domain and every session template; it fails when
+    the derivation ignores the lines and when it gives every configured
+    domain the BeamAsm image. Removing a marked domain with
+    `Manifest::Edit.without_domain` leaves a manifest the check accepts,
+    which fails when the edit keeps the line.
 
 **Record lanes are derived into outer budgets.** A connection whose one
 party is a configured domain serving a service whose grants `files_grant`
@@ -6839,6 +6915,44 @@ Open questions, with recommended answers:
   for bounds the view already has as a process acting for a facet.
   Recommended: keep a view as such a process, a name a facet's reply
   hands out; the line's table of 64 bounds the views alive at once.
+* **What does a `jit` line cite?** Property 21 has it cite an open
+  security residual. The options: (a) the residual: it is one item per
+  domain, it is open or closed, and the security limits page must link
+  it, so no board marks a domain whose price is unpublished and no
+  residual closes while a board still marks its domain, at the cost of
+  a configuration file naming a tracker item; (b) the anchor of the
+  security limits page's section, checked by `Erx::DocLinks` as a link
+  held as data: no tie to the tracker, but a section holds several
+  limits, so the anchor proves only that the section exists; (c)
+  nothing, leaving the residual's prose to name the boards, so no check
+  ties a mark to anything published. Recommended: (a).
+* **Does the Raspberry Pi 4's Bluetooth domain keep BeamAsm?** It runs
+  the BeamAsm image with no trade-off recorded and no residual. The
+  reason [design-bluetooth.md](design-bluetooth.md#the-bluetooth-domain)
+  gives, the OpenSSL its Security Manager calls, holds for the
+  interpreter image too
+  ([design-crypto.md](design-crypto.md#three-runtime-images-and-openssl-in-two-of-them)),
+  and the domain parses what any radio in range sends. Under property
+  21 its line needs an open residual. The options: (a) no `jit` line, so
+  it runs the interpreter, once the Bluetooth suite and a pairing on the
+  Raspberry Pi 4 show nothing it does missing its deadlines; (b) a
+  residual and a bullet in the security limits page's Bluetooth
+  section, with a measurement of what BeamAsm buys there. Recommended:
+  (a). Only the Raspberry Pi 4's manifest waits on this answer.
+* **Do the same lines withhold BeamAsm from apps?**
+  [design-packaging.md](design-packaging.md#open-decisions)'s open
+  decision 2 asks whether a board may offer apps no BeamAsm while its
+  own domains run it. A `jit apps` line in the board's part would
+  answer it in the same list: an app's `runtime jit` would be admitted
+  only on a board that has the line, and the check would require the
+  BeamAsm image only where a line asks for it. Recommended: keep
+  property 21 to configured domains and leave decision 2 open with its
+  own recommendation, no field until a board needs one. What a mark
+  trades is different there: a configured domain runs trusted code, so
+  a memory-safety bug that makes code there gains an attacker that
+  domain's authority, while an app's code is untrusted already and runs
+  only with its own grants. Every board offers BeamAsm to apps, and
+  adding the `apps` form later changes no line already written.
 
 ## References
 

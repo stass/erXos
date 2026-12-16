@@ -867,7 +867,13 @@ writable before it is executable, and links neither asmjit nor C++; and no
 program's sub-space is a JIT space
 ([design-programs.md](design-programs.md#invariants) P10). So the
 right to make code follows from the image, never from a request
-([design-kernel.md](design-kernel.md#image-manifests)). An app's
+([design-kernel.md](design-kernel.md#image-manifests)). Which configured
+domain runs that image is one fact per board, the `jit` lines of its
+manifest, from which the manifest check derives every configured
+domain's image and puts every session template on the interpreter, so
+no row can name the BeamAsm image itself and each marked domain cites
+the open security residual that publishes its price
+([design-system.md](design-system.md#the-manifest), property 21). An app's
 declaration may pick the BeamAsm image of the two the app template
 names, and its session's space then follows from that image as every
 domain's does
@@ -2403,8 +2409,8 @@ objects, and for umtx a translation through the caller's page table
 ([design-kernel.md](design-kernel.md#alternatives-considered)).
 
 **A JIT in the system domain.** The system domain would run the BeamAsm
-image like every other domain, so one runtime image would be exercised
-everywhere. It puts a JIT, a view that is writable before it is
+image like the domains a board marks, so one runtime image would be
+exercised everywhere. It puts a JIT, a view that is writable before it is
 executable and C++ into the trusted base, for work that is bounded
 control. erXos runs the interpreter there
 ([design-runtime.md](design-runtime.md#beamasm)).

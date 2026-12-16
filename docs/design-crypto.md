@@ -195,8 +195,8 @@ linked three times:
 | Image | Build | Static NIFs beyond ERTS's and erXos's own | Run by |
 | --- | --- | --- | --- |
 | the **system image** | the interpreter build, no BeamAsm, asmjit or C++ | none | the system domain alone, in every mode |
-| the **interpreter image** | the interpreter build | `crypto` and `asn1rt_nif`, with OpenSSL's `libcrypto` | command domains, every domain but the system domain in deterministic mode, and domains whose specification chooses it |
-| the **BeamAsm image** | the BeamAsm build | `crypto` and `asn1rt_nif`, with OpenSSL's `libcrypto` | every other ERTS domain |
+| the **interpreter image** | the interpreter build | `crypto` and `asn1rt_nif`, with OpenSSL's `libcrypto` | every ERTS domain that runs neither of the other two, and in deterministic mode every domain but the system domain |
+| the **BeamAsm image** | the BeamAsm build | `crypto` and `asn1rt_nif`, with OpenSSL's `libcrypto` | the configured domains their board marks with a `jit` line ([design-system.md](design-system.md#the-manifest), property 21), and the sessions of an app that declares `runtime jit` |
 
 Each requirement follows:
 
