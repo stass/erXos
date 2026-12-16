@@ -19,11 +19,16 @@ Apple Silicon macOS is the primary host. The steps build everything from
 source, so the first run takes a long time.
 
 1. **Install the tools.** [Host setup](../../README.md#host-setup) lists
-   them: Ruby, GNU make, GNU sed, GNU timeout (`gtimeout`), Perl, LLVM
+   them: Ruby 3.4 or later, GNU make, GNU sed, GNU timeout (`gtimeout`), Perl, LLVM
    (clang, lld and the LLVM binary tools), Autoconf, Automake, Libtool,
    QEMU 11.1, Node.js, pnpm, xz and a JVM, all through Homebrew. The build
    finds Homebrew's LLVM by itself; [Host setup](../../README.md#host-setup)
-   says how to name another one.
+   says how to name another one. macOS's own Ruby is too old, and Homebrew's
+   is not on `PATH` until you put it there:
+
+   ```sh
+   export PATH=/opt/homebrew/opt/ruby/bin:/opt/homebrew/bin:$PATH
+   ```
 
 2. **Clone.**
 
@@ -41,7 +46,9 @@ source, so the first run takes a long time.
    ```
 
    The second command fetches the Doom example, which the published medium
-   of step 5 carries and `make pack` refuses to build without.
+   of step 5 carries and `make pack` refuses to build without. Neither needs
+   Docker. If a download fails, the error names its log; run `make fetch`
+   again once the server answers, and it keeps what it already verified.
 
 4. **Set up the checkout.**
 

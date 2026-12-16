@@ -872,7 +872,10 @@ reports state their bounds and assumptions.
 
 Apple Silicon macOS is the primary host. You need:
 
-* Ruby, any version, with minitest and REXML;
+* Ruby 3.4 or later, with minitest and REXML. macOS's own `/usr/bin/ruby`
+  is 2.6, on which `tools/erx` stops with syntax errors, and Homebrew
+  installs its `ruby` without linking it into `/opt/homebrew/bin`, so put
+  `/opt/homebrew/opt/ruby/bin` first in `PATH`, as below;
 * GNU make, GNU sed, GNU timeout (`gtimeout`) and Perl;
 * LLVM clang and lld, and the LLVM binary tools (`llvm-ar`, `llvm-nm`, `llvm-objcopy`,
   `llvm-objdump`, `llvm-ranlib`, `llvm-size`, `llvm-strip`), installed beside clang;
@@ -913,7 +916,7 @@ Set them only for another installation. The other variables:
 
 ```sh
 export JAVA=/opt/homebrew/opt/openjdk/bin/java
-export PATH=/opt/homebrew/bin:$PATH
+export PATH=/opt/homebrew/opt/ruby/bin:/opt/homebrew/bin:$PATH
 ```
 
 A variable you set always wins over what is found. For another LLVM installation, set
