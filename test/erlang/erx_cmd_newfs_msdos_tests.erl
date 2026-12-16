@@ -166,6 +166,62 @@ a_failed_write_is_reported_and_the_file_closed_test() ->
     ?assertMatch({_, _}, binary:match(Err, <<"; the volume is not formatted\n">>)),
     ?assertEqual([stat, open, fstat, {pwrite, 1}, close], Log).
 
+%% At each write of a run the formatting process holds no more binary bytes, live
+%% and distinct, than its plan holds plus that run's request: each run is built
+%% from sector/2 only when it is written, into a binary of the run's own size
+%% (docs/design-newfs-msdos.md, "Writing", step 5). 2^28 sectors (128 GiB) is the
+%% largest default FAT32 volume the verdict accepts: 513 runs, then sector 0, whose
+%% one sector is the boot sector as its encoder built it.
+the_format_holds_its_plan_and_one_request_test_() ->
+    {timeout, 120,
+     fun() ->
+             Sectors = 1 bsl 28,
+             PlanBytes = plan_bytes(options(#{}), Sectors),
+             Parent = self(),
+             Measured = fun(fd, _Offset, Bytes) -> Parent ! {held, binary_bytes(self()), byte_size(Bytes)}, ok end,
+             %% The formatter's output is discarded: ctx/0's sinks would leave the
+             %% report's lines in the formatter's own mailbox, as binaries it holds.
+             Discard = {tty, fun(_Bytes) -> ok end},
+             Formatter = spawn_link(fun() ->
+                                            put(log, []), % the fake's effects log to it
+                                            Io = (fake(Sectors * ?SECTOR))#{pwrite := Measured},
+                                            Ctx = (ctx())#{stdout := Discard, stderr := Discard},
+                                            Parent ! {formatted, self(), erx_cmd_newfs_msdos:run(args([]), Ctx, Io)}
+                                    end),
+             receive {formatted, Formatter, Status} -> ?assertEqual(ok, Status) end,
+             AtWrites = held(),
+             ?assertEqual(514, length(AtWrites)),
+             {Runs, [{_Held, ?SECTOR}]} = lists:split(513, AtWrites),
+             ?assertEqual([], [Run || {Held, Request} = Run <- Runs, Held > PlanBytes + Request])
+     end}.
+
+%% What the formatter reported at each write, {Held, Request}, in order.
+held() ->
+    receive {held, Held, Request} -> [{Held, Request} | held()]
+    after 0 -> []
+    end.
+
+%% The binary bytes a process holds live once it has made the plan for Options on
+%% Sectors and keeps it.
+plan_bytes(Options, Sectors) ->
+    Parent = self(),
+    Holder = spawn_link(fun() ->
+                                {ok, Plan} = erx_cmd_newfs_msdos:plan(Options, Sectors),
+                                Parent ! {planned, self()},
+                                receive stop -> Plan end
+                        end),
+    receive {planned, Holder} -> ok end,
+    Bytes = binary_bytes(Holder),
+    Holder ! stop,
+    Bytes.
+
+%% The bytes of the distinct off-heap binaries Pid's live terms reference, after a
+%% collection drops its garbage.
+binary_bytes(Pid) ->
+    true = erlang:garbage_collect(Pid),
+    {binary, Binaries} = process_info(Pid, binary),
+    lists:sum([Size || {_Id, Size, _Count} <- lists:ukeysort(1, Binaries)]).
+
 %% The operand's bytes are printed as the user gave them, UTF-8 or not.
 a_path_is_printed_as_its_bytes_test() ->
     Path = <<"/a/", 16#e6, 16#97, 16#a5, ".img">>,

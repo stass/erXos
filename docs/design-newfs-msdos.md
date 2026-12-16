@@ -603,7 +603,8 @@ The command:
    opened; nothing was written`;
 5. writes the written set but sector 0 in ascending order, in runs of at
    most 128 sectors (64 KiB, the file protocol's largest request), each
-   built from `sector/2`;
+   built from `sector/2` when it is written, into a binary of the run's
+   own size;
 6. calls `fsync`;
 7. writes sector 0;
 8. calls `fsync` and closes.
@@ -620,7 +621,9 @@ at step 4, before any write. For an ordinary file, the `fstat` asks the
 node the fid opened, so it describes that file whatever now stands at
 the path.
 
-Memory stays constant: one run is held at a time. The largest accepted
+Memory stays constant: one run is held at a time, so at each write of
+step 5 the formatting process holds its plan's binaries and that run's
+bytes and no others. The largest accepted
 volume has 4,194,304 clusters, so the largest FAT is 16 MiB plus a
 sector, and every FAT sector is written, so nothing of an old FAT
 survives. The verdict reads that FAT twice through `sector/2` for the
@@ -884,6 +887,7 @@ fails on any difference.
 | `-s` one sector past the file refused with its message; `-s` equal to the file accepted | the verdict handed S as the file's size |
 | the size at the open, over a fake file whose `fstat` after the open answers a size other than its `stat` before: status 1, the open closed, nothing written | the size taken from the `stat` before the open alone, so the writes are sent |
 | write order, over a fake file that records writes and flushes: the written set but 0 in ascending runs of at most 128 sectors, a flush, sector 0, a flush; for a cut after every write, sector 0 holds its old bytes until the last write | writing in sector order, so a cut after the first write leaves the new sector 0; runs of 256 sectors, which the raw file refuses with `einval` |
+| memory, over a fake file of 2^28 sectors that measures the formatting process at each write of a run: its live distinct binaries are never more than the plan's plus that run's | a run built by a binary comprehension, which grows its binary to about twice the request |
 | `-N`: the two lines, no open; `-C` creates the file at its size; `-C` with `-N` refused | `-N` opening the file for writing |
 | erXos's two test images: mounted writable empty with their labels, the tree written, then fsimg's verify passes and its extract gives the tree; `fsck_fat` finds nothing | `first_entries/2` writing entry 1 without its clean bits, so the image mounts read-only `dirty` |
 | the FAT server's readers on `abi/formats/fat.txt`: every existing `erx_fat`, `erx_fat_read`, `erx_fat_alloc` and `erx_fat_check` test passes over all four image families; an FSInfo sector whose reserved regions hold nonzero bytes keeps them through an allocation's FSInfo write; decoding and encoding random 512-byte sectors gives their bytes | FAT32's `fsinfo` field declared at offset 50, so every FAT32 mount loses its FSInfo; FSInfo's 480-byte region declared as padding, so the update zeroes it |

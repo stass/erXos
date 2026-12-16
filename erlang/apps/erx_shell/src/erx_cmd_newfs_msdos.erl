@@ -217,8 +217,10 @@ without_zero(First, Count) -> {First, Count}.
 split(First, Count) when Count =< ?RUN_SECTORS -> [{First, Count}];
 split(First, Count) -> [{First, ?RUN_SECTORS} | split(First + ?RUN_SECTORS, Count - ?RUN_SECTORS)].
 
+%% Sectors First to First + Count - 1, built into one binary of their own size: a
+%% binary comprehension would grow its binary as it appends, to about twice that.
 sectors(Layout, First, Count) ->
-    << <<(erx_fat_format:sector(Layout, N))/binary>> || N <- lists:seq(First, First + Count - 1) >>.
+    iolist_to_binary([erx_fat_format:sector(Layout, N) || N <- lists:seq(First, First + Count - 1)]).
 
 %% FreeBSD's warnings on standard error, then its two lines on standard output.
 report(#{layout := Layout}, File, Ctx) ->
@@ -379,8 +381,8 @@ verdict(#{layout := Layout} = Plan, Options, FileSectors) ->
         {none, [#{first := 0, length := FileSectors}]} ->
             Reads = #{read => Read,
                       read_run => fun(First, Count) ->
-                                          {ok, << <<(written_sector(Plan, N))/binary>>
-                                                  || N <- lists:seq(First, First + Count - 1) >>}
+                                          {ok, iolist_to_binary([written_sector(Plan, N)
+                                                        || N <- lists:seq(First, First + Count - 1)])}
                                   end,
                       run_max => ?RUN_SECTORS,
                       flush => fun() -> ok end},
