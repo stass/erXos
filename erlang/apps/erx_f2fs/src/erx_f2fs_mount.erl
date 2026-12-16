@@ -565,8 +565,10 @@ Checkpoint describe within Allowance, before any chain: the SIT and the
 retired nids' masks (docs/design-f2fs.md, "The mount's allowance"). ok,
 or {error, {allowance, {tables, Bytes}}} naming what they would hold. A
 mount asks it once the SIT check has confirmed valid_node_count, and the
-format asks it of the volume it would write (erx_f2fs_format:admitted/2),
-so the format never writes a volume this mount refuses.
+format asks it of the fresh volume it would write
+(erx_f2fs_format:admitted/2), so the format never writes a volume whose
+first mount this refuses; the masks grow with the volume's nodes
+(docs/track/storage/storage_allowance_grows_with_nodes.dl).
 """.
 -spec admit_tables(erx_f2fs_codec:superblock(), mode(), erx_f2fs_codec:checkpoint(), non_neg_integer()) ->
           ok | {error, {allowance, {tables, non_neg_integer()}}}.

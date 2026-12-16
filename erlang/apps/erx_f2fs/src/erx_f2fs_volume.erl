@@ -283,8 +283,10 @@ mounted({Window, Allowance, Shares, Mode, Period}) ->
                     end;
                 {{error, {allowance, {tables, Bytes}} = Failure}, _Effects} ->
                     %% The admission the format asks too
-                    %% (erx_f2fs_mount:admit_tables/4): a partition larger than
-                    %% the allowance mounts, said in its terms.
+                    %% (erx_f2fs_mount:admit_tables/4) refused the tables: named
+                    %% with the partition's size and the largest partition whose
+                    %% fresh volume the allowance admits, from a start on a 2 MiB
+                    %% boundary, as every partition of abi/medium.txt starts.
                     logger:error("f2fs: a volume of ~b MiB needs ~b bytes for its tables, past the mount's allowance of "
                                  "~b bytes; this mount takes partitions of at most ~b MiB as erXos formats them",
                                  [Sectors div ?MIB_SECTORS, Bytes, Allowance, erx_f2fs_format:largest(0, Allowance) div ?MIB_SECTORS]),

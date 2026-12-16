@@ -1,0 +1,22 @@
+item(id: :storage_allowance_grows_with_nodes, title: "storage, a used volume can outgrow the mount's allowance", severity: :high) {
+  body(text: """
+    The mount admits, against the storage domain's fixed 8 MiB allowance, the SIT (160 bytes a main segment),
+    the retired nids' masks at 112 bytes for each node `valid_node_count` counts (at most `copy_blocks(Nat)`),
+    and 20,480 bytes for each chain node it keeps (`erx_f2fs_mount:tables/4`). The format's refusal
+    (`erx_f2fs_format:admitted/2`) asks that admission of the fresh volume, one node and no chain, so a
+    partition at the largest it admits, 105,309 MiB, has 16 bytes of slack: its second node makes every later
+    mount fail `enomem`, which `erx.data=format` does not format, so the storage domain restarts at its paced
+    rate. The slack is about 2,000 nodes at 100 GiB and 9,400 at 90 GiB; with the masks at their most, only
+    partitions up to about 63,654 MiB hold for the volume's life, below the 64 GiB card the tests mount, so
+    a well-used 64 GiB card can meet it too. A kept chain at the walk's bound, 512 nodes, would need 10 MiB
+    alone (unverified whether `kept/1` can reach it). The fix is the owner's choice: admit the worst case
+    from the geometry alone at every mount (SIT, `copy_blocks(Nat)` masks and the epoch's chain bound) and
+    have the format ask that, which lowers the largest card to about 62 GiB at 8 MiB, or derive the
+    allowance from the window's length (storage_mount_allowance). Found by review of the format's refusal.
+    Settled when a volume at the largest partition the format admits, filled to its node bound with a
+    chain at the walk's bound, mounts again.
+    """).
+  see(target: "docs/design-f2fs.md").
+  see(target: "docs/track/storage/storage_mount_allowance.dl").
+  tag(name: :bug).
+}

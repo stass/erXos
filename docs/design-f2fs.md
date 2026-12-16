@@ -2819,8 +2819,8 @@ clean room's facts too.
   the mount's own admission, `erx_f2fs_mount:admit_tables/4`, of the
   superblock and checkpoint the plan writes, and `largest/2` finds the
   largest length by halving over that same admission, so the limit is
-  derived, never a constant, and the format and the mount cannot
-  disagree. At the storage domain's 8 MiB allowance it is 105,309 MiB
+  derived, never a constant, and the format and the first mount of
+  the fresh volume cannot disagree. At the storage domain's 8 MiB allowance it is 105,309 MiB
   on a partition that starts on a 2 MiB boundary.
 * **Contents.** Features `EXTRA_ATTR`, `INODE_CHKSUM` and `SB_CHKSUM`;
   the root directory, nid 3, in the warm node log's first block and its
