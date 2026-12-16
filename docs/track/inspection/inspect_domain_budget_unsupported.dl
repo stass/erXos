@@ -1,0 +1,11 @@
+item(id: :inspect_domain_budget_unsupported, title: "/proc/domains/N/budget reports every field unsupported for a configured domain on Fiasco", severity: :low) {
+  body(text: """
+    On Fiasco, `/proc/domains/N/budget/status` and `erx_kernel_records:budget(N)` read `[unsupported]`
+    (reporter `kernel`) in every field for a configured domain, so a domain's memory use cannot be read
+    from the running system; only the root pool's total is reported, as the system domain's `used`.
+    Decide whether the root's liberx pool, the stopgap reporter that already serves the system
+    domain's budget, reports each configured domain's own `used`. The record is
+    ~/erxos-history/bench-investigations/2026-12-16-storage-jit/README.md (erxos-history commit 36acf74f).
+    """).
+  see(target: "docs/design-live.md#the-proc-tree").
+}

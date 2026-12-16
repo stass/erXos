@@ -4,6 +4,15 @@ item(id: :bench_storage_domain_jit, title: "the storage domain on the JIT runtim
     With the storage domain on the JIT runtime (one line changed to `@artifact.jit`) the
     board's kv-fsync took 48.2 ms [46.7 .. 50.7] against 55.6 ms, -13%. Decide whether the
     storage domain runs the JIT, with its memory cost measured. The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-board/README.md (erxos-history commit 0c3eb523).
+    Under HVF the median of 300 samples is 17 percent lower (1,237 against 1,490 us). The
+    BeamAsm domain holds +3 to +3.75 MiB of pool (one boot each), which fits the 40 MiB row, sized on a
+    BeamAsm figure, and its start is slower (see bench_storage_jit_boot_time). design-runtime.md,
+    "Who may make code", names only the network and Bluetooth domains as holders of the right
+    to make code, so the storage domain on the JIT widens what a memory-safety bug in it can reach.
+    The record is
+    ~/erxos-history/bench-investigations/2026-12-16-storage-jit/README.md (erxos-history commit 36acf74f).
     """).
+  asks(question: "does the storage domain run BeamAsm, for -13 percent on the board and +3 to 3.75 MiB of pool, given that design-runtime.md names only the network and Bluetooth domains as holders of the right to make code?").
   see(target: "docs/design-storage.md").
+  see(target: "docs/design-runtime.md").
 }

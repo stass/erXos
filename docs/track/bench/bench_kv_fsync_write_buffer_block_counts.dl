@@ -1,0 +1,15 @@
+item(id: :bench_kv_fsync_write_buffer_block_counts, title: "the write-buffer record's block counts disagree with the counting test's", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    The write-buffer record counts 2.000 record data blocks and 6.144 blocks a sample, where
+    `the_kv_fsync_sequence_cost_test_` allows 8 blocks a sample. The counter may add one per
+    `written/3` entry, which is a run, not one per block. The board's 2.29 reads a sample against
+    dets's 1.505 preads may be the same kind of count (an `ipread` not counted, or one read made as
+    two requests). Settled by reading what the counter adds per entry and recounting the blocks by
+    length on the next board counter run. The records are
+    ~/erxos-history/bench-investigations/2026-12-15-kv-fsync-write-buffer/README.md (erxos-history
+    commit 883cc22f) and ~/erxos-history/bench-investigations/2026-12-16-kv-fsync-fifth-write/README.md
+    (erxos-history commit 14f7c694, which corrects f944e5d1).
+    """).
+  see(target: "docs/track/storage/f2fs_per_file_write_buffer.dl").
+}
