@@ -86,32 +86,39 @@ format(Window, #{start := Start} = Options) ->
 phases_written([], _Window, _Max) ->
     ok;
 phases_written([Phase | Rest], Window, Max) ->
-    case runs_written(runs(lists:keysort(1, Phase), Max), Window) of
+    case runs_written(lists:keysort(1, Phase), Window, Max) of
         ok -> phases_written(Rest, Window, Max);
         {error, _} -> {error, eio}
     end.
 
-%% Each run written, stopping at the first that fails, then the flush; a
-%% medium that cannot flush keeps no order, as the volume's flushes take it.
-runs_written([], Window) ->
-    case erx_blk_window:flush(Window) of
-        {error, enotsup} -> ok;
-        Flushed -> Flushed
-    end;
-runs_written([{First, Bytes} | Rest], Window) ->
-    case erx_blk_window:write(Window, First * ?SECTORS_PER_BLOCK, Bytes) of
-        ok -> runs_written(Rest, Window);
-        {error, _} = Failed -> Failed
+%% Each run of the sorted blocks written as soon as it is built, stopping at
+%% the first that fails, then the flush; a medium that cannot flush keeps no
+%% order, as the volume's flushes take it. Only the run being written is ever
+%% contiguous bytes: the plan's blocks share their zero block, and a phase's
+%% runs built whole first would hold every byte it writes at once.
+runs_written(Blocks, Window, Max) ->
+    case run(Blocks, Max) of
+        none ->
+            case erx_blk_window:flush(Window) of
+                {error, enotsup} -> ok;
+                Flushed -> Flushed
+            end;
+        {First, Bytes, Rest} ->
+            case erx_blk_window:write(Window, First * ?SECTORS_PER_BLOCK, Bytes) of
+                ok -> runs_written(Rest, Window, Max);
+                {error, _} = Failed -> Failed
+            end
     end.
 
-%% Sorted blocks as runs {First, Bytes} of at most Max contiguous blocks.
-runs([], _Max) -> [];
-runs([{First, Block} | Rest], Max) -> runs(First, 1, [Block], Rest, Max).
+%% The first run of sorted blocks, {First, Bytes, Rest}: at most Max
+%% contiguous blocks from First as one binary and the blocks after it, or none.
+run([], _Max) -> none;
+run([{First, Block} | Rest], Max) -> run(First, 1, [Block], Rest, Max).
 
-runs(First, Count, Run, [{Next, Block} | Rest], Max) when Next =:= First + Count, Count < Max ->
-    runs(First, Count + 1, [Block | Run], Rest, Max);
-runs(First, _Count, Run, Rest, Max) ->
-    [{First, iolist_to_binary(lists:reverse(Run))} | runs(Rest, Max)].
+run(First, Count, Run, [{Next, Block} | Rest], Max) when Next =:= First + Count, Count < Max ->
+    run(First, Count + 1, [Block | Run], Rest, Max);
+run(First, _Count, Run, Rest, _Max) ->
+    {First, iolist_to_binary(lists:reverse(Run)), Rest}.
 
 %% A grant of a tree with no root of its own (root none) is refused by the guard.
 -doc false.

@@ -12,9 +12,10 @@ require_relative '../../tools/lib/erx/runner'
 # F2FS's format, erx_f2fs_format (docs/design-f2fs.md, "Formatting a volume" and "Unit and
 # property tests"): its EUnit cases on stock's emulator (ERX_ERL and ERX_ERLC), then the
 # same cases against a format with one seeded fault each, which must fail the case named
-# for it: the property case over the geometries alone, or the cost case for a format
+# for it: the property case over the geometries alone, the cost case for a format
 # that writes, requests or flushes more than its layout needs, or an SD host whose request
-# limit is not the one the case counts at.
+# limit is not the one the case counts at, or the memory case for a format that builds
+# a phase's requests before it writes them.
 class ErxF2fsFormatTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   FORMAT = 'erlang/apps/erx_f2fs/src/erx_f2fs_format.erl'
@@ -23,6 +24,7 @@ class ErxF2fsFormatTest < Minitest::Test
   CASE = 'each_plan_writes_a_valid_volume_inside_its_partition_test_'
   VALID = /failed/
   COST = 'the_formats_cost_test_'
+  HELD = 'the_format_holds_its_plan_and_one_request_test_'
   WRITER = 'erlang/apps/erx_f2fs/src/erx_f2fs.erl'
 
   # A fault planted in file, which must fail test with output matching failure.
@@ -74,9 +76,15 @@ class ErxF2fsFormatTest < Minitest::Test
              replacement: 'max_sectors(Memory) -> min(16, largest_fitting(Memory, 0)).',
              failure: /\{expected,247\}/),
     Seed.new(fault: 'a flush after every request', file: WRITER, test: COST,
-             anchor: '        ok -> runs_written(Rest, Window);',
-             replacement: '        ok -> erx_blk_window:flush(Window), runs_written(Rest, Window);',
-             failure: /\{expected,4\}/)
+             anchor: '                ok -> runs_written(Rest, Window, Max);',
+             replacement: '                ok -> erx_blk_window:flush(Window), runs_written(Rest, Window, Max);',
+             failure: /\{expected,4\}/),
+    Seed.new(fault: "a phase's runs all built before its first write", file: WRITER, test: HELD,
+             anchor: "    case runs_written(lists:keysort(1, Phase), Window, Max) of\n",
+             replacement: "    Runs = (fun All(Blocks) -> case run(Blocks, Max) of none -> []; " \
+                          "{First, Bytes, More} -> [{First, Bytes} | All(More)] end end)(lists:keysort(1, Phase)),\n" \
+                          "    case runs_written(Runs, Window, Max) of\n",
+             failure: /Bytes > Plan/)
   ].freeze
 
   def test_eunit_cases_pass

@@ -2888,6 +2888,29 @@ clean room's facts too.
   `the_formats_cost_test_` in `test/erlang/erx_f2fs_format_tests.erl`,
   formats that partition through a window of the SD host's requests
   over a device that counts them and fails on any other figure.
+* **Memory.** The plan's blocks share one zeroed block, so the plan of
+  any partition holds about 62 KiB of block bytes, and its list of
+  blocks is the rest of it. `erx_f2fs:format/2` makes each request's
+  bytes contiguous only when it sends that request, so the formatting
+  process holds the plan and one request, never a phase's requests at
+  once, which on the partition above would be 120 MiB. The counting
+  test `the_format_holds_its_plan_and_one_request_test_` in
+  `test/erlang/erx_f2fs_format_tests.erl` formats that partition as the
+  cost test does and, at each of its 247 writes, collects the formatting
+  process's garbage and fails if the distinct binaries it still holds
+  exceed the plan's own plus one request of the window's `max_sectors`;
+  its seed builds a phase's requests before the phase's first write. On
+  that partition the bound is 587,831 bytes, the plan's 63,543 and one
+  512 KiB request, and the process holds at most 545,177. The plan
+  stops growing at 52,792 MiB: there the SIT's and the NAT's bitmaps
+  fill the checkpoint's room for them ([F 23]), so past it a larger SIT
+  takes NAT blocks rather than adding blocks, and phase 2 stays at
+  30,739 blocks. Measured once on the host under stock OTP 29.1.2's
+  emulator, not by a test: the plan's process holds the same 2,546,256
+  bytes after a collection at 60,316 MiB, 105,309 MiB, 1 TiB and 2 TiB,
+  and the formatting process, garbage included, at most 5.5 MiB of heap
+  and 0.6 MiB of binaries at any write of a 60,316 or a 105,309 MiB
+  partition.
 
 ## The data partition
 
@@ -3052,9 +3075,12 @@ failed read fails only its request.
 | `tools/fuzz/erx_f2fs.rb` at its full `check-fuzz` budget, clean, before the release | its seeded faults, each failing it as [Reading the medium](#reading-the-medium) lists |
 
 The first boot's own tests are
-[design-storage.md](design-storage.md#verification-and-testing)'s, and
-that the storage domain's memory row covers the format of the largest
-card is among them.
+[design-storage.md](design-storage.md#verification-and-testing)'s.
+Among them, its QEMU first boot on a 64 GiB disk formats a 64,946 MiB
+data partition in the storage domain. The format's memory follows
+the card's size no further than that: its plan stops growing at
+52,792 MiB, and the formatting process holds that plan and one
+request ([Formatting a volume](#formatting-a-volume), its memory).
 
 ## Failure handling
 

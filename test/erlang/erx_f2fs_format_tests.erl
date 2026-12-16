@@ -13,7 +13,8 @@ before the first, the format's last write, one segment a section, segment 0 on a
 medium, each log in its own section and the SIT's valid blocks exactly the
 main-area blocks the plan fills; and on the Pi 4's data partition
 erx_f2fs:format/2 writes those blocks alone, in as few requests as its
-window allows, with one flush a phase. Whether
+window allows, with one flush a phase, holding at each write its plan
+and that one request alone. Whether
 Linux's fsck.f2fs and mount accept the volume is the oracle guest's check.
 """.
 
@@ -222,36 +223,81 @@ the_formats_cost_test_() ->
              ?assertEqual(4, length([flush || flush <- Journal]))
      end}.
 
-%% The journal of erx_f2fs:format/2 over a window of Geometry's length and
-%% Sizing (erx_blk_window:sizing()): {write, First, Count} in blocks of the
-%% partition, and flush, in the order the device served them.
+%% The same partition and window: at each write, the formatting process holds
+%% no more binary bytes, live and distinct, than the plan alone holds plus one
+%% request's bytes, so each run is built only when it is written
+%% (docs/design-f2fs.md, "Formatting a volume", its memory). Phase 2 here is
+%% 30,739 blocks, about 120 MiB were its runs built before its first write.
+the_format_holds_its_plan_and_one_request_test_() ->
+    {timeout, 120,
+     fun() ->
+             Geometry = #{start => ?ERX_MEDIUM_DATA_START, sectors => 60316 * ?MIB_SECTORS},
+             Max = erx_blk_sd_host:max_sectors(1 bsl 20),
+             PlanBytes = plan_bytes(Geometry),
+             AtWrites = [Bytes || {held, Bytes} <- formatted(Geometry, {Max, own_domain})],
+             ?assertEqual(247, length(AtWrites)),
+             ?assertEqual([], [Bytes || Bytes <- AtWrites, Bytes > PlanBytes + Max * ?SECTOR])
+     end}.
+
+%% The binary bytes a process holds live once it has made Geometry's plan and
+%% keeps it.
+plan_bytes(Geometry) ->
+    Parent = self(),
+    Holder = spawn_link(fun() ->
+                                {ok, Plan} = erx_f2fs_format:plan(Geometry, options()),
+                                Parent ! {planned, self()},
+                                receive stop -> Plan end
+                        end),
+    receive {planned, Holder} -> ok end,
+    Bytes = binary_bytes(Holder),
+    Holder ! stop,
+    Bytes.
+
+%% The bytes of the distinct off-heap binaries Pid's live terms reference,
+%% after a collection drops its garbage.
+binary_bytes(Pid) ->
+    true = erlang:garbage_collect(Pid),
+    {binary, Binaries} = process_info(Pid, binary),
+    lists:sum([Size || {_Id, Size, _Count} <- lists:ukeysort(1, Binaries)]).
+
+%% The journal of erx_f2fs:format/2, run in a process of its own, over a
+%% window of Geometry's length and Sizing (erx_blk_window:sizing()):
+%% {write, First, Count} in blocks of the partition, each after {held, Bytes},
+%% what binary_bytes/1 answers for the formatting process as that write
+%% reaches the device, and flush, in the order the device served them.
 formatted(#{start := Start, sectors := Sectors}, Sizing) ->
-    Device = spawn_link(fun() -> counted([]) end),
+    Parent = self(),
+    Options = maps:merge(options(), #{start => Start}),
+    Formatter = spawn_link(fun() -> receive {format, Window} -> Parent ! {formatted, erx_f2fs:format(Window, Options)} end end),
+    Device = spawn_link(fun() -> counted(Formatter, []) end),
     {ok, Window} = erx_blk_window:start_link({data, 0, Sectors}, Device, Sizing),
     try
-        ok = erx_f2fs:format(Window, maps:merge(options(), #{start => Start})),
+        Formatter ! {format, Window},
+        receive {formatted, Result} -> ?assertEqual(ok, Result) end,
         gen_server:call(Device, journal)
     after
-        [begin unlink(Pid), exit(Pid, kill) end || Pid <- [Window, Device]]
+        [begin unlink(Pid), exit(Pid, kill) end || Pid <- [Window, Device, Formatter]]
     end.
 
-%% A device that counts the window's requests; a write that is not of whole
-%% blocks at a block's start fails, and so the format.
-counted(Journal) ->
+%% A device that counts the window's requests and measures what Formatter
+%% holds at each write; a write that is not of whole blocks at a block's
+%% start fails, and so the format.
+counted(Formatter, Journal) ->
     receive
         {'$gen_call', From, {write, current, Sector, Bytes, _Accepted}}
           when Sector * ?SECTOR rem ?BLOCK =:= 0, byte_size(Bytes) rem ?BLOCK =:= 0 ->
+            Held = binary_bytes(Formatter),
             gen_server:reply(From, ok),
-            counted([{write, Sector * ?SECTOR div ?BLOCK, byte_size(Bytes) div ?BLOCK} | Journal]);
+            counted(Formatter, [{write, Sector * ?SECTOR div ?BLOCK, byte_size(Bytes) div ?BLOCK}, {held, Held} | Journal]);
         {'$gen_call', From, {write, current, _Sector, _Bytes, _Accepted}} ->
             gen_server:reply(From, {error, einval}),
-            counted(Journal);
+            counted(Formatter, Journal);
         {'$gen_call', From, {flush, current, _Accepted}} ->
             gen_server:reply(From, ok),
-            counted([flush | Journal]);
+            counted(Formatter, [flush | Journal]);
         {'$gen_call', From, journal} ->
             gen_server:reply(From, lists:reverse(Journal)),
-            counted(Journal)
+            counted(Formatter, Journal)
     end.
 
 %% The area of the volume that holds Address.

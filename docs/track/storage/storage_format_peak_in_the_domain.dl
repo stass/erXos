@@ -1,0 +1,12 @@
+item(id: :storage_format_peak_in_the_domain, title: "storage: the first boot's format peak in the storage domain is unmeasured against its memory row", severity: :low) {
+  body(text: """
+    storage: the formatting process's memory is counted on the host (at most the plan's binaries and one
+    request, `the_format_holds_its_plan_and_one_request_test_`; with garbage about 5.5 MiB of heap and
+    0.6 MiB of binaries under stock OTP 29.1.2's emulator at a 60,316 or 105,309 MiB partition), but the
+    storage domain's own peak during the first boot's format, beside the rest of its use, has not been
+    measured against its 40 MiB row (`limits storage`, `config/manifest/development.txt`). Settled by the
+    domain's peak memory read during the block device suite's 64 GiB first boot.
+    """).
+  see(target: "docs/design-f2fs.md").
+  see(target: "config/manifest/development.txt").
+}

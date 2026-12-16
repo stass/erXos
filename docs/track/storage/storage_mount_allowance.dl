@@ -1,9 +1,20 @@
 item(id: :storage_mount_allowance, title: "storage, the mount's allowance", severity: :medium) {
   body(text: """
-    storage, the mount's allowance (`erx_storage_data`, `?ALLOWANCE`): a fixed 8 MiB, which covers the SIT
-    of a partition up to about 100 GiB; once partition growth gives the data window a larger card's end, the first
-    boot formats it and every mount then fails with `enomem`, and the partition is no longer fresh. Derive the
-    allowance from the window's length, or refuse the geometry before the format's first write.
+    storage, the mount's allowance (`erx_storage_data`, `?ALLOWANCE`): a fixed 8 MiB, against which the mount
+    admits the SIT at 160 bytes a main segment, beside the retired nids' masks. The largest fresh data
+    partition that formats and then mounts is 105,309 MiB, about 102.8 GiB: `erx_storage_data_tests`'
+    fresh-card case, checked in at 64 GiB (`?CARD_GIB`), answered `{error, enomem}` at 128, 256, 512 and
+    1,024 GiB when that list was widened to them. Partition growth
+    gives the data window the card's end, so on a card of 128 GB or more the first boot formats the
+    partition, every mount then fails with `enomem`, and the partition is no longer fresh, so no later boot
+    formats it again. The format's own memory is not the limit: it holds its plan and one request, and the
+    plan stops growing at 52,792 MiB (`the_format_holds_its_plan_and_one_request_test_`, design-f2fs.md).
+    Either derive the allowance from the window's length, or, the cheap variant that fails safe, refuse before the format's first write a geometry whose
+    SIT the allowance cannot cover, with a log line naming the allowance and the partition's size, so the
+    card stays fresh and the boot says why `/data` is absent. Settled when the fresh-card case formats and
+    mounts at 128, 256, 512 and 1,024 GiB, or refuses each before any write.
     """).
+  see(target: "docs/design-f2fs.md").
+  see(target: "erlang/apps/erx_storage/src/erx_storage_data.erl").
   tag(name: :planned_feature).
 }
