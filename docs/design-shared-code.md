@@ -947,9 +947,11 @@ for an ordinary domain, the storage domain for the time of a synced
 write and the network domain for bulk TCP
 ([design-runtime.md](design-runtime.md#who-may-make-code)), so neither
 adopts the image. BeamAsm's memory cost at rest is about 0.4 MB for the
-medium boot cell's domain (`DlJitExtra`) and 3 to 3.75 MiB of the
-root's pool for the storage domain, which loads about 180 modules
-(`~/erxos-history/bench-investigations/2026-12-16-storage-jit/`). An app whose
+medium boot cell's domain (`DlJitExtra`). For the storage domain,
+which loads about 180 modules, the root's pool held 3.75 MiB more
+after boot on BeamAsm than on the interpreter, in one boot of each
+image, a different measure from `DlJitExtra`'s whose gap is not yet
+explained (`~/erxos-history/bench-investigations/2026-12-16-storage-jit/`). An app whose
 declaration says `runtime jit` gives up its share for BeamAsm's speed,
 so its session holds an estimated 5.5 to 7.5 MB more of its own budget, with the code it loads, than
 the same app adopting the image. If sessions use

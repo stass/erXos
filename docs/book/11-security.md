@@ -886,7 +886,7 @@ the BeamAsm image and the rest on the interpreter: the Bluetooth
 domain on the Pi 4; the network domain, which parses every packet
 from the network, because BeamAsm moves a TCP stream 14 to 16 percent
 faster on the Pi 4; and the storage domain, which parses the card's
-partition table and file systems beside controllers that can write
+partition table and file systems beside a controller that can write
 memory, because BeamAsm takes 13 percent off a synced write to `/data`
 on the Pi 4, at the price of a slower start and of the shared code
 image. Those two domains trading the right to make code for speed are

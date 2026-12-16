@@ -4646,7 +4646,8 @@ authority, but cannot add machine code, which makes it harder to
 exploit without widening what it reaches. The system domain and every
 command domain never hold the right. Of the configured domains of the
 development manifests, and of the website image built from QEMU's,
-three hold it, and every other runs the interpreter image:
+three hold it on the Raspberry Pi 4 and two on QEMU virt, which has no
+Bluetooth domain, and every other runs the interpreter image:
 
 * **The network domain**, for the stack's throughput. On the Raspberry
   Pi 4, BeamAsm moves a TCP stream in at 36.1 MiB/s against the
@@ -4660,26 +4661,35 @@ three hold it, and every other runs the interpreter image:
   ([security limits](guide/security-limits.md#the-network-stack)).
 * **The storage domain**, for the time of a synced write. On the
   Raspberry Pi 4, BeamAsm takes `erl.kv-fsync`, a `dets` insert and
-  sync on `/data`, from 55.6 to 48.2 ms, 13 percent less
-  (`~/erxos-history/bench-investigations/2026-12-13-kv-fsync-board/`);
-  under HVF its median falls by 17 percent
-  (`~/erxos-history/bench-investigations/2026-12-16-storage-jit/`). It
-  costs the domain 3 to 3.75 MiB more of the root's pool, inside its
-  40 MiB limit, whose use at rest was measured on BeamAsm; a slower
-  start, since BeamAsm compiles every module the domain loads, about 60
-  percent more from its start to `/data` mounted in one boot of each
-  image; and the shared code image, which no BeamAsm domain adopts
+  sync on `/data`, from 55.6 to 48.2 ms, 13 percent less (the median of
+  three boots on the interpreter against three runs on one boot of
+  BeamAsm;
+  `~/erxos-history/bench-investigations/2026-12-13-kv-fsync-board/`).
+  Under HVF its median falls from 1,490 to 1,237 microseconds, 17
+  percent, while its 90th percentile rises from 1,781 to 2,005 (one boot
+  of each image, 300 samples, 1 guest CPU, an Apple M3 Max host, QEMU
+  11.1.3, Homebrew clang 23.1.7;
+  `~/erxos-history/bench-investigations/2026-12-16-storage-jit/`). The
+  domain pays for it in three ways, each measured on one boot of each
+  image: 3 to 3.75 MiB more of the root's pool, inside its 40 MiB
+  limit, whose use at rest was measured on BeamAsm; a slower start,
+  since BeamAsm compiles every module the domain loads, about 60
+  percent more from its start to `/data` mounted; and it adopts no
+  shared code image, as no BeamAsm domain does
   ([design-shared-code.md](design-shared-code.md#memory-saved-and-what-it-costs)).
   The price is that the domain that parses the medium's partition
   table, the FAT volume the card's login keys are read from and the
-  data partition's F2FS image holds the right to make code, beside
-  devices that can write memory: the virtio disk on QEMU virt, and on
-  the Raspberry Pi 4 the SD controller and the legacy controller that
-  carries the WiFi chip's transfers
-  ([design-wifi.md](design-wifi.md#the-sdio-host-in-the-storage-domain)).
-  A system partition's blocks are checked against the image's hash
-  tree before anything parses them, so that partition adds nothing to
-  it. It is a published downside
+  data partition's F2FS image, and on the Raspberry Pi 4 the WiFi
+  chip's SDIO responses and the WiFi domain's requests
+  ([design-wifi.md](design-wifi.md#the-sdio-host-in-the-storage-domain)),
+  holds the right to make code, beside a device that can write memory:
+  the virtio disk on QEMU virt and the SD controller, EMMC2, on the
+  Raspberry Pi 4, whose legacy controller it runs without DMA and which
+  may or may not master the bus, an unverified fact the board probe
+  settles ([design-platforms.md](design-platforms.md#dma)). A system
+  partition's blocks are checked against the image's hash tree before
+  anything parses them, so that partition adds nothing to what the
+  domain parses unchecked. It is a published downside
   ([security limits](guide/security-limits.md#data-on-the-card)).
 * **The Bluetooth domain** of the Raspberry Pi's manifest
   ([design-bluetooth.md](design-bluetooth.md#the-bluetooth-domain)).

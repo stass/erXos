@@ -3,14 +3,15 @@ item(id: :security_residual_storage_domain_makes_code, title: "security residual
     security residual, the storage domain on BeamAsm (both boards' development manifests,
     [design-runtime.md](design-runtime.md#who-may-make-code)): the domain that parses the medium's
     partition table, the FAT volume the login keys are read from and the data partition's F2FS image,
-    beside a disk controller that can write all of memory (and on the Raspberry Pi 4 the legacy
-    controller that carries the WiFi chip's transfers), runs the BeamAsm image for 13 percent less
-    time per `erl.kv-fsync` act on the Raspberry Pi 4 (55.6 to 48.2 ms), so its space allows JIT
-    objects and a memory-safety bug in its native code finds the right to make code. Revisit it with
+    and on the Raspberry Pi 4 the WiFi chip's SDIO answers, beside a disk controller that can write
+    all of memory, runs the BeamAsm image for 13 percent less time per `erl.kv-fsync` act on the
+    Raspberry Pi 4 (55.6 to 48.2 ms), so its space allows JIT objects and a memory-safety bug in its
+    native code finds the right to make code. The JIT's gain is in the Erlang the domain runs per SD
+    write (the FIFO feed and interrupt handling, about 2 ms a sample) and in the fsync records' work
+    (~/erxos-history/bench-investigations/2026-12-13-kv-fsync-board/). Revisit it with
     `security_residual_network_domain_makes_code`, once the right follows from the image (FD8): the
-    interpreter image wins back the right if the synced write's measured legs (the board record
-    found its largest, about 30 ms of waiting, unmoved by the JIT) close the gap another way. No check
-    holds the list of BeamAsm domains, as that item says.
+    interpreter image wins back the right if those legs are made as cheap another way. No check holds
+    the list of BeamAsm domains, as that item says.
     """).
   see(target: "docs/design-runtime.md#who-may-make-code").
   see(target: "docs/guide/security-limits.md#data-on-the-card").

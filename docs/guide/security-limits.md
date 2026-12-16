@@ -268,17 +268,19 @@ or read on it.
 * **The storage domain can make machine code.** On both boards and in
   the website's image it runs the BeamAsm image, OTP's JIT, because that
   takes a small `dets` write and sync on `/data` from 55.6 to 48.2 ms
-  on the Raspberry Pi 4, 13 percent less. The domain parses what the card or disk
-  holds: its partition table, the FAT volume your login keys are read
-  from and the data partition's F2FS image. So a memory-safety bug in
-  its native code that a crafted card reaches finds the right to make
-  code and run it there; on the interpreter image it could still run
-  the domain's existing code against the domain's own authority, but
-  could not add machine code, which makes it harder to exploit. Either
-  way it reaches no more than the domain holds, which on 0.2 includes
-  the disk's controller, on the Pi 4 also the controller that carries
-  the WiFi chip's transfers, and either can write all of memory, as the
-  IOMMU item above says. What still holds: no mapping the root service
+  on the Raspberry Pi 4, 13 percent less. The domain parses what the
+  card or disk holds: its partition table, the FAT volume your login
+  keys are read from and the data partition's F2FS image. On the Pi 4
+  it also parses the WiFi chip's SDIO answers, which a chip whose
+  firmware was taken over from the air controls. So a memory-safety bug
+  in its native code that a crafted card or such a chip reaches finds
+  the right to make code and run it there; on the interpreter image it
+  could still run the domain's existing code against the domain's own
+  authority, but could not add machine code, which makes it harder to
+  exploit. Either way it reaches no more than the domain holds, which
+  on 0.2 includes the disk's controller (the SD controller on the
+  Pi 4), and that can write all of memory, as the IOMMU item above
+  says. What still holds: no mapping the root service
   makes for a domain is writable and executable at once (the root's own
   window onto every page is), the JIT compiles only the Erlang modules
   the domain loads and never what it reads from the card, a system
@@ -287,7 +289,8 @@ or read on it.
   no JIT. On 0.2's Fiasco the difference between the images is small:
   any domain, on either image, can map memory it wrote as code, so such
   a bug can add machine code either way
-  ([FD8](fiasco-downsides.md#fd8-any-domain-can-run-code-it-wrote)).
+  ([FD8](fiasco-downsides.md#fd8-any-domain-can-run-code-it-wrote);
+  [tracker item](../track/liberx/security_residual_lets_every_liberx.dl)).
   The domain holds only its devices and the facets the manifest grants
   it ([design](../design-runtime.md#who-may-make-code);
   [tracker item](../track/storage/security_residual_storage_domain_makes_code.dl)).

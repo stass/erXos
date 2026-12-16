@@ -24,9 +24,9 @@
 # its driver-control facet, to the system domain alone (property 8). The storage and
 # network rows run BeamAsm, the default for a service domain (docs/design-runtime.md,
 # "BeamAsm"): the storage row for a synced write's time, the network row for the stack's
-# throughput. So both spaces allow JIT objects: the narrowed commitment and its
-# trade-off, a slower start of the storage domain among it, are docs/design-runtime.md's
-# "Who may make code".
+# throughput. So both spaces allow JIT objects. docs/design-runtime.md's "Who may make
+# code" gives the narrowed commitment and each row's trade-off, which for the storage
+# row includes a slower start.
 # The web domain is an
 # interpreter service domain that runs the connection core of each browser connection
 # the host tool carries (docs/design-web.md, "The host tool's front end"); it serves
