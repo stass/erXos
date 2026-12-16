@@ -13,12 +13,13 @@ item(id: :storage_first_boot, title: "storage, the first boot", severity: :mediu
       (`boot/1`) reads the boot words for the slot and the trial; the mount step's host tests are built with their
     seeds (`test/host/erx_storage_data_test.rb`), among them no request before the clear's answer, and the first
     boot's cuts as `erx_crash_states`'s per-sector states, the format's last write enumerated whole, with the
-    seed of a clear between that write and its flush. What remains: (8) a check that the storage domain's memory
-    row covers a first boot's format; (9) from that
-    section's "The first boot" rows: a case that
-    boots the cut states
-    of the table's three records and of a torn fresh sector through the partition process and the mount step
-    together, which the partition process's and the stamps' host tests check apart. Built: (6), the QEMU recovery test of
+    seed of a clear between that write and its flush; and the cuts of the table's three records and of the
+    clear, old, new or torn, booted through the partition process and the mount step together, with their two
+    seeds. What remains: (8) a check that the storage domain's memory row covers a first boot's format, which
+    [design-f2fs.md](design-f2fs.md#tests-of-the-data-partition) places among
+    [design-storage.md](design-storage.md#verification-and-testing)'s tests, where no row states it yet: which
+    card is the largest it covers and what share of the row the format may hold are the design's to state
+    first. Built: (6), the QEMU recovery test of
     [design-storage.md](design-storage.md#verification-and-testing), and (9)'s QEMU first boot on a larger disk with its two seeds.
     The vault's parts of these rows wait for the vault.
     """).
