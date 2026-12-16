@@ -5,4 +5,5 @@ item(id: :tooling_both_builds_otp_musl_run_at_one, title: "tooling, `make check-
     of theirs that reached the image would not show.
     """).
   tag(name: :stopgap_replacement).
+  closed(as: :done, note: "check-reproducible builds Fiasco and the production image a second time in the checkout's copy at another path (Erx::CheckoutCopy), so every build and source path, OTP's and musl's among them, differs between the builds; a seeded SHA-256 of the checkout's path in the build-facts file, which the BuildPath scan cannot see, failed the QEMU virt check on four parts (archive, single, release EROFS, medium), and the unseeded make check-reproducible is byte-identical for QEMU virt and raspi4b; the stock OTP oracle runs from the checkout's install in both builds, as CheckoutCopy::INPUTS states").
 }
