@@ -106,13 +106,19 @@ module Erx
         in :integer then integer_segment("(uint(#{name}, #{bits(field)}))", bits(field), order)
         in :integers
           element = integer_segment("(uint(#{ELEMENT}, #{bits(field)}))", bits(field), order)
-          "(<< <<#{element}>>\n         || #{ELEMENT} <- count(#{name}, #{field.count}) >>)/binary"
-        in :bytes then "(bytes(#{name}, #{field.size}))/binary"
-        in :binaries then "(binaries(#{name}, #{field.count}, #{field.type.size}))/binary"
-        in :layout then "(encode(#{layout}, #{name}))/binary"
-        in :layouts then "(layouts(#{layout}, #{name}, #{field.count}))/binary"
+          byte_run(field, "<< <<#{element}>>\n         || #{ELEMENT} <- count(#{name}, #{field.count}) >>")
+        in :bytes then byte_run(field, "bytes(#{name}, #{field.size})")
+        in :binaries then byte_run(field, "binaries(#{name}, #{field.count}, #{field.type.size})")
+        in :layout then byte_run(field, "encode(#{layout}, #{name})")
+        in :layouts then byte_run(field, "layouts(#{layout}, #{name}, #{field.count})")
         end
       end
+
+      # A field's bytes, which the expression must give at exactly the field's
+      # size (each helper's guard checks it), as a segment of that size: a
+      # first segment without one makes the construction an append, whose
+      # result keeps room to grow, about twice its size.
+      def byte_run(field, bytes) = "(#{bytes}):#{field.size}/binary"
 
       # Every field and padding run in offset order, a padding run as its byte
       # count, an Integer.
@@ -285,12 +291,13 @@ module Erx
                     elements(Sequence, Next, Seen, [{Name, Value} | Elements])
             end.
 
-        %% The elements' bytes in order; a second element that appears once is
-        %% a badmatch error.
+        %% The elements' bytes in order, in a binary of their own size, which a
+        %% binary comprehension's growing result is not; a second element that
+        %% appears once is a badmatch error.
         frames(Sequence, Elements) ->
             Once = [Name || {Name, _} <- Elements, repeats(Sequence, Name) =:= once],
             true = length(Once) =:= length(lists:usort(Once)),
-            << <<(encoded(Sequence, Element))/binary>> || Element <- Elements >>.
+            iolist_to_binary([encoded(Sequence, Element) || Element <- Elements]).
       ERLANG
 
       HELPERS = {

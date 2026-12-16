@@ -205,21 +205,23 @@ module Erx
         in :integer then segment("(#{checker(integer(field))}(#{name}, #{word_bits(field)}))", integer(field))
         in :bits then segment("(#{ranges_word(field)})", integer(field), signed: false)
         in :scalar then segment("(#{checked_call(field, name)})", integer(field))
-        in :fixed then "(#{checked_call(field, name)})/binary"
+        in :fixed then byte_run(field, checked_call(field, name))
         in :coded then segment("(erx_abi_enums:value(#{atom(field.type.name)}, #{name}))", integer(field))
         in :integers
           checked = segment("(#{checker(integer(field))}(#{element}, #{word_bits(field)}))", integer(field))
-          "(<< <<#{checked}>>\n         || #{element} <- count(#{name}, #{field.count}) >>)/binary"
-        in :bytes then "(bytes(#{name}, #{field.size}))/binary"
-        in :binaries then "(binaries(#{name}, #{field.count}, #{field.type.size}))/binary"
-        in :layout then "(encoded(#{atom(field.type.name)}, #{name}))/binary"
-        in :layouts then "(layouts(#{atom(field.type.name)}, #{name}, #{field.count}))/binary"
+          byte_run(field, "<< <<#{checked}>>\n         || #{element} <- count(#{name}, #{field.count}) >>")
+        in :bytes then byte_run(field, "bytes(#{name}, #{field.size})")
+        in :binaries then byte_run(field, "binaries(#{name}, #{field.count}, #{field.type.size})")
+        in :layout then byte_run(field, "encoded(#{atom(field.type.name)}, #{name})")
+        in :layouts then byte_run(field, "layouts(#{atom(field.type.name)}, #{name}, #{field.count})")
         end
       end
 
       def checker(integer) = integer.signed ? 'sint' : 'uint'
 
       def wrapped(parts, indent, closing: 0) = PackedEmitter.wrapped(parts, indent, closing: closing)
+
+      def byte_run(field, bytes) = PackedEmitter.byte_run(field, bytes)
 
       # A layout's decoder function, decode_<layout>.
       def decoder(layout) = atom("decode_#{layout.name}")

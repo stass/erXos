@@ -8,6 +8,7 @@ require 'tmpdir'
 require_relative '../../tools/lib/erx/abi_model'
 require_relative '../../tools/lib/erx/abi_emit_c'
 require_relative '../../tools/lib/erx/abi_emit_packed'
+require_relative '../../tools/lib/erx/abi_source'
 
 # The layout language's packed storages and element sequences (docs/design-abi.md,
 # "Packed layouts" and "Element sequences"): the model admits fields at any byte offset
@@ -242,7 +243,8 @@ class AbiPackedTest < Minitest::Test
   # one of spare, 3, a member with no element line; decoding skips both and encoding
   # cannot write either back. Each refusal is one malformed sequence: a header cut
   # short, a length one past the bytes, a body each kind of bound refuses, and a
-  # second name; encode_elements/2 refuses each wrong input.
+  # second name; encode_elements/2 builds the bytes into a binary of their own size,
+  # not one a growing comprehension left larger, and refuses each wrong input.
   ELEMENTS_EXPRESSION = <<~ERLANG.tr("\n", ' ')
     Known = <<0,3,"abc", 1,3,1,2,0, 221,1,"v", 2,0, 221,2,"ww">>,
     <<Name:5/binary, Rest/binary>> = Known,
@@ -250,6 +252,7 @@ class AbiPackedTest < Minitest::Test
                 {any, <<>>}, {vendor, <<"ww">>}],
     {ok, Elements} = erx_abi_packed:decode_elements(ies, <<Name/binary, 9,2,"zz", 3,1,"s", Rest/binary>>),
     Known = erx_abi_packed:encode_elements(ies, Elements),
+    Size = byte_size(Known), Size = binary:referenced_byte_size(erx_abi_packed:encode_elements(ies, Elements)),
     {ok, []} = erx_abi_packed:decode_elements(ies, <<>>),
     {error, truncated} = erx_abi_packed:decode_elements(ies, <<Known/binary, 0>>),
     {error, overrun} = erx_abi_packed:decode_elements(ies, <<0,4,"abc">>),
@@ -306,7 +309,65 @@ class AbiPackedTest < Minitest::Test
     refute status.success?, output
   end
 
+  # Seeded fault: the elements' bytes built by a growing comprehension again.
+  def test_the_element_expression_catches_a_growing_comprehension
+    fault = ['iolist_to_binary([encoded(Sequence, Element) || Element <- Elements]).',
+             '<< <<(encoded(Sequence, Element))/binary>> || Element <- Elements >>.']
+    output, status = run_generated(schema(ELEMENTS_SAMPLE), ELEMENTS_EXPRESSION, fault: fault)
+    refute status.success?, output
+    assert_match(/badmatch,256/, output)
+  end
+
+  # encode/2 builds each packed layout of the tree's ABI into a binary of the layout's
+  # own size: an unsized first segment makes the construction an append, which leaves
+  # the result in a binary about twice its size (at least 256 bytes), and every holder
+  # keeps that much, a FAT boot sector 1,024 bytes for its 512. The size is the
+  # declaration's; zeros decode in every packed layout, which checks no value.
+  def test_every_packed_layout_of_the_abi_encodes_into_a_binary_of_its_own_size
+    layouts = abi_packed_layouts
+    output, status = run_generated(abi_model, own_size_expression(layouts))
+    assert status.success?, output
+    assert_match(/#{layouts.size} encoded, oversized: \[\]/, output)
+  end
+
+  # Seeded faults: erx_fat_bpb's first bytes field and erx_f2fs_nat_block's comprehension
+  # of entries, each an unsized first segment again, must fail the check.
+  def test_the_own_size_check_catches_a_growing_first_segment
+    [['(bytes(JmpBoot, 3)):3/binary', '(bytes(JmpBoot, 3))/binary', 'erx_fat_bpb'],
+     ['(layouts(erx_f2fs_nat_entry, Entries, 455)):4095/binary', '(layouts(erx_f2fs_nat_entry, Entries, 455))/binary',
+      'erx_f2fs_nat_block']].each do |good, bad, layout|
+      output, status = run_generated(abi_model, own_size_expression(abi_packed_layouts), fault: [good, bad])
+      refute status.success?, output
+      assert_match(/#{layout}/, output)
+    end
+  end
+
   private
+
+  def abi_model = Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: File.expand_path('../..', __dir__),
+                                                                  architecture: 'aarch64'))
+
+  def abi_packed_layouts
+    abi_model.then do |model|
+      model.type_order.map { |name| model.types.fetch(name) }.select { |type| type.is_a?(Erx::ABI::Layout) && type.packed? }
+    end
+  end
+
+  # Each layout's zeros decoded and encoded again; prints how many were encoded and
+  # halts with a failure naming every layout whose result references more or fewer
+  # bytes than the layout's declared size. Each result is measured as it is made, since
+  # a garbage collection may shrink a binary an append left larger.
+  def own_size_expression(layouts)
+    sizes = layouts.map { |layout| "{'#{layout.name}', #{layout.size}}" }
+    <<~ERLANG.tr("\n", ' ')
+      Encoded = [{Layout, Size, binary:referenced_byte_size(
+                                    erx_abi_packed:encode(Layout, erx_abi_packed:decode(Layout, <<0:(Size * 8)>>)))}
+                 || {Layout, Size} <- [#{sizes.join(', ')}]],
+      Oversized = [Wrong || {_, Size, Referenced} = Wrong <- Encoded, Referenced =/= Size],
+      io:format("~b encoded, oversized: ~p~n", [length(Encoded), Oversized]),
+      halt(case Oversized of [] -> 0; _ -> 1 end).
+    ERLANG
+  end
 
   # Compiles the generated module, with one text replaced by another when a fault is
   # seeded, and evaluates the expression on it; a crash in the expression halts with a

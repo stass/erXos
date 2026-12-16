@@ -472,7 +472,52 @@ class AbiLayoutTest < Minitest::Test
     end
   end
 
+  # encode/2 builds each layout's bytes into a binary of the layout's own size: an
+  # unsized first segment makes the construction an append, which leaves the result in
+  # a binary about twice its size (at least 256 bytes), and every holder of the result
+  # keeps that much. The size is the declaration's, the bytes its sample's.
+  def test_every_wire_layout_of_the_abi_encodes_into_a_binary_of_its_own_size
+    layouts = abi_wire_layouts
+    output, status = run_generated(abi_model, own_size_expression(layouts))
+    assert status.success?, output
+    assert_match(/#{layouts.size} encoded, oversized: \[\]/, output)
+  end
+
+  # Seeded fault: the comprehension that builds erx_regs' gpr, left unsized as the first
+  # segment, grows the result and must fail the check above.
+  def test_the_own_size_check_catches_a_growing_first_segment
+    fault = ['|| Element <- count(Gpr, 31) >>):248/binary,', '|| Element <- count(Gpr, 31) >>)/binary,']
+    output, status = run_generated(abi_model, own_size_expression(abi_wire_layouts), fault: fault)
+    refute status.success?, output
+    assert_match(/erx_regs/, output)
+  end
+
   private
+
+  def abi_model = Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT, architecture: 'aarch64'))
+
+  def abi_wire_layouts
+    abi_model.then do |model|
+      model.type_order.map { |name| model.types.fetch(name) }
+           .select { |type| type.is_a?(Erx::ABI::Layout) && type.storage == 'wire_le' && !type.tail }
+    end
+  end
+
+  # Each layout's sample decoded and encoded again; prints how many were encoded and
+  # halts with a failure naming every layout whose result references more or fewer
+  # bytes than the layout's declared size. Each result is measured as it is made, since
+  # a garbage collection may shrink a binary an append left larger.
+  def own_size_expression(layouts)
+    samples = layouts.map { |layout| "{'#{layout.name}', #{layout.size}, <<#{Samples.sample(layout).bytes.join(',')}>>}" }
+    <<~ERLANG.tr("\n", ' ')
+      Encoded = [{Layout, Size, binary:referenced_byte_size(erx_abi_layout:encode(Layout, Map))}
+                 || {Layout, Size, Bytes} <- [#{samples.join(', ')}],
+                    {ok, Map} <- [erx_abi_layout:decode(Layout, Bytes)]],
+      Oversized = [Wrong || {_, Size, Referenced} = Wrong <- Encoded, Referenced =/= Size],
+      io:format("~b encoded, oversized: ~p~n", [length(Encoded), Oversized]),
+      halt(case Oversized of [] -> 0; _ -> 1 end).
+    ERLANG
+  end
 
   def layout_module(model) = Erx::ABI::LayoutEmitter.outputs(model).fetch(Erx::ABI::LayoutEmitter::ERLANG_PATH)
 

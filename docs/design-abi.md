@@ -306,7 +306,9 @@ a layout C reads can never be packed. Erlang alone reads and writes it,
 by bit-syntax matching: `erx_abi.hrl` gives its size and offsets as for
 any layout, and the generated module `erx_abi_packed` gives `decode/2`, a
 layout's bytes, exactly its size, to a map of its fields, and `encode/2`,
-the map back to bytes, refusing a value wider than its field. An integer
+the map back to bytes, refusing a value wider than its field. The bytes
+are one binary of exactly the layout's size, not one an append left
+with room to grow, about twice that, for its holder to keep. An integer
 field is an integer, a byte array or a `bytes` field a binary, a packed
 layout a map, and any other array a list. Neither function checks a value
 against more than its width: the bounds are its reader's, such as
@@ -343,7 +345,8 @@ bit, a device's reserved field included, names a range for it), and `{Type, Valu
 value with a bit its type does not declare, a combination its `allow`
 line does not list, a scalar outside its range, or bytes that differ from
 their type's fixed value. Each refusal is one throw out of the clause that
-finds it, caught once in `decode/2`. `encode/2` is its inverse, so
+finds it, caught once in `decode/2`. `encode/2` is its inverse, into a
+binary of exactly the layout's size as for a packed layout, so
 `encode(decode(B))` is `B` for every `B` it accepts, and a value wider
 than its field, a value its type does not admit, or a name its type does
 not have, is an error exception, so a caller that catches one class
@@ -405,7 +408,8 @@ understands, not everything a sender may write.
 The generated module `erx_abi_packed` gives `decode_elements/2`, a
 sequence's bytes to `{ok, Elements}`, its known elements in order as
 `{Name, Body}`, a body a binary or its layout's map, and
-`encode_elements/2`, such a list back to bytes. The decoder is total
+`encode_elements/2`, such a list back to bytes, in a binary of exactly
+their size. The decoder is total
 over any binary. Each step stops at the end marker, if the sequence has
 one, and otherwise reads one tag and length, refuses
 `truncated` when the bytes end inside them and `overrun` when the
