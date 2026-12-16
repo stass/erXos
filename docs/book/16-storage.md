@@ -176,7 +176,11 @@ window data
 ```
 
 The block driver does not read these rows. It
-is a few processes in the storage domain: a device process that talks
+is a few processes in the storage domain, which runs on BeamAsm, OTP's
+JIT, for a faster synced write; that a domain parsing the card may make
+machine code is a published downside
+([design-runtime.md, Who may make code](../design-runtime.md#who-may-make-code)).
+Its processes are a device process that talks
 to the controller through the device NIF (chapter 15), a partition
 process, and the windows. The partition process reads the partition
 table, admits it only if it matches `abi/medium.txt`, and starts a

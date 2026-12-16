@@ -881,12 +881,16 @@ hold: no file grant carries write and run together (section 11.7.1).
 On erXos's kernel the flag is the whole rule, so the choice of image
 decides which domains could turn a memory-safety bug into code of an
 attacker's choosing. The system domain and every command domain never
-can. Of the configured domains, the development manifests put two on
+can. Of the configured domains, the development manifests put three on
 the BeamAsm image and the rest on the interpreter: the Bluetooth
-domain on the Pi 4, and the network domain, which parses every packet
+domain on the Pi 4; the network domain, which parses every packet
 from the network, because BeamAsm moves a TCP stream 14 to 16 percent
-faster on the Pi 4. That domain trading the right to make code for speed is
-a published downside
+faster on the Pi 4; and the storage domain, which parses the card's
+partition table and file systems beside controllers that can write
+memory, because BeamAsm takes 13 percent off a synced write to `/data`
+on the Pi 4, at the price of a slower start and of the shared code
+image. Those two domains trading the right to make code for speed are
+published downsides
 ([design-runtime.md, Who may make code](../design-runtime.md#who-may-make-code)).
 
 ## 11.11 Keys, the vault and cryptography

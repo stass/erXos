@@ -1,0 +1,18 @@
+item(id: :security_residual_storage_domain_makes_code, title: "security residual, storage domain on BeamAsm: the domain that parses the medium may make code", severity: :medium) {
+  body(text: """
+    security residual, the storage domain on BeamAsm (both boards' development manifests,
+    [design-runtime.md](design-runtime.md#who-may-make-code)): the domain that parses the medium's
+    partition table, the FAT volume the login keys are read from and the data partition's F2FS image,
+    beside a disk controller that can write all of memory (and on the Raspberry Pi 4 the legacy
+    controller that carries the WiFi chip's transfers), runs the BeamAsm image for 13 percent less
+    time per `erl.kv-fsync` act on the Raspberry Pi 4 (55.6 to 48.2 ms), so its space allows JIT
+    objects and a memory-safety bug in its native code finds the right to make code. Revisit it with
+    `security_residual_network_domain_makes_code`, once the right follows from the image (FD8): the
+    interpreter image wins back the right if the synced write's measured legs (the board record
+    found its largest, about 30 ms of waiting, unmoved by the JIT) close the gap another way. No check
+    holds the list of BeamAsm domains, as that item says.
+    """).
+  see(target: "docs/design-runtime.md#who-may-make-code").
+  see(target: "docs/guide/security-limits.md#data-on-the-card").
+  tag(name: :security_residual).
+}

@@ -14,7 +14,8 @@
 # runtime limits and the other limits, and the services and facets; QEMU virt's part
 # (config/manifest/qemu-virt-development.txt) gives their measurements.
 #
-# The storage domain, an interpreter service domain, holds the platform record's sd unit,
+# The storage domain, a BeamAsm service domain (docs/design-runtime.md, "Who may make
+# code"), holds the platform record's sd unit,
 # EMMC2 and the legacy SD controller that shares its line (docs/design-storage.md, "The SD
 # controller's line"). The unit is named block, as on QEMU virt, because storage_ctl acts
 # on that unit name. The legacy controller is of the sdio kind (docs/design-wifi.md, "The

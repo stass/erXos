@@ -21,13 +21,12 @@
 # unit and runs the network stack (docs/design-network-stack.md, "Who holds the network
 # device"). It serves net, a grant of the stack, to the system principal's sessions, since the
 # system domain may hold none (docs/design-system.md, property 15), and network_ctl,
-# its driver-control facet, to the system domain alone (property 8). The storage row
-# chooses the interpreter over BeamAsm, the default for a service domain
-# (docs/design-runtime.md, "BeamAsm"), because BeamAsm compiles each module it loads,
-# which slows a boot that starts several runtimes on one CPU (docs/track/performance,
-# "every domain loads its own kernel and stdlib"). The network row runs BeamAsm for
-# the stack's throughput, so its space allows JIT objects: the narrowed commitment and
-# its trade-off are docs/design-runtime.md's "Who may make code".
+# its driver-control facet, to the system domain alone (property 8). The storage and
+# network rows run BeamAsm, the default for a service domain (docs/design-runtime.md,
+# "BeamAsm"): the storage row for a synced write's time, the network row for the stack's
+# throughput. So both spaces allow JIT objects: the narrowed commitment and its
+# trade-off, a slower start of the storage domain among it, are docs/design-runtime.md's
+# "Who may make code".
 # The web domain is an
 # interpreter service domain that runs the connection core of each browser connection
 # the host tool carries (docs/design-web.md, "The host tool's front end"); it serves
@@ -111,8 +110,7 @@
 # and f2fs_cache_data_bytes), and twice the volume's 1 MiB dirty state's share
 # (f2fs_dirty_bytes), which a drain holds twice, none of which its use at rest holds;
 # the manifest check derives the sum and refuses less (tools/lib/erx/manifest.rb,
-# storage_room). Its use: 7,635 pool pages, 29.8 MiB, with BeamAsm (more than the
-# interpreter the row runs: docs/design-shared-code.md, DlJitExtra), erx_blk
+# storage_room). Its use: 7,635 pool pages, 29.8 MiB, on BeamAsm, which the row runs, erx_blk
 # and erx_storage running and /data mounted, at rest, measured as Footprint measures
 # (the root's pool pages in use with the domain up minus those once it has ended;
 # the block_device suite's medium boot, 512 MiB, HVF, 1 guest CPU, an Apple M3 Max

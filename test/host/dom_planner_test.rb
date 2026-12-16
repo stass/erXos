@@ -240,7 +240,7 @@ class DomPlannerTest < Minitest::Test
   end
 
   # The net_device suite's manifest (NetDevice.manifest), the development manifest, whose
-  # network row runs BeamAsm and whose storage row runs the interpreter
+  # network and storage rows run BeamAsm and whose other rows run the interpreter
   # (docs/design-runtime.md, "Who may make code"), with ntpd's session added
   # (NetDevice::NTPD) and the machine's limits grown for it: the library plans it on the
   # development machine the suite boots, and only the machine's, the storage domain's and
@@ -256,8 +256,7 @@ class DomPlannerTest < Minitest::Test
     assert_equal ['principal ntpd', 'session ntpd', 'facet ntpd_net', 'facet ntpd_clock', 'start ntpd'].sort,
                  (after.keys - before.keys).sort
     runtimes = Erx::Manifest::Frontend.read(edited).records.fetch('domain').to_h { |row| [row.name, row.reference('runtime')] }
-    assert_equal ['network'], runtimes.filter_map { |name, runtime| name if runtime == '@artifact.jit' }
-    assert_equal '@artifact.emu', runtimes.fetch('storage')
+    assert_equal %w[network storage], runtimes.filter_map { |name, runtime| name if runtime == '@artifact.jit' }.sort
     context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec)
                                                                 .merge(platform: Erx::MediumBoot.machine(PLATFORM, manifests: [edited]).record))
     admitted = Erx::Manifest.admit(source: edited, codec: @codec, context: context, planner: @planner)

@@ -216,7 +216,7 @@ domain storage
   limits @limits.storage
   kind service
   flags none
-  runtime @artifact.emu
+  runtime @artifact.jit
   release @artifact.storage
   restarts 5
   restart_period_s 600

@@ -938,17 +938,18 @@ them.
   instead of about 42 MB.
 
 **Who adopts.** The system domain never adopts the image. Root's session
-and the storage and web domains run the interpreter (the
+and the web domain run the interpreter (the
 manifest of 1b-E in [plan.md](plan.md)), so they and the display domain can adopt it; a
 count of interpreter domains overstates the gain, since with two adopters
-the image about breaks even. The storage domain chooses the
-interpreter over BeamAsm, the default of
-[design-runtime.md](design-runtime.md#beamasm) for an ordinary domain,
-because BeamAsm compiles every module it loads, which slows a boot of
-several runtimes on one CPU. The network domain runs BeamAsm, for bulk
-TCP ([design-runtime.md](design-runtime.md#who-may-make-code)), so it
-does not adopt the image; BeamAsm's memory cost at rest is
-only about 0.4 MB (the medium boot cell's `DlJitExtra`). An app whose
+the image about breaks even. The storage and network domains run
+BeamAsm, the default of [design-runtime.md](design-runtime.md#beamasm)
+for an ordinary domain, the storage domain for the time of a synced
+write and the network domain for bulk TCP
+([design-runtime.md](design-runtime.md#who-may-make-code)), so neither
+adopts the image. BeamAsm's memory cost at rest is about 0.4 MB for the
+medium boot cell's domain (`DlJitExtra`) and 3 to 3.75 MiB of the
+root's pool for the storage domain, which loads about 180 modules
+(`~/erxos-history/bench-investigations/2026-12-16-storage-jit/`). An app whose
 declaration says `runtime jit` gives up its share for BeamAsm's speed,
 so its session holds an estimated 5.5 to 7.5 MB more of its own budget, with the code it loads, than
 the same app adopting the image. If sessions use
