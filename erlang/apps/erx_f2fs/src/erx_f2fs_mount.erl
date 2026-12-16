@@ -112,7 +112,7 @@ pack's blocks of 1020 numbers each, is bounded by the format and not
 admitted.
 """.
 
--export([mount/3, root/2, walk_blocks/0, offered/1, admit_replay/3]).
+-export([mount/3, root/2, walk_blocks/0, offered/1, admit_tables/4, admit_replay/3]).
 -export_type([blocks/0, mounted/0, mode/0, failure/0]).
 
 -include("generated/erx_abi.hrl").
@@ -554,7 +554,27 @@ admit_sit(Super, Allowance) ->
 %% The SIT and the masks of retired nids a mount of Mode keeps, within
 %% Allowance, as admit_sit/2 fails.
 admit_masks(Super, Mode, Checkpoint, Allowance) ->
-    admit(tables(Super, Mode, Checkpoint, []), Allowance, tables).
+    case admit_tables(Super, Mode, Checkpoint, Allowance) of
+        ok -> ok;
+        {error, Failure} -> fail(Failure)
+    end.
+
+-doc """
+Whether a mount of Mode holds the tables of the volume Super and
+Checkpoint describe within Allowance, before any chain: the SIT and the
+retired nids' masks (docs/design-f2fs.md, "The mount's allowance"). ok,
+or {error, {allowance, {tables, Bytes}}} naming what they would hold. A
+mount asks it once the SIT check has confirmed valid_node_count, and the
+format asks it of the volume it would write (erx_f2fs_format:admitted/2),
+so the format never writes a volume this mount refuses.
+""".
+-spec admit_tables(erx_f2fs_codec:superblock(), mode(), erx_f2fs_codec:checkpoint(), non_neg_integer()) ->
+          ok | {error, {allowance, {tables, non_neg_integer()}}}.
+admit_tables(Super, Mode, Checkpoint, Allowance) ->
+    case tables(Super, Mode, Checkpoint, []) of
+        Bytes when Bytes =< Allowance -> ok;
+        Bytes -> {error, {allowance, {tables, Bytes}}}
+    end.
 
 -doc """
 Whether Mounted, as mount/3 answered it, holds within Allowance once

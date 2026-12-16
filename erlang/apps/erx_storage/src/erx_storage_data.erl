@@ -336,13 +336,25 @@ volume({error, Errno}) -> refused(Errno).
 
 %% The format of Window, the whole of it, with a version, UUID and times of its
 %% own, so every card's volume differs (docs/design-storage.md, "Formatting").
+%% A partition whose volume the mount's allowance would refuse is refused
+%% before the format's first write, with an error line naming its size and
+%% the largest the allowance admits, and the mount step fails, as a mount
+%% that fails does.
 formatted(Window) ->
     Began = erlang:monotonic_time(millisecond),
-    Options = #{start => ?ERX_MEDIUM_DATA_START, version => rand:uniform(1 bsl 30) * 2 - 1,
+    Options = #{start => ?ERX_MEDIUM_DATA_START, allowance => ?ALLOWANCE, version => rand:uniform(1 bsl 30) * 2 - 1,
                 uuid => rand:bytes(16), time => os:system_time(second)},
-    ok = step(erx_f2fs:format(Window, Options)),
-    logger:notice("storage: data partition formatted in ~.1f s",
-                  [(erlang:monotonic_time(millisecond) - Began) / 1000]).
+    case erx_f2fs:format(Window, Options) of
+        ok ->
+            logger:notice("storage: data partition formatted in ~.1f s",
+                          [(erlang:monotonic_time(millisecond) - Began) / 1000]);
+        {error, {allowance, #{sectors := Sectors, largest := Largest}}} = Refused ->
+            logger:error("storage: data partition of ~b MiB is larger than /data supports, ~b MiB at most; "
+                         "not formatted, nothing written", [Sectors div ?MIB_SECTORS, Largest div ?MIB_SECTORS]),
+            step(Refused);
+        Failed ->
+            step(Failed)
+    end.
 
 %% The flag cleared once the volume has mounted; a clear that fails ends the
 %% volume, whose window stays fresh, so the domain's restart asks again.

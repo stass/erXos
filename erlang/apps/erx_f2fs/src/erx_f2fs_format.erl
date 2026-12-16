@@ -45,7 +45,7 @@ partition stays fresh, its block 0 the stamp, until the format is whole
 (docs/design-storage.md, "The first boot").
 """.
 
--export([plan/2]).
+-export([plan/2, admitted/2, largest/2]).
 -export_type([geometry/0, options/0, plan/0, failure/0]).
 
 -include("generated/erx_abi.hrl").
@@ -101,9 +101,14 @@ partition and its 4096 bytes; a phase starts only after the flush that
 ends the one before it.
 """.
 -type plan() :: [[{non_neg_integer(), binary()}]].
--doc "What the format refuses: a geometry or an option, by its name.".
+-doc """
+What the format refuses: a geometry or an option, by its name, or a
+partition whose volume's tables pass the mount's allowance, with its
+length and the largest that allowance admits at its start, in sectors.
+""".
 -type failure() :: {geometry, start | too_small | too_large} |
-                   {options, version | uuid | time}.
+                   {options, version | uuid | time} |
+                   {allowance, #{sectors := non_neg_integer(), largest := non_neg_integer()}}.
 
 -doc "The plan of a volume on Geometry with Options, or what it refuses.".
 -spec plan(geometry(), options()) -> {ok, plan()} | {error, failure()}.
@@ -124,6 +129,69 @@ plan(Geometry, Options) ->
         throw:{?MODULE, Failure} -> {error, Failure}
     end.
 
+-doc """
+Whether a mount within Allowance bytes admits the volume plan/2 makes on
+Geometry (docs/design-f2fs.md, "The mount's allowance"): ok, or what the
+format refuses, the geometry's failures included. The mount's own
+admission decides it (erx_f2fs_mount:admit_tables/4), of the volume's
+superblock and checkpoint, so a volume this admits mounts and one it
+refuses would not; erx_f2fs:format/2 asks it before its first write.
+""".
+-spec admitted(geometry(), non_neg_integer()) -> ok | {error, failure()}.
+admitted(#{start := Start, sectors := Sectors} = Geometry, Allowance) ->
+    try
+        case fits(layout(Geometry), Allowance) of
+            true -> ok;
+            false -> {error, {allowance, #{sectors => Sectors, largest => largest(Start, Allowance)}}}
+        end
+    catch
+        throw:{?MODULE, Failure} -> {error, Failure}
+    end.
+
+-doc """
+The longest partition from sector Start, a block boundary, in sectors and
+whole blocks, whose volume a mount within Allowance bytes admits, or 0
+when it admits none: the main area counts whole segments, so it is one
+block short of the first segment the mount refuses. The tables grow with
+the main area, and the main area with the partition but for the few
+segments where the SIT or SSA area grows, so admission falls once as the
+partition grows, and halving finds where. A partition too small to
+format counts as admitted, so the search starts from no segments.
+""".
+-spec largest(non_neg_integer(), non_neg_integer()) -> non_neg_integer().
+largest(Start, Allowance) ->
+    Sectors = fun(Segments) -> (segment0(Start) + Segments * ?BLOCKS_PER_SEG) * ?SECTORS_PER_BLOCK end,
+    Admits = fun(Segments) ->
+                     try fits(layout(#{start => Start, sectors => Sectors(Segments)}), Allowance)
+                     catch throw:{?MODULE, {geometry, too_small}} -> true
+                     end
+             end,
+    Last = case Admits(?ERX_F2FS_SEGMENT_COUNT_MAX) of
+               true -> ?ERX_F2FS_SEGMENT_COUNT_MAX;
+               false -> boundary(Admits, 0, ?ERX_F2FS_SEGMENT_COUNT_MAX)
+           end,
+    try layout(#{start => Start, sectors => Sectors(Last)}) of
+        _Layout -> Sectors(Last + 1) - ?SECTORS_PER_BLOCK
+    catch
+        throw:{?MODULE, {geometry, too_small}} -> 0
+    end.
+
+%% The last of Low..High that Admits admits, given that it admits Low and
+%% refuses High.
+boundary(_Admits, Low, High) when High =:= Low + 1 -> Low;
+boundary(Admits, Low, High) ->
+    Middle = (Low + High) div 2,
+    case Admits(Middle) of
+        true -> boundary(Admits, Middle, High);
+        false -> boundary(Admits, Low, Middle)
+    end.
+
+%% Whether a read-write mount within Allowance admits the tables of the
+%% volume on Layout, from the superblock and checkpoint header the plan
+%% writes; the UUID is not counted.
+fits(Layout, Allowance) ->
+    erx_f2fs_mount:admit_tables(superblock(Layout, <<0:128>>), read_write, header(Layout), Allowance) =:= ok.
+
 %%% The options and the layout
 
 options(#{version := Version, uuid := Uuid, time := Time} = Options) ->
@@ -141,9 +209,8 @@ options(#{}) ->
 %% the device ([F 16]).
 layout(#{start := Start, sectors := Sectors}) ->
     require(Start rem ?SECTORS_PER_BLOCK =:= 0, {geometry, start}),
-    First = Start div ?SECTORS_PER_BLOCK,
     Blocks = Sectors div ?SECTORS_PER_BLOCK,
-    Segment0 = ceil_to(First + ?SUPER_BLOCKS, ?BLOCKS_PER_SEG) - First,
+    Segment0 = segment0(Start),
     Segments = max(0, Blocks - Segment0) div ?BLOCKS_PER_SEG,
     Sit = 2 * ceil_div(ceil_div(Segments, ?ERX_F2FS_SIT_ENTRIES_PER_BLOCK), ?BLOCKS_PER_SEG),
     require(Segments =< ?ERX_F2FS_SEGMENT_COUNT_MAX, {geometry, too_large}),
@@ -200,6 +267,12 @@ superblock(#{blocks := Blocks, segment0 := Segment0, segments := Segments,
           root_ino => ?ERX_F2FS_ROOT_INO, node_ino => ?ERX_F2FS_NODE_INO,
           meta_ino => ?ERX_F2FS_META_INO, uuid => Uuid, feature => ?FEATURES}.
 
+%% Segment 0's block in a partition from sector Start, the first absolute
+%% segment boundary of the medium past the superblock copies.
+segment0(Start) ->
+    First = Start div ?SECTORS_PER_BLOCK,
+    ceil_to(First + ?SUPER_BLOCKS, ?BLOCKS_PER_SEG) - First.
+
 %% The tables' first copies: SIT blocks of the logs' entries, then zeros;
 %% NAT block 0 with the reserved nids and the root, then zeros.
 tables(#{sit := Sit, nat := Nat} = Layout, Super, Zero) ->
@@ -237,19 +310,28 @@ sit_entry(Type) ->
 %% and the header's copy; and pack 2, the same pack at version 0, as
 %% mkfs.f2fs writes it ([T 28]), so both packs pass the checksum checks and a
 %% mount takes pack 1, the later.
-checkpoint(#{main := Main, sit := Sit, nat := Nat, overprovision := Overprovision},
-           #{cp_blkaddr := Pack1} = Super, Version) ->
-    Logs = fun(First) -> [log_segment(Type) || Type <- lists:seq(First, First + 2)]
-                             ++ lists:duplicate(5, ?UNUSED_LOG) end,
-    %% The warm logs have written one block each, the others none.
-    Offsets = [0, 1, 0, 0, 0, 0, 0, 0],
+checkpoint(Layout, #{cp_blkaddr := Pack1} = Super, Version) ->
     Summaries = [#{nid => ?ERX_F2FS_ROOT_INO, version => 0, ofs_in_node => 0}],
     Pack = [summary([], ?DATA_SUMMARY), summary(Summaries, ?DATA_SUMMARY),
             summary([], ?DATA_SUMMARY),
             summary([], ?NODE_SUMMARY), summary(Summaries, ?NODE_SUMMARY),
             summary([], ?NODE_SUMMARY)],
+    Header = header(Layout),
+    Placed = fun(Start, PackVersion) ->
+                     Blocks = erx_f2fs_codec:encode_pack(
+                                Super, Header#{checkpoint_ver => PackVersion}, [], Pack),
+                     lists:enumerate(Start, Blocks)
+             end,
+    Placed(Pack1, Version) ++ Placed(Pack1 + ?BLOCKS_PER_SEG, 0).
+
+%% The packs' header, but for its version.
+header(#{main := Main, sit := Sit, nat := Nat, overprovision := Overprovision}) ->
+    Logs = fun(First) -> [log_segment(Type) || Type <- lists:seq(First, First + 2)]
+                             ++ lists:duplicate(5, ?UNUSED_LOG) end,
+    %% The warm logs have written one block each, the others none.
+    Offsets = [0, 1, 0, 0, 0, 0, 0, 0],
     Fields = erx_abi_packed:decode(erx_f2fs_checkpoint, <<0:(?ERX_F2FS_CHECKPOINT_SIZE * 8)>>),
-    Header = Fields#{user_block_count => (Main - Overprovision) * ?BLOCKS_PER_SEG,
+    Fields#{user_block_count => (Main - Overprovision) * ?BLOCKS_PER_SEG,
                      valid_block_count => 2,
                      rsvd_segment_count => ?RESERVED_SECTIONS,
                      overprov_segment_count => Overprovision,
@@ -263,13 +345,7 @@ checkpoint(#{main := Main, sit := Sit, nat := Nat, overprovision := Overprovisio
                      next_free_nid => ?ERX_F2FS_ROOT_INO + 1,
                      checksum_offset => ?BLOCK_SIZE - 4,
                      sit_version_bitmap => zero_bitmap(Sit),
-                     nat_version_bitmap => zero_bitmap(Nat)},
-    Placed = fun(Start, PackVersion) ->
-                     Blocks = erx_f2fs_codec:encode_pack(
-                                Super, Header#{checkpoint_ver => PackVersion}, [], Pack),
-                     lists:enumerate(Start, Blocks)
-             end,
-    Placed(Pack1, Version) ++ Placed(Pack1 + ?BLOCKS_PER_SEG, 0).
+                     nat_version_bitmap => zero_bitmap(Nat)}.
 
 summary(Entries, Type) ->
     Free = #{nid => 0, version => 0, ofs_in_node => 0},

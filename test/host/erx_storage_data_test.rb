@@ -13,6 +13,7 @@ class ErxStorageDataTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   LAYOUT = 'erlang/apps/erx_storage/src/erx_storage_data.erl'
   F2FS = 'erlang/apps/erx_f2fs/src/erx_f2fs.erl'
+  FORMAT = 'erlang/apps/erx_f2fs/src/erx_f2fs_format.erl'
   VOLUME = 'erlang/apps/erx_f2fs/src/erx_f2fs_volume.erl'
   GRANTS = 'erlang/apps/erx_files/src/erx_fs_grants.erl'
   REQUEST = 'erlang/apps/erx_f2fs/src/erx_f2fs_request.erl'
@@ -177,6 +178,15 @@ class ErxStorageDataTest < Minitest::Test
              anchor: "        none ->\n            case erx_blk_window:flush(Window) of",
              replacement: "        none ->\n            case ok of",
              caught_by: 'a_fresh_partition_is_formatted_mounted_and_laid_out_once_test'),
+    Seed.new(fault: 'the format asking no admission, so a partition past the allowance is formatted and never mounts',
+             source: F2FS,
+             anchor: "            case erx_f2fs_format:admitted(Geometry, Allowance) of\n",
+             replacement: "            case begin _ = Allowance, ok end of\n",
+             caught_by: 'a_fresh_partition_past_the_allowance_is_refused_unwritten_test'),
+    Seed.new(fault: 'the largest partition the format names one segment past what the mount admits', source: FORMAT,
+             anchor: 'boundary(_Admits, Low, High) when High =:= Low + 1 -> Low;',
+             replacement: 'boundary(_Admits, Low, High) when High =:= Low + 1 -> High;',
+             caught_by: 'the_allowance_boundary_is_the_mounts_test_'),
     Seed.new(fault: "the data window asked for in the volume's start", source: LAYOUT,
              anchor: "    proc_lib:init_ack(Parent, {ok, self()}),\n    mounted(whereis(?NAME), erx_blk_service:window(data)).\n",
              replacement: "    Window = erx_blk_service:window(data),\n    proc_lib:init_ack(Parent, {ok, self()}),\n" \

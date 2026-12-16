@@ -2699,7 +2699,16 @@ corrupt volume never comes back as an empty `/data`. A volume is made in
 one place, the storage domain's mount step, and in two cases only: on a
 partition whose fresh flag the medium carries, and on the data partition
 under the recovery option `erx.data=format`
-([The first boot](#the-first-boot)).
+([The first boot](#the-first-boot)). A partition whose volume the
+mount's allowance would refuse is not formatted: the format asks the
+mount's own admission before its first write
+([design-f2fs.md](design-f2fs.md#formatting-a-volume)), and the mount
+step logs `storage: data partition of N MiB is larger than /data
+supports, L MiB at most; not formatted, nothing written` and fails as a
+mount that fails does, so the partition stays fresh and the storage
+domain is started again at its paced rate. At the storage domain's
+allowance that is a data partition past about 102 GiB, a card of
+128 GB or more once growth has given the partition the card's end.
 
 ### The first boot
 

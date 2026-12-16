@@ -34,8 +34,8 @@ class ErxF2fsFormatTest < Minitest::Test
 
   SEEDS = [
     Seed.new(fault: "segment 0 on a segment boundary of the partition, not of the medium",
-             anchor: '    Segment0 = ceil_to(First + ?SUPER_BLOCKS, ?BLOCKS_PER_SEG) - First,',
-             replacement: '    Segment0 = ceil_to(?SUPER_BLOCKS, ?BLOCKS_PER_SEG),',
+             anchor: '    ceil_to(First + ?SUPER_BLOCKS, ?BLOCKS_PER_SEG) - First.',
+             replacement: '    ceil_to(?SUPER_BLOCKS, ?BLOCKS_PER_SEG) + 0 * First.',
              failure: VALID),
     Seed.new(fault: 'two logs sharing a section',
              anchor: 'log_segment(Type) -> Type.',

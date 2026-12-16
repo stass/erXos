@@ -27,6 +27,7 @@
 -define(RDWR, {file, 8#644, ?ERX_P9_O_RDWR}).
 -define(BLOCK, 4096).
 -define(SECTOR, 512).
+-define(MIB_SECTORS, ((1 bsl 20) div ?SECTOR)).
 -define(DIRECTORY, {directory, 8#755, self()}).
 %% The data facet row's grant heap, in words (config/manifest/development.txt, facet data).
 -define(DATA_HEAP_WORDS, 262144).
@@ -137,9 +138,77 @@ a_fresh_partition_is_formatted_mounted_and_laid_out_once_test() ->
 a_large_fresh_partition_formats_and_mounts_test_() ->
     [{lists:flatten(io_lib:format("~b GiB", [GiB])), fun() -> partition_mounts(GiB) end} || GiB <- ?CARD_GIB].
 
+%% A fresh data partition whose volume the mount's allowance would refuse, a
+%% 128 GiB card's, is refused before the format's first write: the mount step
+%% answers the partition's length and the largest the allowance admits, both
+%% in sectors, and logs one error line naming both, the window holds no write
+%% and keeps its flag, so the partition stays fresh, and the largest lies
+%% between the 64 GiB that mounts and the partition.
+a_fresh_partition_past_the_allowance_is_refused_unwritten_test() ->
+    Sectors = 128 * (1 bsl 30) div ?SECTOR,
+    {Sectors, Largest} = refused_unwritten(Sectors),
+    ?assert(Largest > 64 * (1 bsl 30) div ?SECTOR),
+    ?assert(Largest < Sectors).
+
+%% The allowance's boundary, where the format's admission and the mount's
+%% must agree: the largest partition the refusal names formats and mounts,
+%% and one block more, a whole segment more of the main area, is refused
+%% unwritten.
+the_allowance_boundary_is_the_mounts_test_() ->
+    {timeout, 300,
+     fun() ->
+             {_, Largest} = refused_unwritten(128 * (1 bsl 30) div ?SECTOR),
+             partition_mounts_blocks(Largest * ?SECTOR div ?BLOCK),
+             Over = Largest + ?BLOCK div ?SECTOR,
+             ?assertEqual({Over, Largest}, refused_unwritten(Over))
+     end}.
+
+%% A volume formatted elsewhere, as plan/2 makes one without the format's
+%% admission, on a partition past the allowance fails its mount with enomem,
+%% writing nothing, and one error line names its size, what its tables need,
+%% the allowance and the largest partition the mount takes, the one the
+%% format's refusal names.
+a_volume_past_the_allowance_fails_its_mount_by_name_test_() ->
+    {timeout, 120,
+     fun() ->
+             Sectors = 128 * (1 bsl 30) div ?SECTOR,
+             {_, Largest} = refused_unwritten(Sectors),
+             {ok, Phases} = erx_f2fs_format:plan(#{start => ?ERX_MEDIUM_DATA_START, sectors => Sectors},
+                                                 #{version => 1, uuid => <<0:128>>, time => 0}),
+             Window = window({Sectors * ?SECTOR div ?BLOCK, maps:from_list(lists:append(Phases))},
+                             #{flag => false, failing => false}),
+             ?assertEqual({error, enomem},
+                          logged(Window, fun() -> erx_storage_data:mount(Window, read_write, none) end, [error])),
+             [{logged, Line}] = journal(Window),
+             Named = fun(Format, Args) -> lists:flatten(io_lib:format(Format, Args)) end,
+             ?assert(lists:prefix(Named("f2fs: a volume of ~b MiB needs ", [Sectors div ?MIB_SECTORS]), Line)),
+             ?assertNotEqual(nomatch, string:find(Line, "bytes for its tables, past the mount's allowance of ")),
+             ?assert(lists:suffix(Named(" bytes; this mount takes partitions of at most ~b MiB as erXos formats them",
+                                        [Largest div ?MIB_SECTORS]), Line)),
+             unlink(Window),
+             exit(Window, kill)
+     end}.
+
+%% The mount step's refusal of a fresh partition of Sectors past the allowance,
+%% {Sectors, Largest}, once it is confirmed that its one error line reached the
+%% log and nothing reached the window.
+refused_unwritten(Sectors) ->
+    Window = window({Sectors * ?SECTOR div ?BLOCK, stamped()}, #{flag => true, failing => false}),
+    {error, {allowance, #{sectors := Answered, largest := Largest}}} =
+        logged(Window, fun() -> erx_storage_data:mount(Window, read_write, none) end, [error]),
+    Line = lists:flatten(io_lib:format("storage: data partition of ~b MiB is larger than /data supports, "
+                                       "~b MiB at most; not formatted, nothing written",
+                                       [Answered div ?MIB_SECTORS, Largest div ?MIB_SECTORS])),
+    ?assertEqual([{logged, Line}], journal(Window)),
+    unlink(Window),
+    exit(Window, kill),
+    {Answered, Largest}.
+
 %% The window, which keeps every block the format wrote, is ended with the case.
-partition_mounts(GiB) ->
-    Window = window({GiB * (1 bsl 30) div ?BLOCK, stamped()}, #{flag => true, failing => false}),
+partition_mounts(GiB) -> partition_mounts_blocks(GiB * (1 bsl 30) div ?BLOCK).
+
+partition_mounts_blocks(Blocks) ->
+    Window = window({Blocks, stamped()}, #{flag => true, failing => false}),
     {ok, Volume} = volume_mount(Window, read_write, none),
     ok = erx_f2fs_volume:unmount(Volume),
     unlink(Window),
@@ -761,18 +830,24 @@ window_loop({Partition, Blocks} = Medium, {Role, Flag, Rule, Probe}, Failing, Jo
             window_loop(Medium, {Role, Flag, Rule, Probe}, Failing, [{logged, Line} | Journal])
     end.
 
-%% The logger handler logged/2 installs: each warning the mount step logs,
-%% journalled by the window in its order among the requests, since a handler
-%% runs in the logging process, the one that sends the window its requests.
+%% The logger handler logged/3 installs: each line of a level it names that the
+%% mount step logs, journalled by the window in its order among the requests,
+%% since a handler runs in the logging process, the one that sends the window
+%% its requests.
 -doc false.
-log(#{level := warning, msg := {Format, Args}}, #{config := #{window := Window}}) ->
-    Window ! {logged, lists:flatten(io_lib:format(Format, Args))};
+log(#{level := Level, msg := {Format, Args}}, #{config := #{window := Window, levels := Levels}}) ->
+    case lists:member(Level, Levels) of
+        true -> Window ! {logged, lists:flatten(io_lib:format(Format, Args))};
+        false -> ok
+    end;
 log(_Event, _Config) ->
     ok.
 
 %% Fun's answer, with every warning logged meanwhile journalled by Window.
-logged(Window, Fun) ->
-    ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{window => Window}}),
+logged(Window, Fun) -> logged(Window, Fun, [warning]).
+
+logged(Window, Fun, Levels) ->
+    ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{window => Window, levels => Levels}}),
     try Fun() after ok = logger:remove_handler(?MODULE) end.
 
 journal(Window) -> gen_server:call(Window, journal).

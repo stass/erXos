@@ -1,18 +1,18 @@
-item(id: :storage_mount_allowance, title: "storage, the mount's allowance", severity: :medium) {
+item(id: :storage_mount_allowance, title: "storage, /data on a partition past the mount's allowance", severity: :medium) {
   body(text: """
     storage, the mount's allowance (`erx_storage_data`, `?ALLOWANCE`): a fixed 8 MiB, against which the mount
-    admits the SIT at 160 bytes a main segment, beside the retired nids' masks. The largest fresh data
-    partition that formats and then mounts is 105,309 MiB, about 102.8 GiB: `erx_storage_data_tests`'
-    fresh-card case, checked in at 64 GiB (`?CARD_GIB`), answered `{error, enomem}` at 128, 256, 512 and
-    1,024 GiB when that list was widened to them. Partition growth
-    gives the data window the card's end, so on a card of 128 GB or more the first boot formats the
-    partition, every mount then fails with `enomem`, and the partition is no longer fresh, so no later boot
-    formats it again. The format's own memory is not the limit: it holds its plan and one request, and the
-    plan stops growing at 52,792 MiB (`the_format_holds_its_plan_and_one_request_test_`, design-f2fs.md).
-    Either derive the allowance from the window's length, or, the cheap variant that fails safe, refuse before the format's first write a geometry whose
-    SIT the allowance cannot cover, with a log line naming the allowance and the partition's size, so the
-    card stays fresh and the boot says why `/data` is absent. Settled when the fresh-card case formats and
-    mounts at 128, 256, 512 and 1,024 GiB, or refuses each before any write.
+    admits the SIT at 160 bytes a main segment, beside the retired nids' masks. The largest data partition it
+    admits, on a 2 MiB boundary, is 105,309 MiB, about 102.8 GiB; a card of 128 GB or more, whose data
+    partition growth gives the card's end, has no `/data`. The format refuses such a partition before its first
+    write (`erx_f2fs_format:admitted/2`, which asks the mount's own `erx_f2fs_mount:admit_tables/4`), logs
+    `storage: data partition of N MiB is larger than /data supports, L MiB at most`, and fails the mount step,
+    so the partition stays fresh and the storage domain restarts at its paced rate; a volume made elsewhere on
+    such a partition fails its mount with `enomem` and a line naming its size, its tables, the allowance and
+    the largest. What remains is supporting those cards: derive the allowance from the window's length within
+    the storage domain's memory grant, or keep the SIT on the medium and page it, as the design chooses. The
+    format's own memory is not the limit: it holds its plan and one request, and the plan stops growing at
+    52,792 MiB (`the_format_holds_its_plan_and_one_request_test_`, design-f2fs.md). Settled when
+    `erx_storage_data_tests`' fresh-card case formats and mounts at 128, 256, 512 and 1,024 GiB.
     """).
   see(target: "docs/design-f2fs.md").
   see(target: "erlang/apps/erx_storage/src/erx_storage_data.erl").

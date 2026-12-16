@@ -267,7 +267,7 @@ binary_bytes(Pid) ->
 %% reaches the device, and flush, in the order the device served them.
 formatted(#{start := Start, sectors := Sectors}, Sizing) ->
     Parent = self(),
-    Options = maps:merge(options(), #{start => Start}),
+    Options = maps:merge(options(), #{start => Start, allowance => ?ALLOWANCE}),
     Formatter = spawn_link(fun() -> receive {format, Window} -> Parent ! {formatted, erx_f2fs:format(Window, Options)} end end),
     Device = spawn_link(fun() -> counted(Formatter, []) end),
     {ok, Window} = erx_blk_window:start_link({data, 0, Sectors}, Device, Sizing),

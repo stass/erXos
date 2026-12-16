@@ -122,7 +122,8 @@ your terminal; it forwards no SSH port.
 
 ## On a Raspberry Pi 4, from the published card
 
-You need a 4 GB Raspberry Pi 4 Model B, a microSD card of at least 1 GB,
+You need a 4 GB Raspberry Pi 4 Model B, a microSD card of at least 1 GB
+(cards above about 100 GiB are not supported for `/data` yet),
 a 3.3 V USB-serial adapter for the console, an Ethernet cable to a network
 with a DHCP server and, for the kiosk, a screen on the HDMI0 port. The
 [Raspberry Pi 4 guide](raspberry-pi-4.md#what-you-need) has the console

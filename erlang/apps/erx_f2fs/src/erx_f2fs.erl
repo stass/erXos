@@ -62,26 +62,33 @@ starts the volume (docs/design-storage.md, "The first boot").
 Formats Window with a new volume (docs/design-f2fs.md, "Formatting a volume"):
 erx_f2fs_format:plan/2's phases for a partition of the window's length whose
 first sector on the medium is Options' start, with Options' version, UUID and
-time. Each phase's blocks are written in order, contiguous ones as one
+time. Before anything is written, a partition whose volume a mount within
+Options' allowance, the one the caller mounts it with, would refuse is
+refused (erx_f2fs_format:admitted/2), and the window keeps every block.
+Each phase's blocks are written in order, contiguous ones as one
 request of at most the window's max_sectors, then flushed, and the next
 phase starts only once that flush is answered, so the superblock's first
 copy, the last write, reaches the medium only after everything it
 describes. ok, the plan's refusal, or eio for a window whose info, a write
 or a flush failed, which stops the format there.
 """.
--spec format(pid(), #{start := non_neg_integer(), version := pos_integer(), uuid := <<_:128>>,
-                      time := non_neg_integer()}) ->
+-spec format(pid(), #{start := non_neg_integer(), allowance := non_neg_integer(), version := pos_integer(),
+                      uuid := <<_:128>>, time := non_neg_integer()}) ->
           ok | {error, eio | erx_f2fs_format:failure()}.
-format(Window, #{start := Start} = Options) ->
+format(Window, #{start := Start, allowance := Allowance} = Options) ->
     case erx_blk_window:info(Window) of
         {ok, #{sectors := Sectors, max_sectors := Max}} when is_integer(Max), Max >= ?SECTORS_PER_BLOCK ->
-            case erx_f2fs_format:plan(#{start => Start, sectors => Sectors}, maps:remove(start, Options)) of
-                {ok, Phases} -> phases_written(Phases, Window, Max div ?SECTORS_PER_BLOCK);
+            Geometry = #{start => Start, sectors => Sectors},
+            case erx_f2fs_format:admitted(Geometry, Allowance) of
+                ok -> planned(erx_f2fs_format:plan(Geometry, maps:without([start, allowance], Options)), Window, Max);
                 {error, _} = Refused -> Refused
             end;
         _Failed ->
             {error, eio}
     end.
+
+planned({ok, Phases}, Window, Max) -> phases_written(Phases, Window, Max div ?SECTORS_PER_BLOCK);
+planned({error, _} = Refused, _Window, _Max) -> Refused.
 
 phases_written([], _Window, _Max) ->
     ok;

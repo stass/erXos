@@ -145,6 +145,7 @@ counter that can draw no more fails the mount, or refuses the step, eio.
 %% The window's sector.
 -define(SECTOR_SIZE, 512).
 -define(SECTORS_PER_BLOCK, (?BLOCK_SIZE div ?SECTOR_SIZE)).
+-define(MIB_SECTORS, ((1 bsl 20) div ?SECTOR_SIZE)).
 -doc """
 Starts the volume, linked to the caller, pending: its tree's owner, which
 takes grants as rows and holds their records until the mount hands it the
@@ -280,6 +281,14 @@ mounted({Window, Allowance, Shares, Mode, Period}) ->
                         {error, eio} ->
                             {error, eio}
                     end;
+                {{error, {allowance, {tables, Bytes}} = Failure}, _Effects} ->
+                    %% The admission the format asks too
+                    %% (erx_f2fs_mount:admit_tables/4): a partition larger than
+                    %% the allowance mounts, said in its terms.
+                    logger:error("f2fs: a volume of ~b MiB needs ~b bytes for its tables, past the mount's allowance of "
+                                 "~b bytes; this mount takes partitions of at most ~b MiB as erXos formats them",
+                                 [Sectors div ?MIB_SECTORS, Bytes, Allowance, erx_f2fs_format:largest(0, Allowance) div ?MIB_SECTORS]),
+                    {error, {refused, errno(Failure)}};
                 {{error, _Failure} = Refused, _Effects} ->
                     %% The mount reader's verdict, the one shape a start
                     %% answers for it (start_link/2).
@@ -446,7 +455,7 @@ read_only_from(#{volume := #{checkpoint := Mounted}} = State, #{core := Core} = 
 
 %% Why a mount failed, its errno (errno/1), logged once.
 refused({error, {allowance, _} = Failure}) ->
-    logger:error("f2fs: the mount's tables pass its allowance: ~0p", [Failure]),
+    logger:error("f2fs: the mount passes its allowance: ~0p", [Failure]),
     errno(Failure);
 refused({error, {walk, long} = Failure}) ->
     logger:error("f2fs: the volume holds more than ~b matching node blocks after its checkpoint; mount it once "

@@ -2061,6 +2061,11 @@ storage domain's grant is sized to cover the SIT and the masks of each
 partition it mounts and a chain erXos writes, whose footprint and replayed nodes the
 epoch's charge bounds ([The room rule](#the-room-rule)), so only a Linux
 chain, or a medium larger than the grant was sized for, meets the bound.
+The format refuses a medium that large before its first write
+([Formatting a volume](#formatting-a-volume)); a volume made elsewhere
+on one fails its mount with `enomem` and a log line naming the
+partition's size, what its tables need, the allowance and the largest
+partition the mount takes.
 
 ### The walk
 
@@ -2806,7 +2811,17 @@ clean room's facts too.
   sections at a start on a 2 MiB boundary, 28 segments with the superblocks
   and the metadata, 56 MiB. The vault's 64 MiB and
   the data partition's 128 MiB at least ([abi/medium.txt](../abi/medium.txt))
-  are above it.
+  are above it. The largest is the one whose volume the mount's
+  allowance admits ([Mount](#mount)): `format/2` takes the allowance the
+  caller mounts with and refuses, before its first write, a partition
+  whose volume's tables pass it, naming the partition's length and the
+  largest admitted. `erx_f2fs_format:admitted/2` decides it by asking
+  the mount's own admission, `erx_f2fs_mount:admit_tables/4`, of the
+  superblock and checkpoint the plan writes, and `largest/2` finds the
+  largest length by halving over that same admission, so the limit is
+  derived, never a constant, and the format and the mount cannot
+  disagree. At the storage domain's 8 MiB allowance it is 105,309 MiB
+  on a partition that starts on a 2 MiB boundary.
 * **Contents.** Features `EXTRA_ATTR`, `INODE_CHKSUM` and `SB_CHKSUM`;
   the root directory, nid 3, in the warm node log's first block and its
   dentry block, `.` and `..`, in the warm data log's, the two logs erXos
