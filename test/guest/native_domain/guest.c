@@ -212,18 +212,21 @@ say_count(const char *name, uint64_t value)
  * The guest's one configured row (docs/design-system.md, property 21), on which
  * every ERTS and BeamAsm case runs, since a request runs the view's
  * interpreter_runtime, the stand-in program (library_up). Each such case's
- * builder makes a spec whose origin names the row, and domain_run writes the row
- * from it (row_put), with its image derived from the guest's one jit line as the
- * manifest check derives a configured domain's: the BeamAsm image for the domain
- * the line names, JIT_LINE, and the interpreter (ERTS) image for any other,
- * ERTS_NAME among them. One row, rewritten per case, keeps the principal's reserve
- * for its configured rows at one ERTS domain's memory once a row case has run
- * (zero before, as the row is empty), which leaves room for the requests after it.
- * The row's name and words are copies of its own, which outlive the view as a
+ * builder makes a spec that boots the ERTS release, which no request of the
+ * guest does (request_for gives the test release), and domain_run writes the
+ * row from it (row_put), with its image derived from the guest's one jit line
+ * as the manifest check derives a configured domain's: the BeamAsm image for
+ * the domain the line names, JIT_LINE, and the interpreter (ERTS) image for any
+ * other, ERTS_NAME among them. One row, rewritten per case, keeps the
+ * principal's reserve for its configured rows at one ERTS domain's memory once
+ * a row case has run (zero before, as the row is empty), which leaves room for
+ * the requests after it. The row's name and words are copies of its own, which outlive the view as a
  * manifest's strings do, whatever request_for writes next.
  */
 #define ERTS_NAME	"guest"
 #define JIT_LINE	"jit"
+/* guest_row's index in the view, its only row until case_given replaces the view. */
+#define GUEST_ROW	0
 _Static_assert(sizeof(ERTS_NAME) - 1 <= ERX_DOM_NAME_MAX && sizeof(JIT_LINE) - 1 <= ERX_DOM_NAME_MAX,
     "the row's names fit a domain's name");
 static erx_dom_configured_t guest_row;
@@ -248,7 +251,6 @@ static const erx_dom_spec_t *
 row_spec(const char *name)
 {
 	(void)request_for("erts", 0);
-	request.origin = (erx_dom_origin_t){ ERX_DOM_CONFIGURED, 0 };
 	request.name_len = (uint32_t)strlen(name);
 	memcpy(request.name, name, request.name_len);
 	request.release = erts_release;
@@ -2008,15 +2010,15 @@ crash_read(uint32_t id)
 
 /*
  * Creates the domain spec describes: the guest's configured row, written from
- * spec, when its origin names the row (row_spec), and a request otherwise.
+ * spec, when spec boots the ERTS release (row_spec), and a request otherwise.
  */
 static erx_status_t
 domain_create(const erx_dom_spec_t *spec, erx_dom_created_t *created, erx_dom_refusal_t *refusal)
 {
-	if (spec->origin.kind != ERX_DOM_CONFIGURED)
+	if (spec->release != erts_release)
 		return (erx_dom_lib_create(&lib, spec, NULL, 0, created, refusal));
 	row_put(spec);
-	return (erx_dom_lib_configured(&lib, spec->id, spec->origin.record, spec->domain_pid, created, refusal));
+	return (erx_dom_lib_configured(&lib, spec->id, GUEST_ROW, spec->domain_pid, created, refusal));
 }
 
 /*
@@ -2540,10 +2542,10 @@ case_request_jit(void)
 	bool planned;
 
 	row_put(jit_spec(jit_reload_args, sizeof(jit_reload_args)));
-	planned = erx_dom_plan_configured(&lib.view, request.id, 0, (erx_dom_pid_t){ 0 }, &plan) == ERX_OK &&
+	planned = erx_dom_plan_configured(&lib.view, request.id, GUEST_ROW, (erx_dom_pid_t){ 0 }, &plan) == ERX_OK &&
 	    plan.spec.runtime == jit_image && space_flags(&plan) == ERX_SPACE_JIT;
 	row_put(row_spec(ERTS_NAME));
-	planned = planned && erx_dom_plan_configured(&lib.view, request.id, 0, (erx_dom_pid_t){ 0 }, &plan) == ERX_OK &&
+	planned = planned && erx_dom_plan_configured(&lib.view, request.id, GUEST_ROW, (erx_dom_pid_t){ 0 }, &plan) == ERX_OK &&
 	    plan.spec.runtime == erts_image && space_flags(&plan) == 0;
 	say_case("row_jit_plan", planned);
 	(void)request_for("halt", 0);
