@@ -1,0 +1,15 @@
+item(id: :suite_manifests_registry, title: "suite_manifests_test lists the suites by hand, and the suites' machines are not derived from one registry", severity: :medium) {
+  body(text: """
+    suite_manifests_test names the QEMU suites whose manifests it admits by hand, so a suite that is
+    not a cell is missing from it: the wifi_virt, erl_bench, lockhold_bench and bench_g5 manifests are
+    not checked against their machines, and WifiVirt computes its machine inline. A registry of the
+    suites with their machines would make that list a derived fact, so a new suite is checked
+    without an edit of the test. Two smaller costs sit beside it: the Apps and BtDomain runners
+    build their manifests twice, about one second each, and `Manifest::Edit.root_memory`'s
+    `platform:` argument has only a test caller. Settled by a registry that the test, the runners and
+    the machine sizing all read, after which adding a suite needs no list edit.
+    """).
+  see(target: "docs/track/build/board_root_memory_declared_by_hand.dl").
+  see(target: "docs/track/build/test_machines_sized_by_hand_tools_lib.dl").
+  tag(name: :planned_feature).
+}

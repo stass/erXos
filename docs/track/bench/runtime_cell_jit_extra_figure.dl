@@ -1,0 +1,13 @@
+item(id: :runtime_cell_jit_extra_figure, title: "the kiosk runtime cell measures 13.1 MB of BeamAsm extra where design-packaging estimates 5.5 to 7.5 MB", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    The kiosk suite's runtime cell (`tools/lib/erx/app_cells.rb`) measured a `runtime jit` session
+    holding 13.1 MB more of the machine's free memory than the same app on the interpreter, against
+    design-packaging.md's estimate of 5.5 to 7.5 MB. The two may differ because the cell's first
+    session pays costs the second does not (first-start costs shared by both). Settled by splitting
+    those costs, or by running the two sessions in the opposite order, and then correcting the
+    estimate in design-packaging.md to the measured figure for the fixture's loaded code.
+    """).
+  see(target: "docs/design-packaging.md").
+  see(target: "docs/track/bench/bench_jit_extra_vs_dljitextra.dl").
+}

@@ -1,0 +1,12 @@
+item(id: :medium_sectors_max_derived, title: "abi/medium.txt writes medium_data_sectors_max by hand where it follows from two other facts", severity: :low) {
+  body(text: """
+    `medium_data_sectors_max` in abi/medium.txt (133,009,408) is the medium's end at 64 * 2^30
+    bytes, 134,217,728 sectors, less `medium_data_start`, and the file states that derivation in
+    its comment, but the value is written by hand. A change to `medium_data_start` leaves it
+    stale. The ABI generator derives the figure, or checks the written one against the two facts
+    and fails on a mismatch. Settled by that generator change with a test sample that moves only
+    `medium_data_start`.
+    """).
+  see(target: "docs/design-storage.md").
+  tag(name: :planned_feature).
+}

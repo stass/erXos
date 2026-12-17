@@ -1,0 +1,12 @@
+item(id: :g5_json_encode_jit_slower, title: "in G5 app sessions BeamAsm's json_encode runs at 0.74 of the interpreter's speed", severity: :medium) {
+  serves(criterion: "bench").
+  body(text: """
+    G5 measures the same workloads in sessions of the fixture apps `g5emu` and `g5jit` (HVF, 1 CPU,
+    run g5-hvf-20261216-78734). BeamAsm's speedup over the interpreter is 2.44 for sort, 2.71 for
+    json_decode and 2.27 for scan, but 0.74 for json_encode, where BeamAsm is slower than the
+    interpreter. Settled by splitting json_encode into measured parts (its binary building, its
+    escaping and its calls into the runtime) on both flavours and naming the part that runs slower
+    under BeamAsm.
+    """).
+  see(target: "docs/design-bench.md").
+}

@@ -1,0 +1,11 @@
+item(id: :runtime_cell_seeded_code_block, title: "no seeded fault shows that the kiosk runtime cell fails on a 32 MiB first code block", severity: :medium) {
+  serves(criterion: "bench").
+  body(text: """
+    `JIT_EXTRA_BOUND` in `tools/lib/erx/app_cells.rb` exists to fail the kiosk suite's runtime cell
+    when a `runtime jit` session takes 16 MiB or more beyond the same app on the interpreter, as a
+    first code block of 32 MiB or upstream's 64 MiB would cause (design-packaging.md names that
+    failure). No test plants it. Settled by seeding a 32 MiB first code block in the fixture's JIT
+    session and confirming the cell fails against the bound, then keeping that seed.
+    """).
+  see(target: "docs/design-packaging.md").
+}
