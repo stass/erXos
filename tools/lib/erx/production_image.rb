@@ -352,15 +352,16 @@ module Erx
       def self.qemu_model(platform) = of_ram(platform, QemuPlan.memory_of(platform))
 
       # The machine the website's emulator boots the site image on: the RAM site/terminal.js
-      # gives its guest (RAM_MIB, which test/host/site_test.rb holds to this), the root at
-      # the development place, and a boot timeout of 600 s. The emulator runs the guest far
+      # gives its guest (RAM_MIB) and the QEMU command site/index.html offers for that image
+      # (-m), each of which test/host/site_test.rb holds to this; the root at the development
+      # place; and a boot timeout of 600 s. The emulator runs the guest far
       # slower than QEMU: with v64's JIT off (the page's ?jit=0), the network and storage
       # domains and the login session missed the 60 s default even on a fast desktop host,
       # and a phone is several times slower again. 600 s, about five times the slowest boot
       # measured there, leaves room for such a phone; the cost is that a domain whose boot
       # hangs on the page is stopped only after 10 minutes, which the visitor sees on the
       # console.
-      def self.site(platform) = development(platform).with(memory_mib: 256, boot_timeout_s: 600)
+      def self.site(platform) = development(platform).with(memory_mib: 512, boot_timeout_s: 600)
 
       def initialize(platform:, boot_timeout_s: nil, **numbers)
         raise Error, 'a machine is on a Platform' unless platform.is_a?(Platform)

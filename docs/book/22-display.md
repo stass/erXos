@@ -646,7 +646,7 @@ an emulator of an AArch64 `virt` machine compiled to WebAssembly,
 which erXos uses unmodified and pins by commit outside the tree. The
 page's script, `site/terminal.js`, loads the emulator, the boot image
 and a disk and checks each against a record of hashes. It boots the
-image on one core with 256 MiB of memory and attaches the serial
+image on one core with 512 MiB of memory and attaches the serial
 console to a terminal drawn as a VT100. Figure 22.4 draws the layers.
 
 ```mermaid

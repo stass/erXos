@@ -112,13 +112,14 @@ module Erx
     def manifest_source(root) = [COMMON_MANIFEST_PATH, manifest_path].map { |path| File.binread(File.join(root, path)) }.join
     # The website's manifest, which only a board the website boots has: the development
     # manifest without its apps row (Manifest::Edit.without_apps; docs/design-packaging.md,
-    # "The apps row": the site has no room for the row's memory, nor always a display for
-    # its services to name) and without the domains the record's site_leaves_out names,
-    # each taken out with the room it took (Manifest::Edit.without_domain), which `tools/erx boot
-    # --without-web` builds the site's image from (InteractiveBoot) and the medium boots
-    # start from (MediumBoot). It is made from the development manifest each time it is
-    # read, so it never differs from it in anything but those domains and the apps row,
-    # which it leaves out with its budget and its domains (Manifest::Edit.without_apps), so the
+    # "The apps row": the website's image takes no package, and the site manifest has no
+    # display domain for the row's services to name) and without the domains the record's
+    # site_leaves_out names, each taken out with the room it took (Manifest::Edit.without_domain),
+    # which `tools/erx boot --without-web` builds the site's image from (InteractiveBoot)
+    # and the medium boots start from (MediumBoot). It is made from the development manifest each
+    # time it is read, so it never differs from it in anything but those domains and the
+    # apps row, which it leaves out with its budget and its domains
+    # (Manifest::Edit.without_apps), so the
     # website's image takes no package (docs/design-packaging.md, "The shipped
     # manifests"). keep names domains
     # of site_leaves_out a harness keeps in, as the display suite keeps the display domain.

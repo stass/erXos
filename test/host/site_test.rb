@@ -139,11 +139,14 @@ class SiteTest < Minitest::Test
   end
 
   # The page boots the site image, which the image build packs and checks on the site
-  # machine, so terminal.js gives the guest exactly that machine's RAM.
+  # machine, so terminal.js gives the guest exactly that machine's RAM, and the QEMU
+  # command index.html offers for the same image gives it that RAM too.
   def test_the_page_gives_the_guest_the_site_machines_ram
     script = File.read(File.join(REPO, 'site/terminal.js'))
+    page = File.read(File.join(REPO, 'site/index.html'))
     site = Erx::ProductionImage::Machine.site(Erx::Platform.development(REPO))
     assert_equal [site.memory_mib.to_s], script.scan(/^const RAM_MIB = ([0-9]+);$/).flatten
+    assert_equal [site.memory_mib.to_s], page.scan(/^  -cpu cortex-a76 -m ([0-9]+) /).flatten
   end
 
   def test_publish_writes_digest_named_files_notices_and_a_checked_image

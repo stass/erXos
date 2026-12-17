@@ -570,7 +570,7 @@ diskutil eject /dev/diskN</code></pre>
         </div>
         <div class="download-more">
           <pre tabindex="0"><code>qemu-system-aarch64 -machine virt,gic-version=3 \
-  -cpu cortex-a76 -m 256 -nographic -nic none \
+  -cpu cortex-a76 -m 512 -nographic -nic none \
   -global virtio-mmio.force-legacy=false \
   -netdev user,id=net0 \
   -device virtio-net-device,netdev=net0,bus=virtio-mmio-bus.23 \

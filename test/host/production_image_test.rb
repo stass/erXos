@@ -1128,7 +1128,7 @@ end
   # image build packs it on that machine; it is smaller than the development machine.
   def test_the_site_machine_is_the_websites
     site = Erx::ProductionImage::Machine.site(PLATFORM)
-    assert_equal [256, 16, DEVELOPMENT.root_mib], [site.memory_mib, site.fiasco_reserve_mib, site.root_mib]
+    assert_equal [512, 32, DEVELOPMENT.root_mib], [site.memory_mib, site.fiasco_reserve_mib, site.root_mib]
     assert_operator site.memory_mib, :<, DEVELOPMENT.memory_mib
   end
 

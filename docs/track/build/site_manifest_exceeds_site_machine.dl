@@ -30,4 +30,5 @@ item(id: :site_manifest_exceeds_site_machine, title: "The website's image does n
   see(target: "test/host/suite_manifests_test.rb").
   see(target: "docs/track/build/published_qemu_medium_exceeds_root_startup_room.dl").
   tag(name: :bug).
+  closed(as: :done, note: "the site machine's RAM is raised to 512 MiB (Machine.site, RAM_MIB in site/terminal.js and the -m of index.html's QEMU command), whose fiasco_reserve is 32 MiB and room 480 MiB; `tools/erx boot --without-web` packs the site image on it, archive 71.79 MiB beside root_memory 258.09 MiB, of which budgets promise 204.79 MiB, the boot keeping 10.49 MiB, and room for an archive of up to 212.67 MiB, 140.88 MiB more than this one, and boots it to root's rc prompt under HVF; suite_manifests_test's website cell admits the site manifest on that machine (user decision 2026-12-17)").
 }
