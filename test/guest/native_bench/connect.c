@@ -88,7 +88,7 @@ parties_make(const erx_pack_view_t *pack, uint32_t *ids)
 		bench_fail("erx: bench: the domain library did not come up FAILED\n");
 	}
 	for (int party = 0; party < 2; party++) {
-		if (erx_dom_lib_create(&lib, request_for("wait", program, 1), NULL, 0, &created, &refusal) != ERX_OK)
+		if (erx_dom_lib_create(&lib, request_for("wait", 1), NULL, 0, &created, &refusal) != ERX_OK)
 			bench_fail("erx: bench: a party was not created FAILED\n");
 		ids[party] = created.id;
 	}

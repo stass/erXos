@@ -10,7 +10,11 @@
  * library's fault gate reports it: a halt is HALT with the program's status, a
  * fault FAULT, a stop STOPPED. Every domain gets the test release as its release,
  * which the program reads through its slice; one with a connection quota
- * reads a lane larger than its own, whose size its boot page must name. Then
+ * reads a lane larger than its own, whose size its boot page must name. A
+ * request runs the view's interpreter_runtime, which is program.c, so a request
+ * naming the BeamAsm image runs program.c too; every domain below that runs ERTS
+ * or BeamAsm is the guest's configured row (row_spec), whose image the guest's
+ * jit line derives as the manifest check derives a configured domain's. Then
  * a domain runs the ERTS image on the ERTS release to init, which says so and
  * halts with 0, and one whose boot page was spoiled ends at its runtime's
  * entry with the reader's reason, before ERTS runs. Three domains run the
@@ -204,21 +208,49 @@ say_count(const char *name, uint64_t value)
 	say("\n");
 }
 
+/*
+ * The guest's one configured row (docs/design-system.md, property 21), on which
+ * every ERTS and BeamAsm case runs, since a request runs the view's
+ * interpreter_runtime, the stand-in program (library_up). Each such case's
+ * builder makes a spec whose origin names the row, and domain_run writes the row
+ * from it (row_put), with its image derived from the guest's one jit line as the
+ * manifest check derives a configured domain's: the BeamAsm image for the domain
+ * the line names, JIT_LINE, and the interpreter (ERTS) image for any other,
+ * ERTS_NAME among them. One row, rewritten per case, keeps the principal's reserve
+ * for its configured rows at one ERTS domain's memory once a row case has run
+ * (zero before, as the row is empty), which leaves room for the requests after it.
+ * The row's name and words are copies of its own, which outlive the view as a
+ * manifest's strings do, whatever request_for writes next.
+ */
+#define ERTS_NAME	"guest"
+#define JIT_LINE	"jit"
+_Static_assert(sizeof(ERTS_NAME) - 1 <= ERX_DOM_NAME_MAX && sizeof(JIT_LINE) - 1 <= ERX_DOM_NAME_MAX,
+    "the row's names fit a domain's name");
+static erx_dom_configured_t guest_row;
+static char row_name[ERX_DOM_NAME_MAX], row_strings[ERX_BOOT_STRINGS_MAX];
+static uint32_t erts_image, jit_image;
+
 /* As request_for, for a domain the system domain gives SPACES, with a sub-space group of its grant. */
 static const erx_dom_spec_t *
-spaces_request(const char *word, uint32_t program)
+spaces_request(const char *word)
 {
-	(void)request_for(word, program, 0);
+	(void)request_for(word, 0);
 	request.flags = ERX_DOM_SPACES;
 	request.spaces = request.grant;
 	return (&request);
 }
 
-/* A request for a domain whose ERTS image boots the ERTS release with erts_args. */
+/*
+ * A spec of the row named name, whose ERTS boots the ERTS release with erts_args
+ * on one CPU.
+ */
 static const erx_dom_spec_t *
-erts_request(uint32_t runtime)
+row_spec(const char *name)
 {
-	(void)request_for("erts", runtime, 0);
+	(void)request_for("erts", 0);
+	request.origin = (erx_dom_origin_t){ ERX_DOM_CONFIGURED, 0 };
+	request.name_len = (uint32_t)strlen(name);
+	memcpy(request.name, name, request.name_len);
 	request.release = erts_release;
 	request.release_files = erts_files;
 	request.memory = ERTS_MEMORY;
@@ -227,52 +259,56 @@ erts_request(uint32_t runtime)
 	return (&request);
 }
 
-/* A request for a domain whose ERTS boots the ERTS release with logger_args. */
-static const erx_dom_spec_t *
-logger_request(uint32_t runtime)
-{
-	(void)erts_request(runtime);
-	memcpy(request.strings, logger_args, sizeof(logger_args));
-	request.args_len = (uint32_t)sizeof(logger_args);
-	return (&request);
-}
-
 /*
- * A request for a domain whose ERTS boots the ERTS release with args, which name
- * their boot script (crypto_args, ssh_key_args).
+ * As row_spec, booting the ERTS release with args, which name their boot script
+ * (logger_args, crash_args, crypto_args, ssh_key_args).
  */
 static const erx_dom_spec_t *
-args_request(uint32_t runtime, const char *args, size_t args_len)
+args_spec(const char *name, const char *args, size_t args_len)
 {
-	(void)erts_request(runtime);
+	(void)row_spec(name);
 	memcpy(request.strings, args, args_len);
 	request.args_len = (uint32_t)args_len;
 	return (&request);
 }
 
-/* A request for a domain whose ERTS halts with CRASH_SLOGAN. */
+/*
+ * A spec of the row as the domain JIT_LINE names, which runs the BeamAsm image:
+ * args (a JIT_RUN, crypto_args or ssh_key_args) on the ERTS release, on every CPU.
+ */
 static const erx_dom_spec_t *
-crash_request(uint32_t runtime)
+jit_spec(const char *args, size_t args_len)
 {
-	(void)erts_request(runtime);
-	memcpy(request.strings, crash_args, sizeof(crash_args));
-	request.args_len = (uint32_t)sizeof(crash_args);
+	const uint64_t cpus = erx_fiasco_cpus_online();
+
+	(void)args_spec(JIT_LINE, args, args_len);
+	request.grant = (erx_grant_t){ .quota_ns = ERX_QUOTA_NONE, .cpuset = cpus,
+	    .capacity_mcpu = 1000 * (uint32_t)__builtin_popcountll(cpus), .slice_us = ERX_SLICE_MIN_US };
 	return (&request);
 }
 
 /*
- * A request for a domain whose BeamAsm image runs args (a JIT_RUN) on the
- * ERTS release, on every CPU.
+ * Writes the row from spec, as the manifest check would state it: spec's
+ * principal, release, budgets, grants, lane, connections, name, arguments and
+ * environment, copied into the row's own storage, its principal's default limits
+ * and the lowest band, as a request's, and the image derived from the jit line.
+ * The rest of spec (its runtime, limits, band and crash size) the row does not
+ * take, as a manifest row states none of them; no row builder sets them.
  */
-static const erx_dom_spec_t *
-jit_request(uint32_t runtime, const char *args, size_t args_len)
+static void
+row_put(const erx_dom_spec_t *spec)
 {
-	const uint64_t cpus = erx_fiasco_cpus_online();
+	const bool marked = spec->name_len == sizeof(JIT_LINE) - 1 && memcmp(spec->name, JIT_LINE, spec->name_len) == 0;
+	const size_t words = (size_t)spec->args_len + spec->env_len;
 
-	(void)args_request(runtime, args, args_len);
-	request.grant = (erx_grant_t){ .quota_ns = ERX_QUOTA_NONE, .cpuset = cpus,
-	    .capacity_mcpu = 1000 * (uint32_t)__builtin_popcountll(cpus), .slice_us = ERX_SLICE_MIN_US };
-	return (&request);
+	memcpy(row_name, spec->name, spec->name_len);
+	memcpy(row_strings, spec->strings, words);
+	guest_row = (erx_dom_configured_t){ .principal = spec->principal, .flags = spec->flags, .release = spec->release,
+	    .release_files = spec->release_files, .runtime = marked ? jit_image : erts_image, .memory = spec->memory,
+	    .outer = spec->outer, .grant = spec->grant, .spaces = spec->spaces, .runtime_limits = limits_default(),
+	    .lane = spec->lane, .connections = spec->connections, .band = ERX_BAND_APP, .name = row_name,
+	    .name_len = spec->name_len, .kind = ERX_MF_SERVICE, .args = row_strings, .args_len = spec->args_len,
+	    .env = spec->env_len == 0 ? NULL : row_strings + spec->args_len, .env_len = spec->env_len };
 }
 
 /*
@@ -433,7 +469,7 @@ page_spoil(uint32_t id)
  * DIST_LOST_STATUS. Each '~' is the domain's id.
  */
 #define SYSTEM_NODE	"system@erxos"
-#define DOMAIN_NODE	"guest@erxos"
+#define DOMAIN_NODE	ERTS_NAME "@erxos"
 #define BURST		16
 #define TEXT_OF_(x)	#x
 #define TEXT_OF(x)	TEXT_OF_(x)
@@ -724,14 +760,14 @@ args_put(char *buf, size_t cap, size_t *at, const char *text, uint32_t id)
 	return (true);
 }
 
-/* A request for an ERTS domain distributed over erx_dist whose -eval is eval with its own id. */
+/* A spec of the row as an ERTS domain distributed over erx_dist whose -eval is eval with its own id. */
 static const erx_dom_spec_t *
-connection_request(uint32_t runtime, const char *eval)
+connection_spec(const char *eval)
 {
 	/* The boot words without the literal's own NUL, which ends the last word twice. */
 	size_t at = sizeof(ERTS_DIST_BOOT) - 1;
 
-	(void)erts_request(runtime);
+	(void)row_spec(ERTS_NAME);
 	request.domain_pid = (erx_dom_pid_t){ .number = BOOT_PID_NUMBER, .serial = BOOT_PID_SERIAL };
 	memcpy(request.strings, ERTS_DIST_BOOT, at);
 	if (!args_put(request.strings, sizeof(request.strings) - 1, &at, eval, request.id)) {
@@ -1971,7 +2007,20 @@ crash_read(uint32_t id)
 }
 
 /*
- * Creates the domain spec asks for, does what action says, and takes its
+ * Creates the domain spec describes: the guest's configured row, written from
+ * spec, when its origin names the row (row_spec), and a request otherwise.
+ */
+static erx_status_t
+domain_create(const erx_dom_spec_t *spec, erx_dom_created_t *created, erx_dom_refusal_t *refusal)
+{
+	if (spec->origin.kind != ERX_DOM_CONFIGURED)
+		return (erx_dom_lib_create(&lib, spec, NULL, 0, created, refusal));
+	row_put(spec);
+	return (erx_dom_lib_configured(&lib, spec->id, spec->origin.record, spec->domain_pid, created, refusal));
+}
+
+/*
+ * Creates the domain spec describes (domain_create), does what action says, and takes its
  * end; then disconnects and retires it. True when every call succeeded and
  * the end is kind with status.
  */
@@ -1991,7 +2040,7 @@ domain_run(const erx_dom_spec_t *spec, run_action_t action, erx_dom_end_kind_t k
 	party_ended = false;
 	free_before = erx_fiasco_vm_free_pages();
 	create_start = erx_fiasco_clock_ns();
-	made = erx_dom_lib_create(&lib, spec, NULL, 0, &created, &refusal);
+	made = domain_create(spec, &created, &refusal);
 	/* What a creation costs, the pool pages it took and its time, for the transcript: the image map is on this path. */
 	say_count("create_ns", erx_fiasco_clock_ns() - create_start);
 	say_count("create_pages", free_before - erx_fiasco_vm_free_pages());
@@ -2105,7 +2154,7 @@ case_end(const char *name, const erx_dom_spec_t *spec, run_action_t action, erx_
  * that finds nothing finds nothing because nothing is there.
  */
 static void
-case_slots(uint32_t program)
+case_slots(void)
 {
 	static const l4_cap_idx_t own[SLOT_KINDS_END] = {
 		[SLOT_TASK] = L4_BASE_TASK_CAP,
@@ -2118,7 +2167,7 @@ case_slots(uint32_t program)
 	for (slot_kind_t kind = SLOT_THREAD; kind < SLOT_KINDS_END; kind++)
 		probes = probes && slot_kind(own[kind]) == kind;
 	say_case("slot_probe", probes);
-	case_end("slots", request_for("slots", program, 0), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
+	case_end("slots", request_for("slots", 0), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
 }
 
 /* Domain id's row of the root's code object table, or NULL. */
@@ -2188,7 +2237,7 @@ code_drop_refused(uint32_t id, erx_dom_code_t *row)
  * went with the domain's budget.
  */
 static bool
-code_run(uint32_t program)
+code_run(void)
 {
 	static const char word[] = CODE_WORD "0000000000000000";
 	erx_dom_created_t created;
@@ -2201,7 +2250,7 @@ code_run(uint32_t program)
 	bool passed;
 
 	_Static_assert(sizeof(word) - sizeof(CODE_WORD) == CODE_DIGITS, "the placeholder is CODE_DIGITS digits");
-	(void)request_for(word, program, 0);
+	(void)request_for(word, 0);
 	request.memory = 4 * MIB;
 	passed = erx_dom_lib_create(&lib, &request, NULL, 0, &created, &refusal) == ERX_OK;
 	row = passed ? code_row(created.id) : NULL;
@@ -2253,12 +2302,12 @@ code_run(uint32_t program)
  * the root's handles are checked across the second.
  */
 static void
-case_code(uint32_t program)
+case_code(void)
 {
-	const bool warm = code_run(program);
+	const bool warm = code_run();
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	const uint32_t held = handles_used();
-	const bool passed = code_run(program);
+	const bool passed = code_run();
 
 	say_count("free_pages_lost", before - erx_fiasco_vm_free_pages());
 	say_count("handles_left", handles_used() - held);
@@ -2274,7 +2323,7 @@ case_code(uint32_t program)
  * meets the machine. The refusal is printed as that line prints it.
  */
 static void
-case_offline(uint32_t program)
+case_offline(void)
 {
 	const uint64_t cpus = erx_fiasco_cpus_online();
 	const uint64_t outside = ~cpus & (cpus + 1);
@@ -2286,7 +2335,7 @@ case_offline(uint32_t program)
 	erx_status_t status;
 
 	principals[0].share.cpuset = cpus | outside;
-	(void)request_for("halt", program, 0);
+	(void)request_for("halt", 0);
 	request.grant.cpuset = outside;
 	status = erx_dom_lib_create(&lib, &request, NULL, 0, &created, &refusal);
 	principals[0].share = share;
@@ -2304,13 +2353,13 @@ case_offline(uint32_t program)
 
 /* Creates and starts a domain that waits to be stopped; its id, or 0. */
 static uint32_t
-waiter(uint32_t program, uint32_t *connection)
+waiter(uint32_t *connection)
 {
 	erx_dom_created_t created;
 	erx_dom_refusal_t refusal;
 
 	*connection = 0;
-	if (erx_dom_lib_create(&lib, request_for("wait", program, 1), NULL, 0, &created, &refusal) != ERX_OK ||
+	if (erx_dom_lib_create(&lib, request_for("wait", 1), NULL, 0, &created, &refusal) != ERX_OK ||
 	    erx_dom_lib_start(&lib, created.id) != ERX_OK)
 		return (0);
 	*connection = created.connection;
@@ -2346,7 +2395,7 @@ waiters_end(const uint32_t *ids, const uint32_t *system)
  * the pool and the handles are those of before the case.
  */
 static void
-case_link(uint32_t program)
+case_link(void)
 {
 	uint64_t before;
 	uint32_t held;
@@ -2357,14 +2406,14 @@ case_link(uint32_t program)
 	bool passed;
 
 	/* Two domains alive at once grow the service's task tables first, which they keep; not counted. */
-	ids[0] = waiter(program, &system[0]);
-	ids[1] = waiter(program, &system[1]);
+	ids[0] = waiter(&system[0]);
+	ids[1] = waiter(&system[1]);
 	passed = ids[0] != 0 && ids[1] != 0 && waiters_end(ids, system);
 	say_case("link_warm", passed);
 	before = erx_fiasco_vm_free_pages();
 	held = handles_used();
-	ids[0] = waiter(program, &system[0]);
-	ids[1] = waiter(program, &system[1]);
+	ids[0] = waiter(&system[0]);
+	ids[1] = waiter(&system[1]);
 	pages = erx_fiasco_vm_free_pages();
 	passed = passed && ids[0] != 0 && ids[1] != 0 &&
 	    erx_dom_lib_connect(&lib, ids[0], ids[0], ERX_LANE_MIN, ERX_LANE_MIN, 0, 0, false, &linked) == ERX_EINVAL &&
@@ -2465,26 +2514,69 @@ case_link(uint32_t program)
 	say_case("link_end", passed && erx_fiasco_vm_free_pages() + warm == before && handles_used() == held);
 }
 
+/* The flags plan's space step asks of the kernel, or UINT32_MAX for a plan with none. */
+static uint32_t
+space_flags(const erx_dom_plan_t *plan)
+{
+	for (uint32_t index = 0; index < plan->nsteps; index++)
+		if (plan->steps[index].kind == ERX_DOM_STEP_SPACE)
+			return (plan->steps[index].flags);
+	return (UINT32_MAX);
+}
+
+/*
+ * A request reaches no BeamAsm (docs/design-system.md, property 21): one that
+ * names the BeamAsm image as its runtime is planned on the view's
+ * interpreter_runtime, the stand-in program, in a space made without
+ * ERX_SPACE_JIT, and its domain runs that program, which halts as the halt
+ * case's does. Before it, the row's two forms are planned: the domain the jit
+ * line names on the BeamAsm image in a space made with ERX_SPACE_JIT, and
+ * ERTS_NAME on the interpreter image in one made without.
+ */
+static void
+case_request_jit(void)
+{
+	static erx_dom_plan_t plan;
+	bool planned;
+
+	row_put(jit_spec(jit_reload_args, sizeof(jit_reload_args)));
+	planned = erx_dom_plan_configured(&lib.view, request.id, 0, (erx_dom_pid_t){ 0 }, &plan) == ERX_OK &&
+	    plan.spec.runtime == jit_image && space_flags(&plan) == ERX_SPACE_JIT;
+	row_put(row_spec(ERTS_NAME));
+	planned = planned && erx_dom_plan_configured(&lib.view, request.id, 0, (erx_dom_pid_t){ 0 }, &plan) == ERX_OK &&
+	    plan.spec.runtime == erts_image && space_flags(&plan) == 0;
+	say_case("row_jit_plan", planned);
+	(void)request_for("halt", 0);
+	request.runtime = jit_image;
+	planned = erx_dom_plan_request(&lib.view, &request, NULL, 0, &plan) == ERX_OK &&
+	    plan.spec.runtime == lib.view.interpreter_runtime && plan.spec.runtime != jit_image &&
+	    space_flags(&plan) == 0;
+	/* No copy of the plan or its strings stays past the case, as the library's entries keep none. */
+	memset(&plan, 0, sizeof(plan));
+	say_case("request_jit_plan", planned);
+	case_end("request_jit", &request, RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
+}
+
 /*
  * A create refused at each step in turn (the hooked failure), which the
  * library undoes: ERX_ENOMEM, no record taken, nothing left in the pool.
  */
 static void
-case_undo(uint32_t program)
+case_undo(void)
 {
 	static erx_dom_plan_t plan;
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	const uint32_t held = handles_used();
 	erx_dom_created_t created;
 	erx_dom_refusal_t refusal;
-	bool passed = erx_dom_plan_request(&lib.view, request_for("halt", program, 0), NULL, 0, &plan) == ERX_OK;
+	bool passed = erx_dom_plan_request(&lib.view, request_for("halt", 0), NULL, 0, &plan) == ERX_OK;
 	uint32_t failed = 0;
 
 	/* Each step twice: refused before it is applied, then once it has made its object. */
 	for (uint32_t step = 0; passed && step < 2 * plan.nsteps; step++) {
 		lib.fail_step = step / 2;
 		lib.fail_made = step % 2 != 0;
-		passed = erx_dom_lib_create(&lib, request_for("halt", program, 0), NULL, 0, &created, &refusal) == ERX_ENOMEM &&
+		passed = erx_dom_lib_create(&lib, request_for("halt", 0), NULL, 0, &created, &refusal) == ERX_ENOMEM &&
 		    lib.failed_at == step / 2 && erx_fiasco_vm_free_pages() == before && handles_used() == held &&
 		    principals[0].domains == 0 && domains[0].id == 0 && connections[0].number == 0;
 		failed = passed ? step + 1 : step;
@@ -2857,23 +2949,25 @@ erx_fiasco_root_main(void)
 	static erx_pack_accepted_t root_accepted;
 	const erx_pack_view_t *const pack = erx_pack_accepted_view(&root_accepted);
 	const char *reason = erx_fiasco_root_open(&handoff, &root_accepted, NULL);
-	uint32_t program = 0, erts = 0, jit = 0;
+	uint32_t program = 0;
 
 	if (reason == NULL)
 		reason = erx_fiasco_root_up((const void *)(uintptr_t)handoff.image.start, (size_t)handoff.image.size, 0,
 		    NULL, erx_entropy_rule(&handoff), NULL);
 	if (reason == NULL && (erx_fiasco_launcher_find(pack, PROGRAM, &program) != ERX_OK ||
-	    erx_fiasco_launcher_find(pack, ERTS, &erts) != ERX_OK ||
-	    erx_fiasco_launcher_find(pack, JIT, &jit) != ERX_OK || !erts_release_find(pack)))
+	    erx_fiasco_launcher_find(pack, ERTS, &erts_image) != ERX_OK ||
+	    erx_fiasco_launcher_find(pack, JIT, &jit_image) != ERX_OK || !erts_release_find(pack)))
 		reason = "erx: domain: no program or release\n";
 	if (reason == NULL)
 		reason = library_up(pack, program);
 	if (reason == NULL) {
 		/* Each domain's page names the image's build, as the root's library gives it. */
 		lib.build_id = erx_boot_handoff_build_id(&handoff);
+		lib.view.configured = &guest_row;
+		lib.view.nconfigured = 1;
 		/* Only the BeamAsm manifest carries the JIT mark. */
-		if (!files[erts].image_ok || (files[erts].image_flags & ERX_IMAGE_JIT) != 0 || !files[jit].image_ok ||
-		    (files[jit].image_flags & ERX_IMAGE_JIT) == 0)
+		if (!files[erts_image].image_ok || (files[erts_image].image_flags & ERX_IMAGE_JIT) != 0 ||
+		    !files[jit_image].image_ok || (files[jit_image].image_flags & ERX_IMAGE_JIT) == 0)
 			reason = "erx: domain: a runtime's image manifest was refused or has the wrong JIT mark\n";
 	}
 	if (reason != NULL) {
@@ -2886,48 +2980,49 @@ erx_fiasco_root_main(void)
 	 * domain makes grows the root's tables, so none of them is counted. The runtimes' runs end
 	 * at their spoiled boot pages.
 	 */
-	say_case("warm", domain_run(request_for("halt", program, 0), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS) &&
-	    domain_run(spaces_request("own_budget", program), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS) &&
-	    domain_run(erts_request(erts), RUN_SPOIL, ERX_DOM_END_HALT, ERX_FIASCO_TASK_STATUS_BOOT_PAGE) &&
-	    domain_run(jit_request(jit, jit_reload_args, sizeof(jit_reload_args)), RUN_SPOIL, ERX_DOM_END_HALT,
+	say_case("warm", domain_run(request_for("halt", 0), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS) &&
+	    domain_run(spaces_request("own_budget"), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS) &&
+	    domain_run(row_spec(ERTS_NAME), RUN_SPOIL, ERX_DOM_END_HALT, ERX_FIASCO_TASK_STATUS_BOOT_PAGE) &&
+	    domain_run(jit_spec(jit_reload_args, sizeof(jit_reload_args)), RUN_SPOIL, ERX_DOM_END_HALT,
 	    ERX_FIASCO_TASK_STATUS_BOOT_PAGE));
-	case_end("halt", request_for("halt", program, 0), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
-	case_end("fault", request_for("fault", program, 0), RUN_PLAIN, ERX_DOM_END_FAULT, ERX_FAULT_MEMORY);
-	case_end("stop", request_for("wait", program, 0), RUN_STOP, ERX_DOM_END_STOPPED, 0);
-	case_end("lanes", request_for("halt", program, 1), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
+	case_end("halt", request_for("halt", 0), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
+	case_end("fault", request_for("fault", 0), RUN_PLAIN, ERX_DOM_END_FAULT, ERX_FAULT_MEMORY);
+	case_end("stop", request_for("wait", 0), RUN_STOP, ERX_DOM_END_STOPPED, 0);
+	case_end("lanes", request_for("halt", 1), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
 	/*
 	 * The root-only domain form: a domain's own create, asked with SPACES on its installed
 	 * budget, is refused (program.c, space_check).
 	 */
-	case_end("space_refused", spaces_request("space", program), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
+	case_end("space_refused", spaces_request("space"), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
 	/*
 	 * A domain's own budget, without SPACES and with it, whose sub-space the domain's end
 	 * takes (program.c, own_budget_check).
 	 */
-	case_end("own_budget", request_for("own_budget", program, 0), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
-	case_end("own_budget_spaces", spaces_request("own_budget", program), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
-	case_slots(program);
-	case_code(program);
-	case_offline(program);
-	case_end("erts", erts_request(erts), RUN_PLAIN, ERX_DOM_END_HALT, 0);
-	case_end("logger", logger_request(erts), RUN_PLAIN, ERX_DOM_END_HALT, 0);
-	case_end("crypto", args_request(erts, crypto_args, sizeof(crypto_args)), RUN_PLAIN, ERX_DOM_END_HALT, 0);
-	case_end("ssh_key", args_request(erts, ssh_key_args, sizeof(ssh_key_args)), RUN_PLAIN, ERX_DOM_END_HALT, 0);
-	case_end("erts_refused", erts_request(erts), RUN_SPOIL, ERX_DOM_END_HALT, ERX_FIASCO_TASK_STATUS_BOOT_PAGE);
-	case_end("crash", crash_request(erts), RUN_CRASH, ERX_DOM_END_CRASH, 0);
-	case_end("jit_reload", jit_request(jit, jit_reload_args, sizeof(jit_reload_args)), RUN_PLAIN, ERX_DOM_END_HALT, 0);
-	case_end("jit_write_rx", jit_request(jit, jit_write_rx_args, sizeof(jit_write_rx_args)), RUN_PLAIN,
+	case_end("own_budget", request_for("own_budget", 0), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
+	case_end("own_budget_spaces", spaces_request("own_budget"), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
+	case_slots();
+	case_code();
+	case_offline();
+	case_end("erts", row_spec(ERTS_NAME), RUN_PLAIN, ERX_DOM_END_HALT, 0);
+	case_end("logger", args_spec(ERTS_NAME, logger_args, sizeof(logger_args)), RUN_PLAIN, ERX_DOM_END_HALT, 0);
+	case_end("crypto", args_spec(ERTS_NAME, crypto_args, sizeof(crypto_args)), RUN_PLAIN, ERX_DOM_END_HALT, 0);
+	case_end("ssh_key", args_spec(ERTS_NAME, ssh_key_args, sizeof(ssh_key_args)), RUN_PLAIN, ERX_DOM_END_HALT, 0);
+	case_end("erts_refused", row_spec(ERTS_NAME), RUN_SPOIL, ERX_DOM_END_HALT, ERX_FIASCO_TASK_STATUS_BOOT_PAGE);
+	case_end("crash", args_spec(ERTS_NAME, crash_args, sizeof(crash_args)), RUN_CRASH, ERX_DOM_END_CRASH, 0);
+	case_end("jit_reload", jit_spec(jit_reload_args, sizeof(jit_reload_args)), RUN_PLAIN, ERX_DOM_END_HALT, 0);
+	case_end("jit_write_rx", jit_spec(jit_write_rx_args, sizeof(jit_write_rx_args)), RUN_PLAIN,
 	    ERX_DOM_END_FAULT, ERX_FAULT_MEMORY);
-	case_end("jit_run_rw", jit_request(jit, jit_run_rw_args, sizeof(jit_run_rw_args)), RUN_PLAIN,
+	case_end("jit_run_rw", jit_spec(jit_run_rw_args, sizeof(jit_run_rw_args)), RUN_PLAIN,
 	    ERX_DOM_END_FAULT, ERX_FAULT_MEMORY);
-	case_end("jit_crypto", jit_request(jit, crypto_args, sizeof(crypto_args)), RUN_PLAIN, ERX_DOM_END_HALT, 0);
-	case_end("jit_ssh_key", jit_request(jit, ssh_key_args, sizeof(ssh_key_args)), RUN_PLAIN, ERX_DOM_END_HALT, 0);
-	case_end("connection", connection_request(erts, connection_eval), RUN_LANE, ERX_DOM_END_HALT, DIST_LOST_STATUS);
-	case_end("exports", connection_request(erts, exports_eval), RUN_EXPORTS, ERX_DOM_END_HALT, 0);
-	case_end("refs", connection_request(erts, refs_eval), RUN_REFS, ERX_DOM_END_HALT, DIST_LOST_STATUS);
-	case_end("origins", connection_request(erts, origins_eval), RUN_ORIGINS, ERX_DOM_END_HALT, 0);
-	case_link(program);
-	case_undo(program);
+	case_end("jit_crypto", jit_spec(crypto_args, sizeof(crypto_args)), RUN_PLAIN, ERX_DOM_END_HALT, 0);
+	case_end("jit_ssh_key", jit_spec(ssh_key_args, sizeof(ssh_key_args)), RUN_PLAIN, ERX_DOM_END_HALT, 0);
+	case_end("connection", connection_spec(connection_eval), RUN_LANE, ERX_DOM_END_HALT, DIST_LOST_STATUS);
+	case_end("exports", connection_spec(exports_eval), RUN_EXPORTS, ERX_DOM_END_HALT, 0);
+	case_end("refs", connection_spec(refs_eval), RUN_REFS, ERX_DOM_END_HALT, DIST_LOST_STATUS);
+	case_end("origins", connection_spec(origins_eval), RUN_ORIGINS, ERX_DOM_END_HALT, 0);
+	case_link();
+	case_request_jit();
+	case_undo();
 	case_given(program);
 	say("erx: domain: done\n");
 	(void)erx_machine_end(0, ERX_END_OFF);

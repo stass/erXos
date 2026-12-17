@@ -86,7 +86,9 @@ files_from(const erx_pack_view_t *pack, uint32_t program)
  * erx_dom_boot_up from a system page that names the system's group and the
  * time page, with the gate it makes bound to this thread, once the release
  * (ERX_DOMAIN_TEST_RELEASE) is found and the image's files read with program as
- * the domains' stand-in runtime. NULL, or why it did not come up.
+ * the domains' stand-in runtime. The view's interpreter_runtime is program: every
+ * request runs it (dom_spec_request; docs/design-system.md, property 21), whatever
+ * runtime the request names. NULL, or why it did not come up.
  */
 const char *
 library_up(const erx_pack_view_t *pack, uint32_t program)
@@ -108,7 +110,7 @@ library_up(const erx_pack_view_t *pack, uint32_t program)
 	    .max_connections = CONNECTIONS, .remains = remains, .max_remains = 2 * CONNECTIONS,
 	    .principals = principals, .nprincipals = 1, .files = files,
 	    .nfiles = ERX_PACK_ENTRIES_MAX, .native_limits = limits_default(), .system_grant = share,
-	    .system_lane = ERX_LANE_MIN, .next_connection = 1,
+	    .system_lane = ERX_LANE_MIN, .interpreter_runtime = program, .next_connection = 1,
 	    .system_space = ERX_FIASCO_TASK_ROOT };
 	lib.handles = handles;
 	lib.code = code;
@@ -132,16 +134,18 @@ library_up(const erx_pack_view_t *pack, uint32_t program)
 	return (NULL);
 }
 
-/* A request for a domain whose program does what word says, with RELEASE and a connections quota. */
+/*
+ * A request for a domain whose program, the view's interpreter_runtime, does what
+ * word says, with RELEASE and a connections quota.
+ */
 const erx_dom_spec_t *
-request_for(const char *word, uint32_t program, uint32_t connections)
+request_for(const char *word, uint32_t connections)
 {
 	const size_t length = strlen(word) + 1;
 
 	memset(&request, 0, sizeof(request));
 	request.id = next_id++;
 	request.principal = PRINCIPAL;
-	request.runtime = program;
 	request.release = release;
 	request.release_files = 1;
 	request.connections = connections;
