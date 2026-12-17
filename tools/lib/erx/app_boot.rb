@@ -18,6 +18,8 @@ module Erx
   class AppBoot
     # The CPUs of a cell, unless the cell names others.
     CPUS = 1
+    # Where a fixture package holds its own name, which its app reads to say whose session it is.
+    PACKAGE = 'share/package'
 
     # The points of a cell that checks its boot at the command shell alone: shell, the
     # production checkpoints' last, verified by the block.
@@ -54,6 +56,35 @@ module Erx
       'failed'
     end
 
+    # Packs the fixture packages apps (each answering name and declaration) of fixture
+    # over sdk, sealed by the published package key as ImageApps.packed seals the kiosk,
+    # and answers the directory and the packages. Each package's app directory is made
+    # under work/CELL-apps (fixture_app) and holds its name at PACKAGE and files, a map
+    # from a path in the app to its text.
+    def packed(cell, apps, fixture:, work:, sdk:, files: {})
+      directory = FileUtils.mkdir_p(File.join(work, "#{cell}-apps")).first
+      made = apps.map { |app| fixture_app(app, fixture: fixture, work: directory, files: { PACKAGE => "#{app.name}\n" }.merge(files)) }
+      packages = ImageApps.gather(made, into: FileUtils.mkdir_p(File.join(directory, 'packages')).first, sdk: sdk,
+                                        signer: PackageKey.published, runner: @runner, root: @root, compiler: @compiler)
+      [directory, packages]
+    end
+
+    # A fixture package's app directory under work for app of fixture: the fixture's lib/
+    # copied, so the packer's ebin/ never lands in the source tree, the app's declaration
+    # as app.txt, and files written at their paths in it.
+    def fixture_app(app, fixture:, work:, files:)
+      directory = FileUtils.mkdir_p(File.join(work, app.name)).first
+      fixture = File.join(@root, fixture)
+      FileUtils.cp_r(File.join(fixture, 'lib'), directory)
+      FileUtils.cp(File.join(fixture, app.declaration), File.join(directory, AppPack::DECLARATION))
+      files.each do |name, text|
+        path = File.join(directory, name)
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, text)
+      end
+      directory
+    end
+
     # The kernel, built first when build is true.
     def kernel(jobs:, build:)
       Fiasco.new(root: @root, runner: @runner, compiler: @compiler).tap { |fiasco| fiasco.build(jobs: jobs) if build }
@@ -86,7 +117,7 @@ module Erx
     # shell on. usb, when not empty, is the devices on a qemu-xhci at the manifest's xhci
     # slot (PcieDomain.xhci), which share the display's QMP socket.
     def boot(cell, packages, fiasco, work, manifest: @manifest, kind: ProductionImage::MediumKind.development, nic: nil,
-             login_key: nil, usb: [], cpus: CPUS, enable: packages.map(&:name), &points)
+             login_key: nil, usb: [], cpus: CPUS, enable: packages.map(&:name), kernel_line: nil, &points)
       directory = OutputDirectory.prepare(root: @root, mode: 0o700, path: File.join(work, cell))
       production = ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine,
                                        fiasco: fiasco, login_key: login_key)
@@ -96,7 +127,7 @@ module Erx
       socket = File.join(directory, 'qmp.sock')
       display = QemuPlan::Display.new(qmp_socket: socket)
       slot = MediumBoot.slot(written, built: built, runner: @runner, qemu: @qemu, machine: @machine, cpus: cpus, directory: directory,
-                                      display: display)
+                                      display: display, kernel_line: kernel_line)
       pcie = unless usb.empty?
                QemuPlan::Pcie.new(qmp_socket: socket, functions: { PcieDomain.xhci(@machine.platform).slot => 'qemu-xhci' },
                                   usb: usb)

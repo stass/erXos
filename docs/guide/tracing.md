@@ -124,7 +124,7 @@ numbers are never compared with HVF or native ones.
 | `tools/erx bench otp-pingpong`, `otp-ring`, `otp-spawn`, `otp-switch` `[--flavour emu\|jit] [--iterations N] [--samples N]` | stock OTP's message, spawn and switch costs on this host: the baseline, not erXos. Report path under `build/bench/`. `make bench FLAVOUR=jit` runs two of them. |
 | `tools/erx bench boot --accel tcg\|hvf [--runs N] [--image PATH]` | boot time of the development image to the kernel banner, the root task, the system domain's Erlang banner and the shell; median and spread |
 | `tools/erx bench g3 --accel tcg\|hvf` | the footprint at shell start and boot time to the shell, on erXos and on stock OTP, in one report |
-| `tools/erx bench g5 --accel tcg\|hvf` | interpreter and BeamAsm domains on one workload under QEMU |
+| `tools/erx bench g5 --accel hvf` | interpreter and BeamAsm app sessions on one workload under QEMU |
 | `tools/erx bench bytes --accel hvf` | the network primitives of `erx_bytes` as the stack calls them, on erXos |
 | `tools/erx bench web --accel hvf` | a record view's round trip over `tools/erx web`, unpaced and at a UART's rate |
 | `tools/erx bench net-freebsd --host H [--runs N] [--only LIST]` | `erx_net` and lwIP on a FreeBSD x86-64 test host, one table; `H` is the host's ssh name, or the value of `ERX_NET_BENCH_HOST` |

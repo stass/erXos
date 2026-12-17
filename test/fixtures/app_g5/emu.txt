@@ -1,0 +1,4 @@
+app g5emu
+  applications erx_g5
+  memory 104857600
+  license "BSD-2-Clause"

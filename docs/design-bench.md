@@ -149,7 +149,7 @@ Linux itself.
 | `otp-pingpong`, `otp-ring`, `otp-spawn`, `otp-switch` | `tools/lib/erx/bench.rb`, workload `bench/erx_otp_bench.erl` | stock OTP on the host, one scheduler; nanoseconds per operation as the mean of each of seven batches |
 | `g3` | `bench_g3.rb`, `bench_guest.rb` | the same four inside an erXos guest, typed into its shell, against stock OTP; the footprint; boot to the shell |
 | `boot` | `bench_boot.rb` | host-clock times from QEMU's start to four boot checkpoints |
-| `g5` | `bench_g5.rb` | interpreter against BeamAsm domains on one workload |
+| `g5` | `bench_g5.rb` | interpreter against BeamAsm app sessions on one workload (below) |
 | `bytes` | `bench_bytes.rb` | the network primitives of `erx_bytes` |
 | `web` | `bench_web.rb` | a record view's round trip over the host tool's web front end |
 | `net-freebsd` | `net_bench.rb`, `net_bench_freebsd.rb` | `erx_net` against lwIP on the FreeBSD x86-64 test host |
@@ -187,6 +187,52 @@ idea of a comparison:
   to `build/bench/net-freebsd-STAMP`), where a clean build deletes them and
   no other worktree or host sees them, and `docs/design.md` lists `bench/`
   as holding "recorded results".
+
+`g5` measures BeamAsm against the interpreter in app sessions, the one
+way a domain that is not configured runs BeamAsm
+([design-system.md](design-system.md#the-manifest), property 21). Two
+fixture packages of one Erlang application (`test/fixtures/app_g5`),
+`g5emu`, whose declaration leaves `runtime` out, and `g5jit`, which
+declares `runtime jit`, are installed and not enabled on the production
+image of the board's own manifest, booted from its release medium as the
+kiosk suite's cells boot (`AppBoot`), at one CPU under HVF; G5 has no
+TCG plan. Root's Erlang shell starts the sessions in turn through the
+start tree's `ctl`, interpreter and BeamAsm alternating, and stops each
+once its app has logged its one line of measurements. The figures of
+[research-g5-beamasm.md](research-g5-beamasm.md) come from requested
+domains created with `erx_domain:create` on the medium boot's edited
+manifest, each booting the kernel and stdlib release in embedded mode
+and running the workload as its `-eval`; these measure something else:
+
+* **the release** is the app template's session release with the
+  fixture app, not the kernel and stdlib release, so `modules`,
+  `beam_bytes` and the `memory_*` figures count the session's code and
+  services, and the workload is compiled code of the fixture calling
+  the same stdlib functions, not `erl_eval`'s closures around them;
+* **the code image** differs between the flavours: the interpreter's
+  session adopts the shared-code image
+  ([design-shared-code.md](design-shared-code.md)), so its `start_us`
+  does not include loading the adopted modules, which `memory_code`
+  still counts, while the BeamAsm session loads and translates every
+  module; `start_us` runs from the runtime's start to the app's
+  `start/2`, across the session's boot, where the research's ran to an
+  `-eval` after an embedded boot;
+* **the session** runs within an app's grant, a share of the `users`
+  group of at most 0.9 CPU, where the research's domains held a whole
+  CPU, under a memory wall of the 100 MiB the fixture declares, where
+  theirs had 160 MiB, and on an image that runs the display domain;
+* **the kernel words** are `KernelWords::BENCH`, passed as the
+  firmware passes them on a board: the harness that plays the firmware
+  for a release-medium boot writes them into its tree's `/chosen`
+  `bootargs` (`MediumBoot.chosen_source`), where a direct boot puts
+  them on QEMU's command line, and the report keeps the line as
+  `kernel_line`; a run is complete only if the kernel reports a line
+  of that length. The research's kernel had no trace rings.
+
+So the speedup on the four workloads compares like with like, while
+`start_us`, the footprint and `prepare_us` compare a session that
+adopts shared code with one that cannot, as an app that declares
+`runtime jit` pays it.
 
 Below the tools, what erXos can be asked on Fiasco bounds what a benchmark
 can time: `erx_ipc_call`, `erx_ipc_send`, `erx_ipc_reply`,
@@ -4821,9 +4867,9 @@ session's runtime limits must lie within its principal's ceiling
 `runtime_limits`, so the build raises the system domain's `tmp` limit to
 64 MiB too. That limit is a cap, charged only as the system domain's
 own `/tmp` is used, which nothing in the image does. The edits go
-through the harness's manifest edit (`Manifest::Edit`), as the `g5` and
-`web` benchmarks build their images from edited manifests
-(`tools/lib/erx/bench_g5.rb:222`, `bench_web.rb:145`), and the session's
+through the harness's manifest edit (`Manifest::Edit`), as the `web`
+benchmark builds its image from an edited manifest
+(`bench_web.rb:145`), and the session's
 Linux guest boots with the same RAM (`LinuxGuest.machine`), as does
 Linux's Erlang guest for the Erlang rows ([Where they run](#where-they-run)). It is the
 production image with `erx_peer_bench`, built as a program from

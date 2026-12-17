@@ -82,7 +82,6 @@ module Erx
     # declarations; where each package holds its own name; and the JIT probe its test
     # image's domain release adds.
     RUNTIME_FIXTURE = 'test/fixtures/app_runtime'
-    RUNTIME_PACKAGE = 'share/package'
     RUNTIME_PROBE = 'jitmem'
     RUNTIME_PROBE_SOURCE = 'test/guest/programs/jitmem.c'
     # A fixture package of the runtime cell: its name, its declaration in RUNTIME_FIXTURE
@@ -160,7 +159,7 @@ module Erx
     RUNTIME_ANSWER_SECONDS = (2 * RUNTIME_POLLS * RUNTIME_POLL_MS / 1000) + 60
     SVC = '-svc'
     # The svc cell's fixture, one Erlang application, erx_svcecho, under two declarations,
-    # each package's name at RUNTIME_PACKAGE as the runtime cell's are.
+    # each package's name at AppBoot::PACKAGE as the runtime cell's are.
     SVC_FIXTURE = 'test/fixtures/app_svc'
     # A fixture package of the svc cell: its name, its declaration in SVC_FIXTURE and
     # whether its session serves its tree, which its line (SVC_LINE) says.
@@ -236,7 +235,7 @@ module Erx
     BAND_ANSWER = /erx_band: ([a-z_{},]+) (true|false) ([0-9]+) ([0-9]+) ([a-z_{},]+)\r*\n\z/n
     DATA = '-data'
     # The data cell's fixture, one Erlang application, erx_appdata, under two
-    # declarations, each package's name at RUNTIME_PACKAGE as the runtime cell's are.
+    # declarations, each package's name at AppBoot::PACKAGE as the runtime cell's are.
     DATA_FIXTURE = 'test/fixtures/app_data'
     # A fixture package of the data cell: its name and its declaration in DATA_FIXTURE.
     DataApp = Data.define(:name, :declaration)
@@ -255,20 +254,6 @@ module Erx
     # the longest check a cell runs there.
     SHELL_SECONDS = [RUNTIME_SECONDS, BAND_SECONDS].max
     module_function
-
-    # A fixture package's app directory under work, for app (a RuntimeApp, an SvcApp, a BandApp or a DataApp) of
-    # fixture: the fixture's lib/ copied, so the packer's ebin/ never lands in the source
-    # tree, the app's declaration as app.txt, and its name at RUNTIME_PACKAGE.
-    def fixture_app(app, fixture:, work:, root:)
-      directory = FileUtils.mkdir_p(File.join(work, app.name)).first
-      fixture = File.join(root, fixture)
-      FileUtils.cp_r(File.join(fixture, 'lib'), directory)
-      FileUtils.cp(File.join(fixture, app.declaration), File.join(directory, AppPack::DECLARATION))
-      package = File.join(directory, RUNTIME_PACKAGE)
-      FileUtils.mkdir_p(File.dirname(package))
-      File.write(package, "#{app.name}\n")
-      directory
-    end
 
     # The svc cell's points from the command shell on, over the serial log at serial: at the
     # shell, one SVC_LINE for each of SVC_APPS saying whether it serves, then SVC_COMMANDS
@@ -456,17 +441,6 @@ module Erx
       end
 
       private
-
-      # The fixture packages apps of fixture, each made into an app directory under
-      # work/CELL-apps (AppCells.fixture_app) and packed over sdk, sealed by the published
-      # package key as ImageApps.packed seals the kiosk: the directory and the packages.
-      def packed(cell, apps, fixture:, work:, sdk:)
-        directory = FileUtils.mkdir_p(File.join(work, "#{cell}-apps")).first
-        made = apps.map { |app| AppCells.fixture_app(app, fixture: fixture, work: directory, root: @root) }
-        packages = ImageApps.gather(made, into: FileUtils.mkdir_p(File.join(directory, 'packages')).first, sdk: sdk,
-                                          signer: PackageKey.published, runner: @runner, root: @root, compiler: @compiler)
-        [directory, packages]
-      end
 
       # The runtime cell's boot: RUNTIME_APPS packed, installed and not enabled, on a test
       # image whose domain release adds RUNTIME_PROBE (added_program), both started from

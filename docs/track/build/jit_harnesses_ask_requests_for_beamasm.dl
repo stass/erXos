@@ -13,4 +13,5 @@ item(id: :jit_harnesses_ask_requests_for_beamasm, title: "harnesses that ask a r
     """).
   see(target: "docs/design-system.md#the-manifest").
   tag(name: :bug).
+  closed(as: :done, note: "the native domain guest plans its ERTS and BeamAsm cases on a configured row of the view it builds, and G5 measures sessions of the fixture apps g5emu and g5jit (test/fixtures/app_g5), started and stopped from root's Erlang shell through the start tree's ctl (docs/design-bench.md, `g5`)").
 }
