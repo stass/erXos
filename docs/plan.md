@@ -151,8 +151,15 @@ The first release build follows 0.2, with the
 backend on Fiasco's own mechanisms and the security closure in its
 Fiasco form, what Fiasco lacks against erXos's kernel published as
 downsides ([design-fiasco.md](design-fiasco.md)), and the rest of
-track P, M10, M12's updates and track D's parts 5 and 9
+track P, M10 and M12's updates
 ([The first release build](#the-first-release-build-on-fiasco)).
+After 0.2 the work is ordered by what a user does with the system:
+the QEMU medium offered with its guide, files both ways, apps
+installed at run time, the operator's workflow, SSH in its own domain
+and then the security closure, recovery and updates, everyday commands
+and an editor, and the delays users wait on; track D's parts 5 and 9,
+the Raspberry Pi 5 and the desktop wait until those are done
+([Order of work: after 0.2](#order-of-work-after-02)).
 Track F follows 0.2: it improves Fiasco, Fiasco's scheduler stages
 among its stages, up to the point where gate GF decides whether erXos
 builds its own kernel
@@ -195,7 +202,8 @@ numbers are names; the table's order is the order.
 | 1b-J The Raspberry Pi 5 on Fiasco | the Pi 5 boots from its firmware to the shell on its debug UART; its Ethernet carries UDP echo and a TCP transfer through RP1; a USB keyboard and stick work on RP1's hosts; every guarantee deferred | estimated per part before it starts; the designs give no figure | (a), (b): 1b-I's part (a); (c): 1b-I's part (b); (d): 1b-E; (f): 1b-G; (g): 1b-C's part 3; (h): Track U's part (a) | GR5 |
 | 0.1 The preview, erXos's first public preview | a development build's published card boots a Raspberry Pi 4 to the kiosk with live quotes on its screen, root reaches `rc` over SSH with the key on the card's record partition, sets the clock and runs `ps` and `top`, `/data` survives a power cut and a fault or a hang resets the board; the QEMU image of the same build does the same, and Doom, in both images, plays on QEMU with the virtio keyboard and runs its demo loop on the Pi | the clean-room interface header (its images keep the kernel debugger by decision, with its source offered; leaving it out is 0.2's), the end path's reset, the hardware watchdog on every boot, the set-time command and the login key's reader, each estimated before it starts; the milestones it takes carry their own figures | [0.1's dependencies](#01-the-preview) | |
 | 0.2 The first release, a development build | a development build on QEMU `virt` and the Raspberry Pi 4 reaches the console, the kiosk and SSH; a USB keyboard types into the kiosk, a USB stick's FAT32 volume is read and written at `/media`, a phone talks to the Pi 4 over Bluetooth LE through its open serial line and pairs and bonds with the board's pairing card, the Pi 4 joins an open, a WPA2-PSK and, given the firmware's `sae_ext`, a WPA3-SAE network and passes `ping`, Doom plays from the published images, and `/data` is erXos's F2FS, formatted by the first boot | the backend's parts a development build uses and two Fiasco patches (the clean-room interface header, the debugger's removal and the stop in its place); the milestones it takes carry their own figures | 0.1, Phase 1b and track A, less the parts that follow 0.2, and the Fiasco forms of M9's kernel part's devices, track U, track B's demo path and M12's boards and storage, and 1b-I's part (f) | the gates of the milestones it takes: G12, G13, GN-board |
-| The first release build, on Fiasco | a release build on QEMU `virt` and the Raspberry Pi 4 boots without the development banner, asks for a login and runs an installed app whose code is untrusted, which reaches no other domain, stops at its memory wall and spins in its own band without delaying the display or a driver; the release notes carry the downsides against erXos's kernel | the backend's walls and limits on Fiasco's own mechanisms and two more Fiasco patches (writable or executable, eager FP switching), three if the null-request bench shows that FD32's hardening of its entry costs nothing measurable, estimated before it starts; the milestones it takes carry their own figures | 0.2, and the Fiasco forms of the rest of track P, M10, M12's updates, track D's parts 5 and 9 and M11's closure | the gates of the milestones it takes: GP, GD |
+| The first release build, on Fiasco | a release build on QEMU `virt` and the Raspberry Pi 4 boots without the development banner, asks for a login and runs an installed app whose code is untrusted, which reaches no other domain, stops at its memory wall and spins in its own band without delaying the display or a driver; the release notes carry the downsides against erXos's kernel | the backend's walls and limits on Fiasco's own mechanisms and two more Fiasco patches (writable or executable, eager FP switching), three if the null-request bench shows that FD32's hardening of its entry costs nothing measurable, estimated before it starts; the milestones it takes carry their own figures | 0.2, and the Fiasco forms of the rest of track P, M10, M12's updates and M11's closure | the gates of the milestones it takes: GP |
+| Track D, parts 5 and 9, on Fiasco | a Raspberry Pi 4 kiosk on a serial-bus panel with its touch, encoder and keypad; the web front end on the network | estimated per part before it starts | the first release build and the user's workflows after 0.2 | GD, with part 5 |
 | Track F Fiasco, improved to the decision | a closed IRQ handle whose slot was reused answers `ERX_ESTALE`; a debugger stops, reads and resumes a thread; a domain spinning in its band gets no more than its grant; a program borrows memory its session has free; a copy-on-write `fork` or a shared file mapping works on Fiasco through the root as pager; each stage removes or narrows its rows of the downsides | about 7,000 to 16,000 lines of C17 and C++ in the fork, the backend and the root, the scheduler stages' 2,000 to 4,050 among them (unverified estimates, none prototyped; [design-fiasco.md](design-fiasco.md#stages-beyond-bands)) | 0.2 | each stage by its tests, the scheduler stages by their before-and-after numbers on Fiasco over the workloads G8 names (E-S1, E-S3 to E-S9); then GF |
 | **Phase 2, if gate GF chooses erXos's kernel** | | | | |
 | Track K erXos's kernel | the pilot, then the kernel, booting 0.2's boot image and passing the conformance suite | 25,000 to 40,000 lines of C17, of which the capability core and the budget core exist; the pilot calibrates the figure | the pilot: M0, starting before Phase 1 is complete; the kernel in full: 1b-A and gate GF | GK1, GK2, GK3 |
@@ -264,9 +272,13 @@ The order reaches a usable system first:
 * The first release build follows 0.2 on Fiasco: the backend moves
   onto Fiasco's own capabilities, factories, interrupts and DMA spaces,
   the release build drops the GPL files, and the security closure is
-  reached in its Fiasco form. It also takes the rest of track P, M10,
-  M12's updates and track D's parts 5 and 9, and ships LVGL under its
-  release contract.
+  reached in its Fiasco form. It also takes the rest of track P, M10
+  and M12's updates, and ships LVGL under its release contract.
+* After 0.2 the order is the user's workflows
+  ([Order of work: after 0.2](#order-of-work-after-02)): each step
+  makes one thing a user does work from end to end, the first release
+  build's closure and updates among them, and track D's parts 5 and 9,
+  the panels and the web on the network, follow that release.
 * Track F follows 0.2: the contained fixes of Fiasco and the root,
   Fiasco's scheduler stages, budgets with caps and a pager in the root
   under track Q's first consumer, each stage removing or narrowing rows
@@ -2290,9 +2302,10 @@ backend on Fiasco's own mechanisms and the rest of the release's
 Fiasco build (the writable-or-executable patch, the eager FP switch,
 FD32's hardening, the system-call fuzz campaign and the upstream
 watch); M9's kernel part's devices, the rest of track P, M10's users,
-M12's updates and trial boots, track D's parts 5 and 9, and M11's
+M12's updates and trial boots, and M11's
 closure on Fiasco, all as 0.2 and the first release build take them;
-SSH's `exec`; track A's
+track D's parts 5 and 9, after the first release build; SSH's `exec`;
+track A's
 part 3, installing an app at run time. Also after 0.1: playing Doom
 on the Pi, which needs [track U](#track-u-usb)'s USB keyboard; 1b-I's parts (e) and (f); the
 desktop of 1b-F; toybox's applets, the rest of 1b-B; 1b-H; and track B.
@@ -2560,20 +2573,8 @@ MSIs.
 0.2's images are built and their hashes published as M11 says, with
 LLVM 23.1.3 pinned for Fiasco and for everything else.
 
-**After 0.2.** SSH's stages 2 and 3 ([design-ssh.md](design-ssh.md#stages)),
-the SSH domain on port 22 in stage 1's `erx_ssh_dev`'s place with its
-login facet ([design-login.md](design-login.md)) and its `exec` requests,
-on QEMU in 1b-G and over the Pi 4's Ethernet in 1b-I's part (c), are
-0.3's, as is the soak on the Pi 4 from the published card.
-[The first release build](#the-first-release-build-on-fiasco)
-takes what 0.2 leaves to a release build. Urgency, stage 3 of
-[design-fiasco.md](design-fiasco.md#urgency), follows 0.2.
-[Track F](#track-f-fiasco-improved-to-the-decision)
-improves Fiasco up to gate GF, which decides whether erXos builds its
-own kernel. If it does, M7 replaces Fiasco at parity over the system Fiasco carries,
-and M2, the kernel parts of M5 and M9, M8, the criteria 0.2 left to
-erXos's kernel and M11 on erXos's kernel close the downsides track F
-leaves.
+What follows 0.2 is ordered in
+[Order of work: after 0.2](#order-of-work-after-02).
 
 ### Order of work: startup
 
@@ -2612,6 +2613,93 @@ Each step lands with its suites passing.
 4. **After 0.2,** the network links' and the SD card's bring-up after
    their start, each with its domain's silent-device test, as
    [docs/track/drivers](track/drivers)'s item describes.
+
+### Order of work: after 0.2
+
+After 0.2 the work is ordered by what a user does with the system:
+each step makes one workflow work from end to end on QEMU, its board
+evidence following when a board is at hand, and is tried the way a
+user would try it. The steps take their parts from the milestones and
+tracks that own them; this order says which comes first.
+
+1. **The QEMU medium, offered.** 0.2's complete QEMU medium with a short
+   guide from the download to a login over SSH, keeping its files on a
+   persistent disk, and one useful task done on it
+   ([the getting-started guide](guide/getting-started.md)). Someone
+   outside the project follows the guide, and what they stumble on is
+   fixed. Publishing the medium is a separate decision.
+2. **Files both ways.** SFTP and `scp`
+   ([design-ssh.md](design-ssh.md#sftp), `docs/track` item
+   `ssh_sftp_both_stages_refuse_subsystem_so`), copying files to and
+   from the machine, and a backup and restore of a user's files, each
+   in the guide. SFTP's design serves it from SSH's stage 2, the SSH
+   domain of step 5; whether this step brings that domain forward or
+   SFTP gets a design on stage 1, with its fuzz target and its line on
+   [the security limits](guide/security-limits.md), is an open
+   decision.
+3. **Apps installed at run time.** Track A's part 3
+   ([Track A](#track-a-apps), `docs/track` item
+   `apps_design_packaging_md_design_is`), with one small Erlang or
+   Elixir service as its example, whose data persists: it is installed,
+   started, updated, restarted and removed, its data kept. An installed
+   app's `ble` grant follows with it ([Track B](#track-b-bluetooth)).
+4. **The operator's workflow.** Configure what starts, read the logs,
+   stop and restart an app, find why a start failed, reboot and check
+   the saved data: written in the guide, run as a test, and each defect
+   it finds fixed.
+5. **SSH in its own domain, then the security closure.** SSH's
+   stages 2 and 3, which are 0.3 ([design-ssh.md](design-ssh.md#stages)), the SSH
+   domain on port 22 in stage 1's `erx_ssh_dev`'s place with its login
+   facet ([design-login.md](design-login.md)), the `remote` principal
+   and `open_login`, and its `exec` requests, on QEMU in 1b-G and over
+   the Pi 4's Ethernet in 1b-I's part (c), with the soak on the Pi 4
+   from the published card. Then the security closure of
+   [the first release build](#the-first-release-build-on-fiasco): its
+   walls and limits, its Fiasco build and M11's closure in its Fiasco
+   form. SSH's own domain alone does not isolate the release's
+   domains from one another; the closure does.
+6. **Recovery, then updates.** A tested procedure to back up `/data`,
+   write the medium again and restore it
+   ([the recovery guide](guide/recovery.md)); then M12's updates, A/B
+   with trial boots, which refuse an update whose storage formats
+   differ from the running system's
+   ([design-storage.md](design-storage.md#system-updates)).
+7. **Everyday commands and an editor.** A small set of everyday
+   commands, toybox's applets as commands of the session (the rest of
+   1b-B), and evi ([Track S](#track-s-the-command-shell-and-toybox)).
+   Native terminal input, track Q's pseudo-terminals, and a program's
+   sockets come when a named program needs them; track Q as a whole is
+   not a prerequisite.
+8. **The delays users wait on.** Boot, an app's start and restart, a
+   file copy, a durable save and the response at a terminal, measured
+   over these workflows with `tools/erx bench`, and the largest fixed
+   first, each leg measured before its fix.
+
+Steps 5 and 6 bring most of the first release build; the rest of its
+scope lands beside them, and its exit criteria say when it is
+reached. The other parts that follow 0.2, as their sections name them,
+such as urgency, stage 3 of
+[design-fiasco.md](design-fiasco.md#urgency), the network's and the
+SD card's bring-up after their start, record locks and F2FS's `fsync`
+records, land beside these steps.
+
+Beside the steps, [Track F](#track-f-fiasco-improved-to-the-decision)
+improves Fiasco up to gate GF, which decides whether erXos builds its
+own kernel. If it does, M7 replaces Fiasco at parity over the system
+Fiasco carries, and M2, the kernel parts of M5 and M9, M8, the criteria
+0.2 left to erXos's kernel and M11 on erXos's kernel close the
+downsides track F leaves. Track K's pilot keeps to the bounds
+[Track K](#track-k-erxoss-kernel) states.
+
+These wait until the steps above are done: the Raspberry Pi 5 (1b-J);
+the desktop of 1b-F and track D's further programs; demos beyond the
+kiosk and Doom; LVGL's replacement by the Erlang renderer, which gate
+GD decides; and the product features beyond the security closure:
+track D's part 5 beyond the Pi 4's HDMI kiosk (the serial-bus panel,
+the touch, encoder and keypad drivers, the idle policy, the reserved
+chord and gate GD) and its part 9, the web on the network, which
+follow the first release build in their Fiasco form. The first release
+build ships under its whole security contract without them.
 
 ## The first release build, on Fiasco
 
@@ -2667,13 +2755,14 @@ neighbour answering. The release notes carry the downsides table.
   image that holds only what is written, the populated partitions
   first and the image ending after boot A, whose first boot grows the
   data partition to the card's end
-  ([design-storage.md](design-storage.md#the-first-boot)); track D's
-  part 5 beyond the Pi 4's HDMI kiosk (the serial-bus panel, the touch,
-  encoder and keypad drivers, the idle policy, the reserved chord and
-  gate GD) and its part 9, the web on the network; the system trust
-  store from Mozilla NSS's root list, as FreeBSD's `secure/caroot` and
-  `certctl(8)` (`docs/track`); and M11's closure in its Fiasco form
-  ([design-fiasco.md](design-fiasco.md#the-security-closure)).
+  ([design-storage.md](design-storage.md#the-first-boot)); the system
+  trust store from Mozilla NSS's root list, as FreeBSD's
+  `secure/caroot` and `certctl(8)` (`docs/track`); and M11's closure in
+  its Fiasco form
+  ([design-fiasco.md](design-fiasco.md#the-security-closure)). Track
+  D's part 5 beyond the Pi 4's HDMI kiosk and its part 9, the web on
+  the network, follow this release
+  ([Order of work: after 0.2](#order-of-work-after-02)).
 * **One stopgap, under its release contract.** LVGL, as a program of
   its application's session
   ([design-display.md](design-display.md#lvgls-release-contract)). The
@@ -2937,7 +3026,10 @@ GF decides; the kernel in full waits for GF to choose it
   adoption criteria in [Verification work](#verification-work). The kernel
   pilot calibrates how long an agent takes from design to a
   reviewed, tested subsystem, which the plan then uses for the rest of the
-  kernel.
+  kernel. Each step of the pilot serves a core Fiasco links or a
+  question gate GF must answer; the pilot does not take hands from the
+  user's workflows after 0.2
+  ([Order of work: after 0.2](#order-of-work-after-02)).
 * **The kernel**, from gate GK2, after the pilot, after 1b-A and after
   gate GF has chosen erXos's kernel, with
   Phase 1's and 1b-A's tests and benchmarks baselined on Fiasco and
@@ -4676,7 +4768,7 @@ Phase 1b, in order of its demos (backend rows, hosted backend too; BeamAsm besid
            1b-I the Pi 4: (a) serial shell on raspi4b after Phase 1, then once on the board (GR)
              --> (b) storage after 1b-E, (c) network after 1b-G, (d) display after 1b-C part 3,
                  (e) the header after 1b-E
-           1b-J the Pi 5: (a) headless boot, (b) serial shell and probe (GR5)
+           1b-J the Pi 5, after the user's workflows after 0.2: (a) headless boot, (b) serial shell and probe (GR5)
              --> (d) bridge and MIP after 1b-E --> (e) RP1 --> (f) Ethernet after 1b-G, (h) USB after track U (a);
                  (c) storage, (g) display after (b)
 
@@ -4685,8 +4777,14 @@ Phase 1b, in order of its demos (backend rows, hosted backend too; BeamAsm besid
 0.2:       0.1, Phase 1b and track A, less the parts that follow 0.2 --> virtio-pci with MSIs, USB, FAT32, Bluetooth LE's demo path, erXos's F2FS on /data
              --> the soak and the Pi's manual passes, the images
 
+After 0.2, the user's workflows in order (see Order of work: after 0.2):
+           (1) the QEMU medium offered --> (2) SFTP, files both ways --> (3) track A part 3 with a service example
+             --> (4) the operator's workflow --> (5) 0.3's SSH domain, then the closure on Fiasco
+             --> (6) backup and restore, then M12's updates --> (7) everyday commands and evi --> (8) the delays users wait on
+
 Release:   0.2 --> the backend on Fiasco's mechanisms, the release's Fiasco build, the closure on Fiasco
              --> the release images, the soak and the Pi's manual passes
+             --> track D: part 5's panels and inputs, part 9, the web on the network, in their Fiasco form, after the user's workflows
 
 Track F:   0.2 --> F1 handles, F2 mappings, F3 threads, F4 hardening, in parallel
              --> F5 Fiasco's scheduler stages: status words --> deferred preemption --> group park --> group quotas

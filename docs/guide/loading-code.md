@@ -104,8 +104,10 @@ socket on your host with a UART bridge, and run the same `--socket`
 commands as under QEMU.
 
 From a shell on the board, `load -s FILE.beam ...` loads files the
-session can read, for example copied with `scp x.beam root@BOARD:/data/`,
-and `load -s -m MODULE:BYTES ...` reads modules from standard input.
+session can read, for example from a USB stick at `/media/disk0/s1`
+([Drives](drives.md)); OpenSSH's `scp` is refused, since SSH serves
+no `sftp` subsystem. `load -s -m
+MODULE:BYTES ...` reads modules from standard input.
 `load -v` prints each module's hash and whether its blob was sent.
 
 ## Picking up the new code

@@ -6097,7 +6097,7 @@ Decided, and applied above:
   with M9's devices, USB, FAT32, Bluetooth LE and M12's boards and storage on erXos's F2FS; the first release
   build adds the walls, limits and pause of [Memory and budgets](#memory-and-budgets) and
   [Threads, bands and stops](#threads-bands-and-stops), the release's Fiasco build, the rest of track P, M10,
-  M12's updates, track D's parts 5 and 9, and the security closure in its Fiasco form; track Q follows 0.2
+  M12's updates and the security closure in its Fiasco form; track Q follows 0.2
   (FD9) ([plan.md](plan.md#the-first-release-build-on-fiasco)).
 * **Bands**: the five of [Bands](#bands): three a limits record names from the manifest's schema,
   and two the root task's own; their levels are one table of the backend, with no per-domain
