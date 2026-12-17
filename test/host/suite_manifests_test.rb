@@ -4,13 +4,13 @@
 
 require 'minitest/autorun'
 %w[abi manifest platform apps bt_domain device_give display_domain medium_boot net_device network_domain pcie_domain
-   posix_bench system_domain system_domain_regrant usb_boot xdomain_bench].each do |lib|
+   interactive_boot posix_bench system_domain system_domain_regrant usb_boot xdomain_bench].each do |lib|
   require_relative "../../tools/lib/erx/#{lib}"
 end
 require_relative '../fixtures/manifest_context'
 
-# Every manifest a QEMU suite or a board boots, built from the development manifests
-# as the suite builds it, passes the manifest check here, so a quota a suite's edit
+# Every manifest a QEMU suite, a board or the website boots, built from the development
+# manifests as the suite builds it, passes the manifest check here, so a quota a suite's edit
 # leaves short of its count (property 20 of docs/design-system.md, "The manifest"), or
 # any other refusal, fails on the host rather than at the suite's image build.
 class SuiteManifestsTest < Minitest::Test
@@ -24,7 +24,8 @@ class SuiteManifestsTest < Minitest::Test
 
   # Each cell's name, the machine it boots on, which the suite's own runner takes from
   # the same function (the production image's, or the suite module's machine), and its
-  # manifest.
+  # manifest. The website's image is packed and booted on the website's machine, the
+  # RAM site/terminal.js gives its guest, as `tools/erx boot --without-web` builds it.
   def cells
     virt = @virt.manifest_source(ROOT)
     pi = @pi.manifest_source(ROOT)
@@ -35,9 +36,12 @@ class SuiteManifestsTest < Minitest::Test
     system = Erx::SystemDomain.machine(@virt)
     bt = Erx::BtDomain.machine(@virt, source: virt, board: pi)
     apps = Erx::Apps.machine(@virt, virt)
+    website = Erx::InteractiveBoot.machine(platform: @virt, without_web: true)
+    website_source = Erx::InteractiveBoot.manifest_source(root: ROOT, machine: website, without_web: true)
     {
       'qemu-virt' => [production, virt],
       'raspi4b' => [board, pi],
+      'website' => [website, website_source],
       'raspi4b pairing card' => [board, Erx::BtDomain.pairing_card_manifest(pi)],
       'medium_boot' => [medium, Erx::MediumBoot.manifest(site)],
       'medium_boot footprint' => [medium, Erx::MediumBoot::Footprint.manifest(site, system_tmp: 8_388_608)],

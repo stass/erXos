@@ -1,0 +1,33 @@
+item(id: :site_manifest_exceeds_site_machine, title: "The website's image does not pack on the website's 256 MiB machine: its root_memory alone is 18.1 MiB over", severity: :high) {
+  body(text: """
+    The website's manifest (Platform#site_manifest_source, with Machine.site's boot timeout)
+    states root_memory 270,630,912 bytes (258.09 MiB), of which its rows promise 214,736,896
+    (204.79 MiB) and 55,894,016 (53.30 MiB) is the apps remainder no one takes, since the site
+    manifest has no apps row. Machine.site, the 256 MiB that site/terminal.js gives its guest,
+    leaves root_memory 240 MiB (RAM less the 16 MiB fiasco_reserve), so the manifest check
+    refuses it: "root_memory exceeds RAM less fiasco_reserve on 256.00 MiB of RAM", and
+    `tools/erx boot --without-web`, which packs the site image on that machine, cannot build
+    it. suite_manifests_test's website cell admits the site manifest on that machine and fails
+    on this refusal; manifest_check_test admits it on the 768 MiB development record only.
+
+    The pack's archive rule (Manifest::RootStartup.check_archive), which no host test runs on
+    the site image, asks more: archive + root_memory - dma_memory (1.25 MiB) must fit RAM less
+    fiasco_reserve less what the boot keeps, about 6 to 8 MiB here (boot_kept, with the
+    kernel's and sigma0's extents estimated, not measured). So root_memory may be at most about
+    233 MiB less the archive. The site archive has not been built; the published development
+    archive was 106.39 MiB (published_qemu_medium_exceeds_root_startup_room). For an archive of
+    60 to 106 MiB, an estimate, root_memory must come down from 258.09 MiB to about 127 to
+    173 MiB: dropping the unclaimed 53.30 MiB and cutting the rows' promises (storage 61.42
+    MiB, network 36, session 36, native 16, and the derived system principal) by about 31 to
+    77 MiB more. The other way is to raise the site machine's RAM (RAM_MIB in site/terminal.js
+    and Machine.site together), which changes the website: 384 MiB has a 24 MiB fiasco_reserve
+    and 360 MiB of room, enough for an archive of up to about 95 MiB beside this root_memory;
+    512 MiB has 480 MiB of room. The item closes when `tools/erx boot --without-web` packs, not
+    only when the website cell passes.
+    """).
+  see(target: "tools/lib/erx/production_image.rb").
+  see(target: "site/terminal.js").
+  see(target: "test/host/suite_manifests_test.rb").
+  see(target: "docs/track/build/published_qemu_medium_exceeds_root_startup_room.dl").
+  tag(name: :bug).
+}
