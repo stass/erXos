@@ -1,0 +1,24 @@
+item(id: :published_qemu_medium_root_room_short_16_mib, title: "make pack PLATFORM=qemu-virt is refused by the root startup rule by 16196 KiB", severity: :high) {
+  body(text: """
+    On master a8cef22b9, with setup run and Doom fetched, `make pack PLATFORM=qemu-virt` stops
+    after its builds: "manifest root_startup: the archive (107.44 MiB) and root_memory
+    (611.27 MiB) less the devices' 11.38 MiB exceed the 691.51 MiB this machine leaves them (RAM
+    less fiasco_reserve and the 28.49 MiB the boot keeps) by 16196 KiB". The published QEMU medium
+    that docs/guide/getting-started.md builds, and that 0.2's `doom` criterion boots, is not
+    written. root_memory of config/manifest/qemu-virt-development.txt grew from 619,335,680 to
+    640,598,016 bytes in 5db4db36a (the F2FS mount's allowance) and to 640,958,464 in 4b0aa8f7b;
+    with today's archive the medium would fit by about 4.8 MiB before 5db4db36a (arithmetic, not
+    bisected). The same build packed for a 1 GiB record (a local edit, for the run only) boots,
+    and Doom plays with virtio keys (~/erxos-history/doom/2026-12-17-qemu).
+
+    The closed item published_qemu_medium_exceeds_root_startup_room was this refusal by 1536 KiB;
+    its fix, f3edd0cd8, made the production image suite pack the published medium so that it
+    would fail at landing. Settled when the published pack succeeds on the record's 768 MiB
+    (budgets cut, or the record's RAM raised) and the reason the suite did not stop 5db4db36a is
+    found and fixed.
+    """).
+  see(target: "config/manifest/qemu-virt-development.txt").
+  see(target: "tools/lib/erx/root_startup.rb").
+  see(target: "docs/guide/getting-started.md").
+  tag(name: :bug).
+}
