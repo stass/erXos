@@ -2070,7 +2070,7 @@ dirty by its replay. The storage domain mounts with that worst of the
 largest data partition erXos formats, `medium_data_sectors_max` of
 [abi/medium.txt](../abi/medium.txt), a 64 GB card's: 22,099,712 bytes,
 which the storage domain's memory row holds
-([design-storage.md](design-storage.md#open-decisions)). The format
+([design-storage.md](design-storage.md#risks-and-open-questions)). The format
 refuses, before its first write, a partition whose worst passes the
 allowance it is given ([Formatting a volume](#formatting-a-volume)), so
 every volume erXos wrote mounts within it, however full and wherever a
@@ -3113,8 +3113,8 @@ failed read fails only its request.
 
 The first boot's own tests are
 [design-storage.md](design-storage.md#verification-and-testing)'s.
-Among them, its QEMU first boot on a 64 GiB disk formats a 64,946 MiB
-data partition in the storage domain. The format's memory follows
+Among them, its QEMU first boot on the largest medium `/data` supports
+formats a 60,445 MiB data partition in the storage domain. The format's memory follows
 the card's size no further than that: its plan stops growing at
 52,792 MiB, and the formatting process holds that plan and one
 request ([Formatting a volume](#formatting-a-volume), its memory).

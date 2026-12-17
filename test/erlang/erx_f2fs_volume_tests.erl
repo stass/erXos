@@ -1235,18 +1235,17 @@ a_write_survives_fsync_unmount_and_every_cut_test_() ->
                           end)
      end}.
 
-%% On the 64 GiB disk's first boot's volume, whose SIT and NAT copies span
+%% On the largest medium's first boot's volume, whose SIT and NAT copies span
 %% more than one segment each, a file made, written and fsynced beside one
 %% written and not synced, as the block device suite's guest writes them, is
 %% whole on the medium as written when the fsync answers, read back by a
 %% read-only mount and by a read-write one, which writes its mount checkpoint.
-a_new_file_fsynced_is_on_a_64_gib_disks_volume_test_() ->
+a_new_file_fsynced_is_on_the_largest_mediums_volume_test_() ->
     {timeout, 120,
      fun() ->
-             %% The data partition the first boot grows: to the disk's last whole
-             %% erase unit (BlockDevice.grown_mib).
-             Sectors = (64 bsl 30) div ?SECTOR div ?ERX_MEDIUM_ERASE_SECTORS * ?ERX_MEDIUM_ERASE_SECTORS
-                 - ?ERX_MEDIUM_DATA_START,
+             %% The data partition the first boot grows on the block device suite's
+             %% larger disk (BlockDevice::GROWN_BYTES): the largest the format admits.
+             Sectors = ?ERX_MEDIUM_DATA_SECTORS_MAX,
              {Volume, Device} = start_on(fresh(Sectors), read_write),
              Root = root_of(Volume),
              Synced = binary:copy(<<16#5a>>, 10000),

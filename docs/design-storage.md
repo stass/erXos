@@ -5124,7 +5124,8 @@ paired with the seeded fault it must catch.
   with no `also`; the mount of the stamp is the test above. Seed: the stamp with `littlefs` written at byte
   8, which the probe names `littlefs`.
 * *A QEMU first boot on a larger disk*: the packed medium at the start
-  of a sparse 64 GiB disk boots, logs the growth and both formats, and a
+  of a sparse disk as large as the largest medium `/data` supports
+  ([abi/medium.txt](../abi/medium.txt)) boots, logs the growth and both formats, and a
   `statfs` of `/data` shows the grown size; the image is then written
   over the disk's start again, as onto a reused card, so the sectors
   past it hold old bytes, that installation's volume with the file it

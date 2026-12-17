@@ -224,9 +224,12 @@ module Erx
     # 4 s wait for the stop of the domains and its 5 s for the freeze, and room for init's
     # stop.
     REBOOT_END = { name: 'machine-end', pattern: /erx: end reset/n, seconds: 60 }.freeze
-    # The larger disk's length, and the seconds a boot on it has, its first boot's format of
-    # the grown partition included.
-    GROWN_BYTES = 64 << 30
+    # The larger disk's length, the largest medium /data supports: its data partition
+    # medium_data_sectors_max sectors from data_start, a 64 GB card's (abi/medium.txt), so
+    # its grown partition is the largest the format admits; and the seconds a boot on it
+    # has, its first boot's format of the grown partition included.
+    GROWN_BYTES = (MediumImage.constant('data_start') + MediumImage.constant('data_sectors_max')) *
+                  MediumImage::SECTOR_BYTES
     GROWN_SECONDS = 300
     # The kernel command line word of the recovery option (docs/design-storage.md, "The
     # recovery option").

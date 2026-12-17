@@ -171,29 +171,29 @@ class BlockDeviceTest < Minitest::Test
     "#{logged}#{good_log(["blk: data size #{size} MiB", 'blk: data synced absent', *Device.write_expected_lines])}"
   end
 
-  GROWN = 'erx_blk_service: data partition set to 64946 MiB, the medium\'s grown end'
-  FORMATTED = 'notice: storage: data partition fresh; formatting f2fs, 64946 MiB'
-  MOUNTED = 'notice: storage: data partition mounted, f2fs, 64946 MiB'
+  GROWN = 'erx_blk_service: data partition set to 60445 MiB, the medium\'s grown end'
+  FORMATTED = 'notice: storage: data partition fresh; formatting f2fs, 60445 MiB'
+  MOUNTED = 'notice: storage: data partition mounted, f2fs, 60445 MiB'
 
   # The larger disk's first boot logs the growth, the format and the mount, each at the
   # grown size, and statfs gives more than half of it; a boot that did not grow, logged
   # no format, or whose statfs gave the packed size, differs.
   def test_a_first_boot_on_the_larger_disk_logs_its_steps_at_the_grown_size
     mib = Device.grown_mib(Device::GROWN_BYTES)
-    assert_equal 64_946, mib
+    assert_equal 60_445, mib
     steps = %i[grown formatted mounted]
     log = first_boot_log([GROWN, FORMATTED, MOUNTED], size: 60_000)
     assert_nil Device.line_difference(log, expected: Device.fresh_expected_lines)
     assert_nil Device.fresh_difference(log, steps: steps, mib: mib)
-    assert_match(/logged formatted 64946 MiB, mounted 64946 MiB, not grown/,
+    assert_match(/logged formatted 60445 MiB, mounted 60445 MiB, not grown/,
                  Device.fresh_difference(first_boot_log([FORMATTED, MOUNTED], size: 60_000), steps: steps, mib: mib))
-    packed = first_boot_log([GROWN.sub('64946', '128'), FORMATTED.sub('64946', '128'), MOUNTED.sub('64946', '128')], size: 120)
+    packed = first_boot_log([GROWN.sub('60445', '128'), FORMATTED.sub('60445', '128'), MOUNTED.sub('60445', '128')], size: 120)
     assert_match(/logged grown 128 MiB/, Device.fresh_difference(packed, steps: steps, mib: mib))
     assert_match(/statfs of \/data gave 120 MiB/,
                  Device.fresh_difference(first_boot_log([GROWN, FORMATTED, MOUNTED], size: 120), steps: steps, mib: mib))
-    assert_equal({ mounted: [64_946] }, Device.logged_steps(record(MOUNTED)))
+    assert_equal({ mounted: [60_445] }, Device.logged_steps(record(MOUNTED)))
     twice = first_boot_log([GROWN, FORMATTED, MOUNTED, MOUNTED], size: 60_000)
-    assert_match(/mounted 64946 MiB, mounted 64946 MiB, not/, Device.fresh_difference(twice, steps: steps, mib: mib))
+    assert_match(/mounted 60445 MiB, mounted 60445 MiB, not/, Device.fresh_difference(twice, steps: steps, mib: mib))
   end
 
   # An earlier volume's file seen on a first boot is a difference of the module's lines.
@@ -207,10 +207,10 @@ class BlockDeviceTest < Minitest::Test
   def test_the_recovery_boot_logs_the_warning_and_the_mount
     warning = 'warning: storage: data partition does not mount (eintegrity); erx.data=format: formatting it, 129 MiB, ' \
               'its files are lost'
-    log = first_boot_log([warning, MOUNTED.sub('64946', '129')], size: 100)
+    log = first_boot_log([warning, MOUNTED.sub('60445', '129')], size: 100)
     assert_nil Device.fresh_difference(log, steps: %i[recovered mounted], mib: 129)
     assert_match(/logged mounted 129 MiB, not recovered 129 MiB/,
-                 Device.fresh_difference(first_boot_log([MOUNTED.sub('64946', '129')], size: 100), steps: %i[recovered mounted], mib: 129))
+                 Device.fresh_difference(first_boot_log([MOUNTED.sub('60445', '129')], size: 100), steps: %i[recovered mounted], mib: 129))
     assert_equal 'erx.data=format erx.arg=-pa erx.arg=/test/blk erx.arg=-run erx.arg=erx_blk_check erx.arg=data_fresh',
                  Device.command_line('hvf', arguments: Device::FRESH_ARGUMENTS, words: [Device::DATA_FORMAT_WORD])
   end

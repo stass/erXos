@@ -148,11 +148,12 @@ class DomPlannerTest < Minitest::Test
   # The system_domain suite's manifests, the service-kill boot's (SystemDomain.manifest)
   # and the re-grant boot's (SystemDomain::Regrant.manifest): their two configured rows,
   # erts and peer, beside the development manifest's storage and network, all four grants
-  # within the system share's reserve, so the library plans each.
+  # within the system share's reserve, on the machine both boot on (SystemDomain.machine),
+  # so the library plans each.
   def test_the_library_plans_the_system_domain_suites_domains
     source = PLATFORM.site_manifest_source(ROOT)
     arguments = ManifestContextFixture.archive_arguments(@codec, boots: %w[echo erts network session storage])
-    context = Erx::Manifest::Context.new(**arguments.merge(platform: Erx::MediumBoot.machine(PLATFORM).record))
+    context = Erx::Manifest::Context.new(**arguments.merge(platform: Erx::SystemDomain.machine(PLATFORM).record))
     [Erx::SystemDomain, Erx::SystemDomain::Regrant].each do |suite|
       admitted = Erx::Manifest.admit(source: suite.manifest(source), codec: @codec, context: context, planner: @planner)
       assert_equal 4, admitted.report.fetch('child_plan_instances'), suite.name

@@ -155,7 +155,7 @@ limits session
 # abi/medium.txt's medium_data_sectors_max (erx_f2fs_format:worst/1). storage_room
 # refuses less. The packer carves it in whole pages, 61 MiB and 80 KiB.
 limits storage
-  memory 64042752
+  memory 64045056
   outer 1048576
   grant @share.users
   spaces none

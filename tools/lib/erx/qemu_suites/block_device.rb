@@ -11,7 +11,7 @@ require_relative '../qemu_gate'
 # harness reads the image back; a boot on a medium laid out by the ABI file checks the
 # block service's windows; and two boots on one fresh medium check that a file synced
 # under /data survives a power cut, QEMU killed after the sync, and the next boot; and
-# three boots on the packed medium at the start of a 64 GiB disk check the first boot's
+# three boots on the packed medium at the start of the largest medium /data supports check the first boot's
 # growth and format, over the bytes an earlier installation left past the image
 # (tools/lib/erx/block_device.rb, whose header defines the lines the guest prints, what
 # the image must then hold, and how the test module reaches the image). Run raises on
