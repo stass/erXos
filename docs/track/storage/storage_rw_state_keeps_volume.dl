@@ -1,0 +1,10 @@
+item(id: :storage_rw_state_keeps_volume, title: "storage, the read-write state keeps the mounted volume beside its core", severity: :low) {
+  body(text: """
+    erx_f2fs_volume's read-write state keeps `volume`, the mount's answer with its SIT and chain, beside
+    `core`, the state built from it (erx_f2fs_volume.erl, mounted_state and the replay that follows), so
+    the SIT and the kept chain may be held twice while both live. Measure the storage domain's heap after a
+    read-write mount of the largest data partition, with and without `volume` dropped once the core is
+    built; settled by that measurement, and by dropping what the core does not need if it is held twice.
+    """).
+  see(target: "erlang/apps/erx_f2fs/src/erx_f2fs_volume.erl").
+}

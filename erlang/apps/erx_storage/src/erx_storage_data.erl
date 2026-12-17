@@ -106,7 +106,7 @@ grant of the old incarnation ends with it.
 -include("generated/erx_abi.hrl").
 
 -export([start_link/0, start_volume/0, start_mount/0, start_mint/1, start_durability/0, freeze/1]).
--export([mount/3, mode/1, trees/0, minted/1, args/1, make_layout/2]).
+-export([mount/3, mode/1, trees/0, minted/1, args/1, make_layout/2, allowance/0]).
 -export([init/1]).
 %% The mount's process.
 -export([mount_init/1]).
@@ -118,12 +118,6 @@ grant of the old incarnation ends with it.
 %% The file system of the partition and the name its volume is registered as.
 -define(FS, erx_f2fs).
 -define(NAME, erx_storage_volume).
-%% What the volume's mount may hold of its tables, a fixed share of the storage
-%% domain's memory (docs/design-f2fs.md, "The mount's allowance"): the SIT of a
-%% 32 GiB card, about 2.6 MiB, and the retired nids' masks, about 112 bytes for
-%% each node the checkpoint counts and never more than for each NAT block of a copy,
-%% with room for a chain erXos writes.
--define(ALLOWANCE, (8 bsl 20)).
 %% The volume's metadata cache's shares, which the storage domain's memory holds
 %% beyond its use at rest (abi/formats/f2fs.txt).
 -define(SHARES, #{metadata => ?ERX_F2FS_CACHE_METADATA_BYTES, data => ?ERX_F2FS_CACHE_DATA_BYTES,
@@ -326,7 +320,7 @@ recovery(data, read_write, format) -> format;
 recovery(_Role, _Mode, _Recovery) -> none.
 
 started(Window, Mode) ->
-    erx_f2fs_volume:mount(Window, #{allowance => ?ALLOWANCE, shares => ?SHARES, mode => Mode}).
+    erx_f2fs_volume:mount(Window, #{allowance => allowance(), shares => ?SHARES, mode => Mode}).
 
 %% The volume a start answered, or the mount step's failure, its errno
 %% whether the mount reader refused the medium or the start failed after it.
@@ -342,7 +336,7 @@ volume({error, Errno}) -> refused(Errno).
 %% that fails does.
 formatted(Window) ->
     Began = erlang:monotonic_time(millisecond),
-    Options = #{start => ?ERX_MEDIUM_DATA_START, allowance => ?ALLOWANCE, version => rand:uniform(1 bsl 30) * 2 - 1,
+    Options = #{start => ?ERX_MEDIUM_DATA_START, allowance => allowance(), version => rand:uniform(1 bsl 30) * 2 - 1,
                 uuid => rand:bytes(16), time => os:system_time(second)},
     case erx_f2fs:format(Window, Options) of
         ok ->
@@ -355,6 +349,18 @@ formatted(Window) ->
         {error, Reason} ->
             refused(Reason)
     end.
+
+-doc """
+What the volume's mount may hold, in bytes, a fixed share of the storage
+domain's memory (docs/design-f2fs.md, "The mount's allowance"): the most a
+mount holds of the volume on the largest data partition erXos formats,
+abi/medium.txt's medium_data_sectors_max, whatever the volume holds and
+wherever a cut fell (erx_f2fs_format:worst/1), so the format admits every
+partition up to that one and every volume it writes mounts. The storage
+domain's memory row holds it (config/manifest/development.txt).
+""".
+-spec allowance() -> pos_integer().
+allowance() -> erx_f2fs_format:worst(#{start => ?ERX_MEDIUM_DATA_START, sectors => ?ERX_MEDIUM_DATA_SECTORS_MAX}).
 
 %% The flag cleared once the volume has mounted; a clear that fails ends the
 %% volume, whose window stays fresh, so the domain's restart asks again.

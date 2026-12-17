@@ -2056,16 +2056,29 @@ fails the SIT check, never the allowance. The walk admits each node it keeps for
 file's blocks up to its last marked one, and replay each node and
 dentry block it makes dirty, against what remains. A mount that
 would pass the allowance stops there and fails with `enomem`, writing
-nothing, with a log line naming the allowance and what passed it. The
-storage domain's grant is sized to cover the SIT and the masks of each
-partition it mounts and a chain erXos writes, whose footprint and replayed nodes the
-epoch's charge bounds ([The room rule](#the-room-rule)), so only a Linux
-chain, or a medium larger than the grant was sized for, meets the bound.
-The format refuses a medium that large before its first write
-([Formatting a volume](#formatting-a-volume)); a volume made elsewhere
-on one fails its mount with `enomem` and a log line naming the
-partition's size, what its tables need, the allowance and the largest
-partition the mount takes.
+nothing, with a log line naming the allowance and what passed it. Each
+node the walk keeps and each block replay makes dirty is charged about
+20 KiB, the largest a decoded node holds.
+
+The most a mount holds of a volume erXos wrote follows from its
+superblock alone, `erx_f2fs_mount:worst/1`: the SIT; a mask for every
+block of a NAT copy, however many nodes the volume comes to hold; the
+longest chain erXos's writer leaves, the epoch's charge bound over a
+record node's three blocks of it, 170 nodes ([The room
+rule](#the-room-rule)); and as many blocks as that bound, 512, made
+dirty by its replay. The storage domain mounts with that worst of the
+largest data partition erXos formats, `medium_data_sectors_max` of
+[abi/medium.txt](../abi/medium.txt), a 64 GB card's: 22,099,712 bytes,
+which the storage domain's memory row holds
+([design-storage.md](design-storage.md#open-decisions)). The format
+refuses, before its first write, a partition whose worst passes the
+allowance it is given ([Formatting a volume](#formatting-a-volume)), so
+every volume erXos wrote mounts within it, however full and wherever a
+cut fell. Only a chain Linux wrote, which keeps up to the walk's 512
+nodes, or a volume made elsewhere on a larger partition meets the
+bound; the latter fails its mount with `enomem` and a log line naming
+the partition's size, what its tables need, the allowance and the
+largest partition the format takes.
 
 ### The walk
 
@@ -2220,7 +2233,8 @@ erXos's, which hold none of those but the marks; the same functions take
 both.
 
 Replay's dirty blocks are admitted against the mount's allowance
-([Mount](#mount)), which every chain erXos writes fits; a Linux chain
+([Mount](#mount)), which every chain erXos writes fits, since the
+format admits a partition only by the mount's worst of it; a Linux chain
 whose replay would pass it fails the mount with `enomem`, writing
 nothing.
 
@@ -2357,7 +2371,9 @@ count of segments in them is of sections, the logs' unit:
   (the node and the two indirect nodes a new path can need) and eight for
   each dentry mark in it (the parent's dentry blocks, nodes and inode
   when its directory grows a level, and the entry and inode of a name it
-  replaces). The charge is counted from the state, never declared by a
+  replaces). A chain erXos writes therefore holds at most 512 / 3, 170,
+  record nodes (`erx_f2fs_plan:recorded_nodes/0`), the chain the mount's
+  worst counts ([Mount](#mount)). The charge is counted from the state, never declared by a
   step, so a step's share is whatever the state it leaves holds beyond
   the state before: a write's data blocks and every node it makes dirty
   alike ([Operations](#operations)). The charge stays within 512
@@ -2812,16 +2828,17 @@ clean room's facts too.
   and the metadata, 56 MiB. The vault's 64 MiB and
   the data partition's 128 MiB at least ([abi/medium.txt](../abi/medium.txt))
   are above it. The largest is the one whose volume the mount's
-  allowance admits ([Mount](#mount)): `format/2` takes the allowance the
-  caller mounts with and refuses, before its first write, a partition
-  whose volume's tables pass it, naming the partition's length and the
-  largest admitted. `erx_f2fs_format:admitted/2` decides it by asking
-  the mount's own admission, `erx_f2fs_mount:admit_tables/4`, of the
-  superblock and checkpoint the plan writes, and `largest/2` finds the
-  largest length by halving over that same admission, so the limit is
-  derived, never a constant, and the format and the first mount of
-  the fresh volume cannot disagree. At the storage domain's 8 MiB allowance it is 105,309 MiB
-  on a partition that starts on a 2 MiB boundary.
+  allowance admits at its worst ([Mount](#mount)): `format/2` takes the
+  allowance the caller mounts with and refuses, before its first write,
+  a partition whose volume could pass it, naming the partition's length
+  and the largest admitted. `erx_f2fs_format:admitted/2` decides it by
+  the mount's own figure, `erx_f2fs_mount:worst/1`, of the superblock
+  the plan writes, and `largest/2` finds the largest length by halving
+  over that same figure, so the limit is derived, never a constant, and
+  no volume the format writes fails its mount for memory, full or after
+  a cut. At the storage domain's allowance, the worst of
+  `medium_data_sectors_max`, it is that partition to its last main
+  segment's end, 60,445 MiB at the data partition's start.
 * **Contents.** Features `EXTRA_ATTR`, `INODE_CHKSUM` and `SB_CHKSUM`;
   the root directory, nid 3, in the warm node log's first block and its
   dentry block, `.` and `..`, in the warm data log's, the two logs erXos

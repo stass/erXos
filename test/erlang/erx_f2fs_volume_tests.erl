@@ -1080,13 +1080,14 @@ start_on(Medium, Mode) ->
 
 %% A volume over Medium in Mode whose device starts answering as failing
 %% says (recorder/2), none unless given, whose cache has shares, ?SHARES
-%% unless given, and whose window takes requests of at most sectors, 64
+%% unless given, whose window takes requests of at most sectors, 64
+%% unless given, and whose mount holds at most allowance bytes, ?ALLOWANCE
 %% unless given; or the start's error.
 start_on(Medium, Mode, Options) ->
     ok = erx_fs_version:init(),
     Device = recorder(Medium, maps:get(failing, Options, none)),
     case erx_f2fs_volume:start_link(window_on(Medium, Device, maps:get(sectors, Options, 64)),
-                                    #{shares => maps:get(shares, Options, ?SHARES), allowance => ?ALLOWANCE,
+                                    #{shares => maps:get(shares, Options, ?SHARES), allowance => maps:get(allowance, Options, ?ALLOWANCE),
                                       mode => Mode, period => ?LONG_PERIOD}) of
         {ok, Volume} ->
             {ok, Volume, Device};

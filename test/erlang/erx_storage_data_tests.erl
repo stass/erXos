@@ -33,9 +33,8 @@
 -define(DATA_HEAP_WORDS, 262144).
 %% The files the fs bench's directory cells make, and one more.
 -define(LARGE_ENTRIES, 2001).
-%% The data partition sizes a fresh partition's case formats and mounts, in GiB:
-%% those the mount's allowance admits (docs/track/storage/storage_mount_allowance.dl).
--define(CARD_GIB, [64]).
+%% The Pi 4's card, in sectors (docs/research-sd-board-probe.md).
+-define(PI_CARD, 124735488).
 
 %% Two signers' SIGNERs, as erx_pkg_header:signer_id/1 names a key's.
 -define(SIGNER_A, <<"00112233445566778899aabbccddeeff">>).
@@ -129,49 +128,74 @@ a_fresh_partition_is_formatted_mounted_and_laid_out_once_test() ->
                      [clear || clear <- journal(Second)]),
     ok = erx_f2fs_volume:unmount(Again).
 
-%% A fresh data partition of each size formats and mounts read-write in the
-%% storage domain's mount step, at the mount's allowance the domain passes
-%% (?ALLOWANCE in erx_storage_data): partition growth gives the data window
-%% the card's end, so a larger card is a larger data partition. The allowance
-%% admits the SIT of a partition up to about 102.8 GiB, so ?CARD_GIB grows
-%% once docs/track/storage/storage_mount_allowance.dl is settled.
-a_large_fresh_partition_formats_and_mounts_test_() ->
-    [{lists:flatten(io_lib:format("~b GiB", [GiB])), fun() -> partition_mounts(GiB) end} || GiB <- ?CARD_GIB].
+%% The largest data partition erXos formats, abi/medium.txt's, a fresh one
+%% of which formats and mounts read-write in the storage domain's mount
+%% step at the allowance the domain passes (erx_storage_data:allowance/0):
+%% partition growth gives the data window the card's end, so a larger card
+%% is a larger data partition.
+the_largest_fresh_partition_formats_and_mounts_test_() ->
+    {timeout, 120, fun() -> partition_mounts_blocks(?ERX_MEDIUM_DATA_SECTORS_MAX * ?SECTOR div ?BLOCK) end}.
+
+%% A volume on the Pi 4's own card's data partition, its NAT holding about
+%% 900 nodes, after a cut that left the longest chain erXos's writer makes,
+%% 170 record nodes, each a node replay makes dirty: the mount holds it
+%% within the storage domain's allowance, chain and replay included
+%% (erx_f2fs_mount:admit_replay/3, the mount's last admission), so /data
+%% mounts after such a crash instead of failing every mount with enomem.
+a_filled_volume_with_a_long_chain_mounts_on_the_pis_card_test_() ->
+    {timeout, 120,
+     fun() ->
+             Sectors = ?PI_CARD - ?ERX_MEDIUM_DATA_START,
+             {ok, Phases} = erx_f2fs_format:plan(#{start => ?ERX_MEDIUM_DATA_START, sectors => Sectors},
+                                                 #{version => 1, uuid => <<0:128>>, time => 0}),
+             Blocks = maps:from_list(lists:append(Phases)),
+             Allowance = erx_storage_data:allowance(),
+             {ok, Fresh} = erx_f2fs_cached:mounted(
+                             fun(Given) -> erx_f2fs_mount:mount(Sectors * ?SECTOR div ?BLOCK, Allowance, Given) end,
+                             fun(Addresses) -> maps:with(Addresses, Blocks) end, 16),
+             #{checkpoint := Header} = Fresh,
+             Crashed = Fresh#{checkpoint := Header#{valid_node_count := 900}, chain := lists:duplicate(170, kept)},
+             ?assertEqual(ok, erx_f2fs_mount:admit_replay(Crashed, Allowance, 170))
+     end}.
 
 %% A fresh data partition whose volume the mount's allowance would refuse, a
 %% 128 GiB card's, is refused before the format's first write: the mount step
 %% answers the partition's length and the largest the allowance admits, both
 %% in sectors, and logs one error line naming both, the window holds no write
 %% and keeps its flag, so the partition stays fresh, and the largest lies
-%% between the 64 GiB that mounts and the partition.
+%% between the largest data partition erXos formats and the partition.
 a_fresh_partition_past_the_allowance_is_refused_unwritten_test() ->
     Sectors = 128 * (1 bsl 30) div ?SECTOR,
     {Sectors, Largest} = refused_unwritten(Sectors),
-    ?assert(Largest > 64 * (1 bsl 30) div ?SECTOR),
+    ?assert(Largest >= ?ERX_MEDIUM_DATA_SECTORS_MAX),
     ?assert(Largest < Sectors).
 
 %% The allowance's boundary, where the format's admission and the mount's
 %% must agree: the largest partition the refusal names formats and mounts,
 %% and one block more, a whole segment more of the main area, is refused
-%% unwritten.
+%% unwritten. The allowance is the worst of abi/medium.txt's largest data
+%% partition, so the largest is that partition to its segment's last block.
 the_allowance_boundary_is_the_mounts_test_() ->
     {timeout, 300,
      fun() ->
              {_, Largest} = refused_unwritten(128 * (1 bsl 30) div ?SECTOR),
+             ?assert(Largest >= ?ERX_MEDIUM_DATA_SECTORS_MAX),
+             ?assert(Largest < ?ERX_MEDIUM_DATA_SECTORS_MAX + ?BLOCK div ?SECTOR * 512),
              partition_mounts_blocks(Largest * ?SECTOR div ?BLOCK),
              Over = Largest + ?BLOCK div ?SECTOR,
              ?assertEqual({Over, Largest}, refused_unwritten(Over))
      end}.
 
 %% A volume formatted elsewhere, as plan/2 makes one without the format's
-%% admission, on a partition past the allowance fails its mount with enomem,
+%% admission, on a partition whose SIT alone passes the allowance, 512 GiB,
+%% fails its mount with enomem,
 %% writing nothing, and one error line names its size, what its tables need,
 %% the allowance and the largest partition the mount takes, the one the
 %% format's refusal names.
 a_volume_past_the_allowance_fails_its_mount_by_name_test_() ->
-    {timeout, 120,
+    {timeout, 300,
      fun() ->
-             Sectors = 128 * (1 bsl 30) div ?SECTOR,
+             Sectors = 512 * (1 bsl 30) div ?SECTOR,
              {_, Largest} = refused_unwritten(Sectors),
              {ok, Phases} = erx_f2fs_format:plan(#{start => ?ERX_MEDIUM_DATA_START, sectors => Sectors},
                                                  #{version => 1, uuid => <<0:128>>, time => 0}),
@@ -205,8 +229,6 @@ refused_unwritten(Sectors) ->
     {Answered, Largest}.
 
 %% The window, which keeps every block the format wrote, is ended with the case.
-partition_mounts(GiB) -> partition_mounts_blocks(GiB * (1 bsl 30) div ?BLOCK).
-
 partition_mounts_blocks(Blocks) ->
     Window = window({Blocks, stamped()}, #{flag => true, failing => false}),
     {ok, Volume} = volume_mount(Window, read_write, none),

@@ -17,7 +17,7 @@ firmware does with it are in
   more memory than the board has stops at boot with `erx: root task
   refused the boot: manifest: root_memory is more than this machine
   gives the root`.
-* A microSD card of at least 1 GB. Cards above about 100 GiB are not
+* A microSD card of at least 1 GB. Cards larger than 64 GB are not
   supported for `/data` yet: the first boot logs `storage: data partition
   of N MiB is larger than /data supports` and formats nothing.
 * A 3.3 V USB-serial adapter for the console (never a 5 V one).

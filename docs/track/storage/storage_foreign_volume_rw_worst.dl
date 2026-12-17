@@ -1,0 +1,17 @@
+item(id: :storage_foreign_volume_rw_worst, title: "storage, a read-write mount admits a volume made elsewhere that its worst does not fit", severity: :medium) {
+  body(text: """
+    The format writes a volume only when the mount's worst of it (`erx_f2fs_mount:worst/1`) fits the
+    allowance, but the mount itself still admits stage by stage, from the volume's current
+    `valid_node_count` and chain. A volume made elsewhere on a partition between the largest the format
+    admits (about 60,445 MiB) and the one whose SIT alone passes the allowance (about 130 GiB) therefore
+    mounts read-write, erXos writes to it, and a later mount fails with `enomem` once its masks or a chain
+    grow; nothing is lost, as every refusal precedes the mount's writes. Fix by construction: a read-write
+    mount admits `worst(Super)` from the geometry before the SIT is read and mounts the volume read-only
+    otherwise, keeping the stage checks for read-only mounts and for Linux chains; the mount tests that
+    check stage admissions at fixture allowances move to read-only volumes or to allowances at the worst.
+    Found by review of the format's worst admission.
+    """).
+  see(target: "erlang/apps/erx_f2fs/src/erx_f2fs_mount.erl").
+  see(target: "docs/design-f2fs.md").
+  tag(name: :bug).
+}

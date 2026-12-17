@@ -45,7 +45,7 @@ partition stays fresh, its block 0 the stamp, until the format is whole
 (docs/design-storage.md, "The first boot").
 """.
 
--export([plan/2, admitted/2, largest/2]).
+-export([plan/2, admitted/2, worst/1, largest/2]).
 -export_type([geometry/0, options/0, plan/0, failure/0]).
 
 -include("generated/erx_abi.hrl").
@@ -131,11 +131,10 @@ plan(Geometry, Options) ->
 
 -doc """
 Whether a mount within Allowance bytes admits the volume plan/2 makes on
-Geometry (docs/design-f2fs.md, "The mount's allowance"): ok, or what the
-format refuses, the geometry's failures included. The mount's own
-admission decides it (erx_f2fs_mount:admit_tables/4), of the volume's
-superblock and checkpoint, so a volume this admits mounts and one it
-refuses would not; erx_f2fs:format/2 asks it before its first write.
+Geometry whatever it comes to hold (docs/design-f2fs.md, "The mount's
+allowance"): ok when its worst (worst/1) fits Allowance, else what the
+format refuses, the geometry's failures included; erx_f2fs:format/2 asks
+it before its first write.
 """.
 -spec admitted(geometry(), non_neg_integer()) -> ok | {error, failure()}.
 admitted(#{start := Start, sectors := Sectors} = Geometry, Allowance) ->
@@ -186,11 +185,23 @@ boundary(Admits, Low, High) ->
         false -> boundary(Admits, Low, Middle)
     end.
 
-%% Whether a read-write mount within Allowance admits the tables of the
-%% volume on Layout, from the superblock and checkpoint header the plan
-%% writes; the UUID is not counted.
-fits(Layout, Allowance) ->
-    erx_f2fs_mount:admit_tables(superblock(Layout, <<0:128>>), read_write, header(Layout), Allowance) =:= ok.
+-doc """
+The most a read-write mount holds of the volume plan/2 makes on Geometry,
+in bytes, whatever the volume comes to hold and wherever a cut falls: the
+mount's own figure (erx_f2fs_mount:worst/1) of the superblock the plan
+writes. A geometry the format refuses raises {geometry, Rule}.
+""".
+-spec worst(geometry()) -> non_neg_integer().
+worst(Geometry) ->
+    try worst_of(layout(Geometry))
+    catch throw:{?MODULE, Failure} -> error(Failure)
+    end.
+
+%% Whether a mount within Allowance holds the volume on Layout at its worst.
+fits(Layout, Allowance) -> worst_of(Layout) =< Allowance.
+
+%% The mount's worst of the volume on Layout; the UUID is not counted.
+worst_of(Layout) -> erx_f2fs_mount:worst(superblock(Layout, <<0:128>>)).
 
 %%% The options and the layout
 

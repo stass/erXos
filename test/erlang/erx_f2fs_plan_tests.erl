@@ -1649,6 +1649,16 @@ the_decision_over_every_combination_of_the_facts_test() ->
                                (erx_f2fs_plan:fsync_route(Facts) =:= record) =/= Admits(Facts)]),
     ?assert(lists:any(Admits, Combinations)).
 
+%% The longest chain the mount takes erXos's writer to leave,
+%% recorded_nodes/0, is the most records of one node each an epoch takes:
+%% the last of them is still a record and one more takes a checkpoint, at
+%% three blocks of the charge each.
+the_chain_bound_is_the_most_one_node_records_an_epoch_takes_test() ->
+    Nodes = erx_f2fs_plan:recorded_nodes(),
+    Last = (recordable())#{charge := 3 * (Nodes - 1)},
+    ?assertEqual(record, erx_f2fs_plan:fsync_route(Last)),
+    ?assertEqual(checkpoint, erx_f2fs_plan:fsync_route(Last#{charge := 3 * Nodes})).
+
 %% A fresh volume mounted read-write: its state, a cache and its medium.
 world() -> world(fresh()).
 

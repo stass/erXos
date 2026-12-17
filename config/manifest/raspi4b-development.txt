@@ -83,14 +83,14 @@ limits display
   peer_held_total 4096
 # The system principal holds root's one session, 36 MiB and outer 1 MiB, and 1 MiB for
 # the outer budget of a domain that has ended while another still holds a connection to
-# it, as QEMU virt's comment explains; the storage domain, 40 MiB and outer 1 MiB; the
+# it, as QEMU virt's comment explains; the storage domain, 61 MiB and 80 KiB and outer 1 MiB; the
 # network domain, 36 MiB and outer 1 MiB; the display domain, 40 MiB and outer 105 MiB
 # and 52 KiB; the PCIe domain, 25 MiB and outer 1 MiB; the USB domain, 32 MiB and outer
 # 1 MiB; the media domain, 25 MiB and outer 1 MiB; the Bluetooth domain, 32 MiB and
-# outer 1 MiB; and the WiFi domain, 32 MiB and outer 1 MiB: 412 MiB and 52 KiB in all.
+# outer 1 MiB; and the WiFi domain, 32 MiB and outer 1 MiB: 433 MiB and 132 KiB in all.
 # The system baseline is QEMU virt's 46 MiB.
 # root_memory, 3346 MiB and 52 KiB before ntpd's and bleuart's principals add their own
-# (their comments), admits the baseline, the principal's 412 MiB and 52 KiB, the apps row's 2878 MiB, the SD
+# (their comments), admits the baseline, the principal's 433 MiB and 132 KiB, the apps row's 2856 MiB and 944 KiB, the SD
 # controller's 1 MiB of DMA memory, GENET's 1 MiB of device memory and the VL805's 1 MiB
 # of contiguous memory with 7 MiB no one is promised. Of what the 4 GB Pi 4 the record
 # names leaves the root, RAM less fiasco_reserve, 3718 MiB, it leaves the archive about
@@ -103,7 +103,7 @@ principal system
   names 64
   default_limits @limits.native
   ceiling_limits @limits.native
-# The apps row (docs/design-packaging.md, "The apps row"): 2763 MiB, what root_memory
+# The apps row (docs/design-packaging.md, "The apps row"): 2741 MiB and 944 KiB, what root_memory
 # leaves beside the system's budgets, which the build derives (root_memory's comment): two
 # apps of about 1.35 GiB each, room for an unkernel machine apiece as separate
 # apps, with each session's outer 1 MiB, the outer budget of one that has ended and 1 MiB

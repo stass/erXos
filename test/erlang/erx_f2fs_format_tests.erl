@@ -132,6 +132,31 @@ geometries() ->
                  || _ <- lists:seq(1, 24)],
     Explicit ++ Generated.
 
+%% The format admits a geometry exactly when the mount's worst of it fits
+%% the allowance, and that worst is what the mount's own admission
+%% charges a volume holding a retired nid's mask for every NAT block of a
+%% copy, the longest chain erXos's writer leaves and replay's dirty blocks
+%% at the epoch's bound: the fresh volume mounts within it, the admission
+%% at those bounds holds within it, and one byte less refuses both.
+the_format_admits_a_geometry_exactly_when_its_worst_fits_test_() ->
+    {timeout, 120,
+     fun() ->
+             [begin
+                  Worst = erx_f2fs_format:worst(Geometry),
+                  ?assertEqual(ok, erx_f2fs_format:admitted(Geometry, Worst)),
+                  ?assertMatch({error, {allowance, #{}}}, erx_f2fs_format:admitted(Geometry, Worst - 1)),
+                  {ok, Plan} = erx_f2fs_format:plan(Geometry, options()),
+                  Partition = maps:get(sectors, Geometry) * ?SECTOR div ?BLOCK,
+                  {ok, Fresh} = mount(Partition, written(Plan)),
+                  #{superblock := #{segment_count_nat := Nat}, checkpoint := Header} = Fresh,
+                  Full = Fresh#{checkpoint := Header#{valid_node_count := erx_f2fs_codec:copy_blocks(Nat)},
+                                chain := lists:duplicate(erx_f2fs_plan:recorded_nodes(), kept)},
+                  Dirty = erx_f2fs_core:charge_bound(),
+                  ?assertEqual(ok, erx_f2fs_mount:admit_replay(Full, Worst, Dirty)),
+                  ?assertMatch({error, {allowance, {replay, Worst}}}, erx_f2fs_mount:admit_replay(Full, Worst - 1, Dirty))
+              end || Geometry <- lists:sublist(geometries(), 8)]
+     end}.
+
 %% Past 3 TiB the SIT's bitmap moves to payload blocks, which the pack
 %% carries before its summaries; past 2^23 segments, 16 TiB, the format
 %% refuses ([F 23], [F 54]).

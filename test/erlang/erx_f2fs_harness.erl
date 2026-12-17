@@ -368,7 +368,10 @@ state_checks(Request, Opened, Medium, Options, Number, Mask, Fail) ->
     Listing = listed(Medium, Fail),
     Diffs = [erx_f2fs_listing:diff(erx_f2fs_model:listing(T), Listing) || T <- Trees],
     lists:member([], Diffs) orelse Fail({read_only, hd(Diffs)}),
-    {Volume, Device} = erx_f2fs_volume_tests:start_on(Medium, read_write),
+    %% Within the worst the format admits the volume by, so no cut leaves a
+    %% volume erXos wrote that its mount holds more of (erx_f2fs_mount:worst/1).
+    #{superblock := Super} = erx_f2fs_volume_tests:mount_of(Medium),
+    {ok, Volume, Device} = erx_f2fs_volume_tests:start_on(Medium, read_write, #{allowance => erx_f2fs_mount:worst(Super)}),
     Written = erx_f2fs_backend_volume:listing(Volume),
     {After, Journal} = gen_server:call(Device, journal),
     erx_f2fs_volume_tests:stop(Volume),

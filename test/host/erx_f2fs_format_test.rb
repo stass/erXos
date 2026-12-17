@@ -37,6 +37,12 @@ class ErxF2fsFormatTest < Minitest::Test
              anchor: '    ceil_to(First + ?SUPER_BLOCKS, ?BLOCKS_PER_SEG) - First.',
              replacement: '    ceil_to(?SUPER_BLOCKS, ?BLOCKS_PER_SEG) + 0 * First.',
              failure: VALID),
+    Seed.new(fault: "the admission of the fresh volume's tables alone, so a volume that fills or a cut's chain passes it",
+             anchor: 'fits(Layout, Allowance) -> worst_of(Layout) =< Allowance.',
+             replacement: 'fits(Layout, Allowance) -> erx_f2fs_mount:admit_replay(#{superblock => ' \
+                          'superblock(Layout, <<0:128>>), mode => read_write, checkpoint => header(Layout), ' \
+                          'chain => []}, Allowance, 0) =:= ok.',
+             test: 'the_format_admits_a_geometry_exactly_when_its_worst_fits_test_', failure: /failed|Failed/),
     Seed.new(fault: 'two logs sharing a section',
              anchor: 'log_segment(Type) -> Type.',
              replacement: 'log_segment(Type) -> Type div 2.',

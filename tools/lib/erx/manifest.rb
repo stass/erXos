@@ -743,15 +743,19 @@ module Erx
       # (the use at rest is measured there alone), and the dirty state's twice, since a
       # drain joins its runs while the state before it still holds their values
       # (docs/design-f2fs.md, "The volume state"). The rule is keyed on the limits record
-      # named storage, the one the storage domain's row names.
+      # named storage, the one the storage domain's row names. Beside them the F2FS mount's
+      # allowance, whose use at rest holds none: erx_storage_data:allowance/0, the mount's
+      # worst of abi/medium.txt's medium_data_sectors_max, which Ruby cannot compute, so it
+      # is stated here (docs/track/storage/storage_allowance_generated.dl).
       STORAGE_AT_REST = 30 << 20
+      STORAGE_MOUNT_ALLOWANCE = 22_099_712
       STORAGE_SHARES = { 'f2fs_cache_metadata_bytes' => 1, 'f2fs_cache_data_bytes' => 1, 'f2fs_dirty_bytes' => 2 }.freeze
 
       def storage_room(memory)
-        needed = STORAGE_AT_REST + STORAGE_SHARES.sum { |name, held| held * @codec.constant(name) }
+        needed = STORAGE_AT_REST + STORAGE_MOUNT_ALLOWANCE + STORAGE_SHARES.sum { |name, held| held * @codec.constant(name) }
         return if memory >= needed
 
-        invalid("the storage domain's memory is below its use at rest and its shares, #{needed} bytes",
+        invalid("the storage domain's memory is below its use at rest, its mount allowance and its shares, #{needed} bytes",
                 "limits.memory")
       end
 

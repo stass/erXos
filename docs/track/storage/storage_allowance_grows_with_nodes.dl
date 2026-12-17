@@ -19,4 +19,5 @@ item(id: :storage_allowance_grows_with_nodes, title: "storage, a used volume can
   see(target: "docs/design-f2fs.md").
   see(target: "docs/track/storage/storage_mount_allowance.dl").
   tag(name: :bug).
+  closed(as: :done, note: "the format admits a partition only when the mount's worst of it fits the allowance (erx_f2fs_mount:worst/1: the SIT, a mask for every NAT block of a copy, the writer's longest chain, 170 nodes, and replay's 512 dirty blocks), and the storage domain's allowance is that worst of abi/medium.txt's medium_data_sectors_max, 22,099,712 bytes, which its memory row holds; a filled Pi 4 volume with a 170-node chain mounts (erx_storage_data_tests), and the power-cut harness mounts every cut within the worst").
 }

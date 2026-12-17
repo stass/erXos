@@ -109,10 +109,13 @@ admitted beside them, at ?NODE_BYTES each, failing {allowance, {chain,
 Bytes}}, and admit_replay/3 admits the nodes and dentry blocks replay
 makes dirty, at as much each, failing {allowance, {replay, Bytes}}. The orphan list, at most a
 pack's blocks of 1020 numbers each, is bounded by the format and not
-admitted.
+admitted. worst/1 is the most of all three a volume erXos wrote can
+make a mount hold, from its superblock alone; the format writes a
+volume only when that fits the caller's allowance, so these checks
+refuse only volumes erXos did not write.
 """.
 
--export([mount/3, root/2, walk_blocks/0, offered/1, admit_tables/4, admit_replay/3]).
+-export([mount/3, root/2, walk_blocks/0, offered/1, worst/1, admit_replay/3]).
 -export_type([blocks/0, mounted/0, mode/0, failure/0]).
 
 -include("generated/erx_abi.hrl").
@@ -552,31 +555,29 @@ admit_sit(Super, Allowance) ->
     admit(sit_bytes(Super), Allowance, tables).
 
 %% The SIT and the masks of retired nids a mount of Mode keeps, within
-%% Allowance, as admit_sit/2 fails.
+%% Allowance, as admit_sit/2 fails; asked once the SIT check has confirmed
+%% valid_node_count.
 admit_masks(Super, Mode, Checkpoint, Allowance) ->
-    case admit_tables(Super, Mode, Checkpoint, Allowance) of
-        ok -> ok;
-        {error, Failure} -> fail(Failure)
-    end.
+    admit(tables(Super, Mode, Checkpoint, []), Allowance, tables).
 
 -doc """
-Whether a mount of Mode holds the tables of the volume Super and
-Checkpoint describe within Allowance, before any chain: the SIT and the
-retired nids' masks (docs/design-f2fs.md, "The mount's allowance"). ok,
-or {error, {allowance, {tables, Bytes}}} naming what they would hold. A
-mount asks it once the SIT check has confirmed valid_node_count, and the
-format asks it of the fresh volume it would write
-(erx_f2fs_format:admitted/2), so the format never writes a volume whose
-first mount this refuses; the masks grow with the volume's nodes
-(docs/track/storage/storage_allowance_grows_with_nodes.dl).
+The most a read-write mount of a volume erXos wrote on Super's geometry
+holds, in bytes, whatever the volume holds and wherever a cut fell
+(docs/design-f2fs.md, "The mount's allowance"): what the mount's
+admissions charge, each at its bound. The SIT; a retired nids' mask for
+every block of a NAT copy; the chain erXos's writer leaves at most,
+erx_f2fs_plan:recorded_nodes/0; and the nodes and dentry blocks its
+replay makes dirty at most, the epoch's charge bound
+(erx_f2fs_core:charge_bound/0). The format writes a volume only when
+this fits the allowance its caller mounts with (erx_f2fs_format:admitted/2),
+so no volume erXos wrote fails its mount for memory.
 """.
--spec admit_tables(erx_f2fs_codec:superblock(), mode(), erx_f2fs_codec:checkpoint(), non_neg_integer()) ->
-          ok | {error, {allowance, {tables, non_neg_integer()}}}.
-admit_tables(Super, Mode, Checkpoint, Allowance) ->
-    case tables(Super, Mode, Checkpoint, []) of
-        Bytes when Bytes =< Allowance -> ok;
-        Bytes -> {error, {allowance, {tables, Bytes}}}
-    end.
+-spec worst(erx_f2fs_codec:superblock()) -> non_neg_integer().
+worst(#{segment_count_nat := Nat} = Super) ->
+    Kept = erx_f2fs_plan:recorded_nodes(),
+    Dirty = erx_f2fs_core:charge_bound(),
+    tables(Super, read_write, #{valid_node_count => erx_f2fs_codec:copy_blocks(Nat)}, lists:duplicate(Kept, kept))
+        + Dirty * ?NODE_BYTES.
 
 -doc """
 Whether Mounted, as mount/3 answered it, holds within Allowance once

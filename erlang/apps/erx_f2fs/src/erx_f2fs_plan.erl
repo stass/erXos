@@ -64,7 +64,7 @@ durable its nodes live at its blocks and are clean
 (erx_f2fs_core:recorded/4).
 """.
 
--export([checkpoint/3, need/1, fsync_route/1, fsync/3, drain/3, blocks/1]).
+-export([checkpoint/3, need/1, fsync_route/1, recorded_nodes/0, fsync/3, drain/3, blocks/1]).
 -export_type([plan/0, kind/0]).
 
 -include("generated/erx_abi.hrl").
@@ -163,6 +163,16 @@ replays_no_name_away(#{parent_created := ParentCreated, name_held := NameHeld}) 
 %% ([R 43-44]).
 dentry_mark(none, _Recorded) -> false;
 dentry_mark(#{}, Recorded) -> not Recorded.
+
+-doc """
+The most record nodes an epoch's chain holds: the epoch's charge bound
+over a record node's share of it (record_charge/2), since fsync_route/1
+writes a record only while the epoch's charge, its records' shares
+among it, stays within the bound ("The room rule"). The mount keeps at
+most these of a chain erXos wrote (erx_f2fs_mount:worst/1).
+""".
+-spec recorded_nodes() -> pos_integer().
+recorded_nodes() -> erx_f2fs_core:charge_bound() div record_charge(1, false).
 
 %% The record's share of the charge ("The room rule"): three blocks for
 %% each of its node blocks, the node and the two indirect nodes a new path

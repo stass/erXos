@@ -1,0 +1,15 @@
+item(id: :storage_allowance_generated, title: "storage, the mount allowance stated twice, in Erlang and in the manifest check", severity: :medium) {
+  body(text: """
+    The storage domain's mount allowance is derived in Erlang (`erx_storage_data:allowance/0`, the mount's
+    worst of abi/medium.txt's `medium_data_sectors_max`, 22,099,712 bytes), but the manifest check's
+    `storage_room` (tools/lib/erx/manifest.rb) states it as `STORAGE_MOUNT_ALLOWANCE`, and the storage row of
+    config/manifest/development.txt is sized from it, so a change to that partition, `?NODE_BYTES`, the epoch's
+    charge bound or the record's charge leaves the check silently short and the domain dies of memory instead
+    of refusing with `enomem`. One source: have the build compute the figure once (an ABI-derived constant or
+    a build step that runs the Erlang) for both the check and the storage domain. Settled when changing
+    `medium_data_sectors_max` alone makes the manifest check refuse the old row.
+    """).
+  see(target: "tools/lib/erx/manifest.rb").
+  see(target: "erlang/apps/erx_storage/src/erx_storage_data.erl").
+  tag(name: :bug).
+}

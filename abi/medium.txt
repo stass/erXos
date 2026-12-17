@@ -14,7 +14,13 @@
 # partition alone. No record follows the data partition's, so a reader reads exactly
 # four. Every partition but the data partition has a fixed start and length; the data
 # partition has a fixed start and runs from medium_data_sectors_min sectors to the
-# medium's end, and the extended partition ends where it ends. Every boundary is a
+# medium's end, and the extended partition ends where it ends. Its volume is
+# formatted only up to medium_data_sectors_max sectors, the data partition of a card
+# sold as 64 GB, 125,000,000 sectors to its last 1 MiB boundary, the 64 GB card taken
+# as 64 * 10^9 bytes (unverified: the SD Physical Layer specification 9.10 defines
+# no nominal capacities); the Pi 4's own card, 124,735,488 sectors
+# (docs/research-sd-board-probe.md), is within it. The storage domain's mount
+# allowance is derived from it (docs/design-f2fs.md, "The mount's allowance"). Every boundary is a
 # multiple of 2048 sectors (1 MiB), and each partition starts where the record or
 # partition before it ends, so a slot's boot partition, its system partition and that
 # partition's record take 256 MiB, and the vault's and the data partition's sectors
@@ -107,4 +113,5 @@ limit medium_vault_type u8 0x83
 limit medium_data_ebr u32 1206272
 limit medium_data_start u32 1208320
 limit medium_data_sectors_min u32 262144
+limit medium_data_sectors_max u32 123791360
 limit medium_data_type u8 0x83
