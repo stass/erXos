@@ -1,7 +1,15 @@
 item(id: :release_02_all_tests_run, title: "0.2: the milestone-gate run of all tests on the tree to be tagged", severity: :high) {
   serves(criterion: "all-tests").
+  serves(criterion: "fuzz").
+  serves(criterion: "licenses").
   body(text: """
     0.2's `all-tests` criterion asks that every test of Phase 1, Phase 1b and track A, and of each milestone 0.2 takes, passes, less the parts that follow 0.2. What is left is one run of the milestone gate on the tree that gets the tag: `make check`, `check-oracle`, `check-asan`, `check-ubsan`, `check-tsan`, `check-fuzz`, `check-reproducible`, `check-cbmc`, `check-tla`, `check-litmus`, `check-fat-interop`, `check-native-seeds`, `check-license-seed` and the full QEMU suite, with each failure fixed forward with a regression test or recorded as a difference with its test, and the run's logs kept in the history repository. The run follows the other 0.2 items, so it is run once, last.
+
+    The same run settles 0.2's `fuzz` and `licenses` criteria on the tagged tree. Their last clean
+    runs are older: `make check-fuzz` exited 0 on 41d4c048a on 2026-12-08
+    (~/erxos-history/fuzz-02-2026-12-08), and `make check-license-seed` passed 3 of 3 on the
+    tree of b6078a560 on 2026-12-08, a run whose log was never kept as a history record; the
+    license test itself changed after it (4e95b5bf6).
     """).
   see(target: "docs/plan.md").
 }

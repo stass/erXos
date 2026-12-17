@@ -1,0 +1,27 @@
+item(id: :release_02_doom_evidence, title: "0.2: no record shows Doom's title and a virtio key on QEMU, nor its demo loop on the Pi 4, since Doom opens /dev/draw through the facet", severity: :high) {
+  serves(criterion: "doom").
+  body(text: """
+    0.2's `doom` criterion asks that Doom starts from `rc` in each published image: on QEMU
+    `virt` its title shows and a key from the virtio keyboard reaches it, and on the Pi 4 it
+    runs its demo loop; and that each image's NOTICES carries Doom's license texts and offers
+    its source. The NOTICES half holds on master: commit 2b3859058 put the source offer in the
+    published media's NOTICES, and test/host/doom_program_test.rb
+    (`test_the_source_offer_names_the_fork_at_the_pinned_commit`) checks it in `make check`.
+
+    The run half has no current record. On 2026-12-08 Doom exited 10 at once on the QEMU
+    medium (~/erxos-history/getting-started/2026-12-08-qemu). Commit d63056c96 fixed that by
+    giving a first open of /dev/draw to the program window, and the item
+    examples_doom_on_qemu_by_hand was closed on a by-hand boot of master bad52b6c9: the game
+    screen showed (QMP screendump). That note records no key from the virtio keyboard, and
+    there is no history record of the run. The Pi 4's demo loop was last seen before
+    d63056c96 changed how Doom reaches the display (item doom_on_pi_4_is_very_slow). No QEMU
+    suite case runs Doom.
+
+    One action settles it: boot the published QEMU medium and the Pi 4 card built from the
+    commit to be tagged, type `doom` at root's `rc`, and keep a history record with the
+    title's screenshot, a virtio key's effect on QEMU and the demo loop on the board. The QEMU
+    half can run now; the board half needs the Pi 4, which is disconnected.
+    """).
+  see(target: "docs/plan.md").
+  see(target: "test/host/doom_program_test.rb").
+}

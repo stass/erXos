@@ -1,0 +1,36 @@
+item(id: :fiasco_tests_02_remaining_seeds, title: "fiasco-tests: 17 rows of 0.2 have no recorded seed, and the FP state row has no case", severity: :high) {
+  serves(criterion: "fiasco-tests").
+  tag(name: :bug).
+  body(text: """
+    0.2's `fiasco-tests` criterion asks that each test of design-fiasco.md "Verification" that
+    covers what 0.2 carries passes and catches its seeded failure, less the rows it names as the
+    first release build's. The map of those rows is ~/erxos-history/audits/2026-12-13-fiasco-tests
+    (on master 437190a31, 96 rows of 0.2's). Its pieces 2 and 3, the seeds of native_space and of
+    the release rows of native_space, native_domain, native_irq and function_api, were done by
+    the fiasco_tests_* items closed on 2026-12-13 and 2026-12-14, and its piece 6's fuzz cells by
+    n_0_2_on_fiasco_system_call_fuzz (~/erxos-history/fuzz/2026-12-15-syscall-baseline, clean in
+    all three 30-minute cells on 2c2641261). Two pieces have no item and no commit since:
+
+    * Piece 4: no seed is recorded for 17 rows: boot_image, native_boot, native_memory and
+      native_musl; native_trace's three rows and native_crash's end path; native_task's band,
+      protection, task write and task fault; the libc canary, the service decoder, the
+      function-API set and devices in domains; device_give's holders restarted, the
+      production_image watchdog proof, base sharing (system_domain) and the app session band
+      (apps); and `check-reproducible`'s seed. Where a host test already plants a row's seed,
+      the row needs only a pointer from Erx::NativeSeeds or the design; the audit did not
+      check each.
+    * Piece 5: the FP state row has no case: two spaces holding distinct vector registers
+      across switches and a migration, and a fresh thread reading zero, with the seed "switch's
+      restore skipped". This is the test half of item fiasco_kernel_fp_state.
+
+    The two `native_signal` rows wait on the backend's vCPU signals, which the criterion names
+    as the first release build's, so they are not part of this item.
+
+    One action settles it: plant, or point to, one seed for each of the 17 rows and add the FP
+    state case with its seed, each caught on one HVF 1-CPU cell. The whole-suite run,
+    `make check-native-seeds`, is part of release_02_all_tests_run. It can be done now, with no
+    board.
+    """).
+  see(target: "docs/design-fiasco.md#verification").
+  see(target: "tools/lib/erx/native_seeds.rb").
+}

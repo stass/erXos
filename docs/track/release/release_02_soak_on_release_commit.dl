@@ -1,0 +1,17 @@
+item(id: :release_02_soak_on_release_commit, title: "0.2: the QEMU soak has not run on the release's commit", severity: :high) {
+  serves(criterion: "soak").
+  body(text: """
+    0.2's `soak` criterion asks that the soak of design-platforms.md passes under the QEMU
+    harness as its design states it, and the design makes it release evidence "run before the
+    release on the release's commit". The one passing QEMU soak is
+    ~/erxos-history/soak-qemu-2026-12-04: `tools/erx soak qemu`, 14,400 s, 1,441 rounds, HVF,
+    1 CPU, `answer: passed`, on commit ec2c2a80a, which is about 1,260 commits before master
+    a8cef22b9. That run shows the harness and the judge work; it is not the release's run.
+
+    One action settles it: once the commit to be tagged is chosen, run
+    `tools/erx soak qemu` at its default length on that commit and keep its record in the
+    history repository. It needs the release's commit, not the Pi 4: the board soak is 0.3's.
+    """).
+  see(target: "docs/design-platforms.md#the-soak").
+  see(target: "docs/plan.md").
+}
