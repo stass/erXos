@@ -150,12 +150,12 @@ limits session
   peer_held_total 4096
 # The storage domain's memory: 40 MiB of use at rest and shares (qemu-virt-development.txt
 # and tools/lib/erx/manifest.rb, storage_room), measured on a medium whose tables are a
-# few KiB, and the F2FS mount's allowance, 22,099,712 bytes: erx_storage_data:allowance/0,
+# few KiB, and the F2FS mount's allowance, 22,459,072 bytes: erx_storage_data:allowance/0,
 # the most a mount holds of the volume on the largest data partition erXos formats,
 # abi/medium.txt's medium_data_sectors_max (erx_f2fs_format:worst/1). storage_room
-# refuses less. The packer carves it in whole pages, 61 MiB and 80 KiB.
+# refuses less. The packer carves it in whole pages, 61 MiB and 432 KiB.
 limits storage
-  memory 64045056
+  memory 64405504
   outer 1048576
   grant @share.users
   spaces none

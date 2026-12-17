@@ -3,7 +3,7 @@ item(id: :storage_mount_node_bytes, title: "storage, the mount's chain and repla
     The mount charges every chain node it keeps and every block replay makes dirty at `?NODE_BYTES`, 20,480
     bytes, the largest a decoded node holds as a list of 1018 two-word addresses with its 4 KiB block
     (erx_f2fs_mount.erl). At the writer's 170 kept nodes and replay's 512 dirty blocks that is 13,967,360
-    bytes of the storage domain's 22,099,712-byte allowance, which its memory row holds in full. Shrink: hold the kept chain nodes in the state's binary form rather than decoded, charge each by the
+    bytes of the storage domain's 22,459,072-byte allowance, which its memory row holds in full. Shrink: hold the kept chain nodes in the state's binary form rather than decoded, charge each by the
     core's own per-part charges (`erx_f2fs_core:dirty_charges/1`, `charges/1`) in place of `?NODE_BYTES`,
     and decode each kept block only at its turn in replay; then re-derive the allowance
     (`erx_storage_data:allowance/0`) and the storage domain's row, and measure the storage domain's peak

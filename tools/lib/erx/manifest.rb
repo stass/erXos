@@ -748,7 +748,7 @@ module Erx
       # worst of abi/medium.txt's medium_data_sectors_max, which Ruby cannot compute, so it
       # is stated here (docs/track/storage/storage_allowance_generated.dl).
       STORAGE_AT_REST = 30 << 20
-      STORAGE_MOUNT_ALLOWANCE = 22_099_712
+      STORAGE_MOUNT_ALLOWANCE = 22_459_072
       STORAGE_SHARES = { 'f2fs_cache_metadata_bytes' => 1, 'f2fs_cache_data_bytes' => 1, 'f2fs_dirty_bytes' => 2 }.freeze
 
       def storage_room(memory)

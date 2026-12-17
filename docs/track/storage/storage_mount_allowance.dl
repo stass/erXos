@@ -2,7 +2,7 @@ item(id: :storage_mount_allowance, title: "storage, /data on a card larger than 
   body(text: """
     storage, the mount's allowance (`erx_storage_data:allowance/0`): the mount's worst
     (`erx_f2fs_mount:worst/1`) of the largest data partition erXos formats, `medium_data_sectors_max` of
-    abi/medium.txt, a 64 GB card's, 22,099,712 bytes, which the storage domain's memory row holds. A card
+    abi/medium.txt, a 64 GB card's, 22,459,072 bytes, which the storage domain's memory row holds. A card
     larger than 64 GB, whose data partition growth gives the card's end, has no `/data`: the format refuses
     the partition before its first write and logs `storage: data partition of N MiB is larger than /data
     supports, L MiB at most`, so the partition stays fresh and the storage domain restarts at its paced

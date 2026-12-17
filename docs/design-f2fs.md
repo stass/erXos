@@ -2068,7 +2068,7 @@ record node's three blocks of it, 170 nodes ([The room
 rule](#the-room-rule)); and as many blocks as that bound, 512, made
 dirty by its replay. The storage domain mounts with that worst of the
 largest data partition erXos formats, `medium_data_sectors_max` of
-[abi/medium.txt](../abi/medium.txt), a 64 GB card's: 22,099,712 bytes,
+[abi/medium.txt](../abi/medium.txt), a 64 GB card's: 22,459,072 bytes,
 which the storage domain's memory row holds
 ([design-storage.md](design-storage.md#risks-and-open-questions)). The format
 refuses, before its first write, a partition whose worst passes the
@@ -2838,7 +2838,7 @@ clean room's facts too.
   no volume the format writes fails its mount for memory, full or after
   a cut. At the storage domain's allowance, the worst of
   `medium_data_sectors_max`, it is that partition to its last main
-  segment's end, 60,445 MiB at the data partition's start.
+  segment's end, 64,946 MiB at the data partition's start.
 * **Contents.** Features `EXTRA_ATTR`, `INODE_CHKSUM` and `SB_CHKSUM`;
   the root directory, nid 3, in the warm node log's first block and its
   dentry block, `.` and `..`, in the warm data log's, the two logs erXos
@@ -3114,7 +3114,7 @@ failed read fails only its request.
 The first boot's own tests are
 [design-storage.md](design-storage.md#verification-and-testing)'s.
 Among them, its QEMU first boot on the largest medium `/data` supports
-formats a 60,445 MiB data partition in the storage domain. The format's memory follows
+formats a 64,946 MiB data partition in the storage domain. The format's memory follows
 the card's size no further than that: its plan stops growing at
 52,792 MiB, and the formatting process holds that plan and one
 request ([Formatting a volume](#formatting-a-volume), its memory).
