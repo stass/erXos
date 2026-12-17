@@ -950,6 +950,18 @@ every installed app present, is the packaging design's
     proves none of the check's properties again at boot
     ([Checking the configuration at boot](#alternatives-considered)).
 
+    A test harness gets BeamAsm the way the system does, with no path
+    of its own: a harness that measures or checks a BeamAsm Erlang
+    domain (the G5 benchmark, the kiosk suite's runtime cell) starts
+    sessions of a fixture app whose declaration says `runtime jit`,
+    beside the same app on the interpreter
+    ([design-packaging.md](design-packaging.md#an-apps-runtime)); and
+    the native domain guest, which plans domains through the library
+    itself, plans configured rows of a view it builds, whose derived
+    entries name each image. No request key, and no development build
+    alone, names a runtime: that would be a second way to make code
+    beside the `jit` lines and the declarations.
+
     The packer does not read the tracker, so the residual's state is
     `erx check`'s: for each board's development manifest it refuses a
     `jit` line whose item does not exist, is closed or is not tagged
@@ -6977,28 +6989,6 @@ Open questions, with recommended answers:
   residual and a bullet in the security limits page's Bluetooth
   section, with a measurement of what BeamAsm buys there. Recommended:
   (a). Only the Raspberry Pi 4's manifest waits on this answer.
-* **How do the test harnesses that create BeamAsm domains on request
-  get one?** Property 21 gives every requested domain the interpreter,
-  and three development harnesses create domains on request with a
-  runtime of their choice: the G5 benchmark (`tools/lib/erx/bench_g5.rb`,
-  the source of [research-g5-beamasm.md](research-g5-beamasm.md)'s
-  speeds) creates a pair on each image; the medium boot's `DlJit` and
-  `DlJitExtra` cells (`tools/lib/erx/medium_boot.rb`) create one on the
-  BeamAsm image to check its JIT space and its extra memory; and the
-  native domain guest (`test/guest/native_domain/guest.c`) plans
-  requests whose runtime is a native program, the interpreter or the
-  BeamAsm image. The other harnesses that create domains name only the
-  interpreter's entry and drop the key. The options: (a) each
-  takes a BeamAsm domain the way the design gives one: the G5 benchmark
-  and the two cells as sessions of a fixture app that declares
-  `runtime jit`, which also measures what
-  [design-packaging.md](design-packaging.md#an-apps-runtime) cites them
-  for, and the native guest by planning configured rows of a view it
-  builds; (b) a request key for the runtime that only a development
-  build takes, which keeps the harnesses as they are and puts a second
-  way to make code beside the `jit` lines. Recommended: (a). The request
-  half of property 21 waits on this answer; the `jit` lines and the
-  templates do not.
 * **Do the same lines withhold BeamAsm from apps?**
   [design-packaging.md](design-packaging.md#open-decisions)'s open
   decision 2 asks whether a board may offer apps no BeamAsm while its
