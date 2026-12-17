@@ -2677,7 +2677,8 @@ tracks that own them; this order says which comes first.
 
 Steps 5 and 6 bring most of the first release build; the rest of its
 scope lands beside them, and its exit criteria say when it is
-reached. The other parts that follow 0.2, as their sections name them,
+reached. Steps 7 and 8, and what waits below, follow the first release
+build. The other parts that follow 0.2, as their sections name them,
 such as urgency, stage 3 of
 [design-fiasco.md](design-fiasco.md#urgency), the network's and the
 SD card's bring-up after their start, record locks and F2FS's `fsync`
@@ -2771,8 +2772,9 @@ neighbour answering. The release notes carry the downsides table.
 
 **Exit criteria.** 0.2's, and:
 
-* Every test of Phase 1, 1b and track A, and of each milestone the
-  release takes, passes on a release build as on a development build:
+* Every test of each milestone the release takes, and of Phase 1, 1b
+  and track A less the parts this plan places after the first release
+  build, passes on a release build as on a development build:
   at the milestone gate the QEMU suites run on the release
   configuration beside the development one, and at the landing gate
   the release configuration boots once, a smoke test.
