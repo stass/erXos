@@ -348,12 +348,12 @@ formatted(Window) ->
         ok ->
             logger:notice("storage: data partition formatted in ~.1f s",
                           [(erlang:monotonic_time(millisecond) - Began) / 1000]);
-        {error, {allowance, #{sectors := Sectors, largest := Largest}}} = Refused ->
+        {error, {allowance, #{sectors := Sectors, largest := Largest}} = Reason} ->
             logger:error("storage: data partition of ~b MiB is larger than /data supports, ~b MiB at most; "
                          "not formatted, nothing written", [Sectors div ?MIB_SECTORS, Largest div ?MIB_SECTORS]),
-            step(Refused);
-        Failed ->
-            step(Failed)
+            refused(Reason);
+        {error, Reason} ->
+            refused(Reason)
     end.
 
 %% The flag cleared once the volume has mounted; a clear that fails ends the
@@ -364,7 +364,6 @@ cleared({error, Reason}) ->
     refused(Reason).
 
 %% A step's answer, or the mount step's failure.
-step(ok) -> ok;
 step({ok, Value}) -> Value;
 step({error, Reason}) -> refused(Reason).
 
