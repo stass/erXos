@@ -30,6 +30,8 @@ module Erx
     WIRE = 'build/gen/liberx/backend/fiasco/generated/wire.c'
     IRQ_GUEST = 'test/guest/native_irq/guest.c'
     LOCK = 'liberx/backend/fiasco/lock.h'
+    BAND = 'liberx/backend/fiasco/band.c'
+    POOL = 'liberx/backend/fiasco/page_pool.c'
     LOCK_DOWN = "\t(void)erx_fiasco_semaphore_down(lock->semaphore, ERX_FIASCO_UMTX_FOREVER);\n"
     REAP_CALL = "\tif (erx_fiasco_service_call(ERX_FIASCO_CALL_THREAD_REAP, &request, sizeof(request), &reply) != ERX_OK)\n" \
                 "\t\treaper_refused(\"erx: reaper: the service refused a deletion\\n\");\n"
@@ -43,6 +45,13 @@ module Erx
     def self.seed(*plants, suite:, cpus:, expected:) = Seed.new(plants: plants, suite: suite, cpus: cpus, expected: expected)
     private_class_method :seed
 
+    # Rows of docs/design-fiasco.md, "Verification", whose seed a host test plants instead,
+    # with no QEMU run: the libc-test canary's (a test not passed or not run, which
+    # Erx::LibcTest.canary_problems refuses, test/host/libc_test_test.rb), the service
+    # decoder's (the word-count check removed, 'word count unchecked' in
+    # test/host/fiasco_umtx_test.rb) and the function-API set's (a refusal changed in the
+    # hosted backend, 'a line is created' and 'an MSI is created' in
+    # test/host/hosted_function_api_test.rb).
     SEEDS = {
       # The quantum case's seed (docs/design-bench.md, "Verification"): a thread takes no slice
       # from its domain's record, so its quantum is Fiasco's 10 ms default. Taking a sub-space
@@ -430,7 +439,36 @@ module Erx
                    "\t{ .type = ERX_K_MEMORY, .rights = ERX_HR_WRITE },\n",
                    "static const erx_backend_admit_alternative_t wire_mem_copy_dst[] = {\n" \
                    "\t{ .type = ERX_K_MEMORY, .rights = 0 },\n"],
-             suite: :space, cpus: 1, expected: /space: clock FAILED/)
+             suite: :space, cpus: 1, expected: /space: clock FAILED/),
+      # The band case's seed (docs/design-fiasco.md, "Verification", band): the app band's
+      # levels are the base level's, so the launched task's spinners take their turns beside
+      # the root's work at its own level, which then does about a fifth of the work it does
+      # alone.
+      'the app band at the base level' =>
+        seed(Plant[BAND, "[ERX_BAND_APP] = { .base = LEVEL_APP, .ceiling = LEVEL_APP },",
+                   "[ERX_BAND_APP] = { .base = LEVEL_BASE, .ceiling = LEVEL_BASE },"],
+             suite: :task, cpus: 1, expected: /task: band FAILED/),
+      # A task's write's seed (the same, "A task's write"): the test-task mark not checked, so
+      # a task the launcher did not make writes to the serial log.
+      'the test-task mark not checked' =>
+        seed(Plant[SERVICE, "\tif (!erx_fiasco_task(task)->test_task)\n\t\treturn (ERX_ENOTSUP);\n", ''],
+             suite: :task, cpus: 1, expected: /task: write_refused FAILED/),
+      # Task fault's seed (the same, "Task fault"): a task's fault ends the machine, so QEMU
+      # exits at write_rx, the first case that faults a task, before that case reports.
+      'the task fault ending the machine' =>
+        seed(Plant[TASK, "\terx_fiasco_task_crash_write(fault);\n\ttask_stop_tree(task, task, ERX_FIASCO_TASK_STATUS_FAULT);\n",
+                   "\terx_fiasco_end(ERX_FIASCO_END_FAULT, fault);\n"],
+             suite: :task, cpus: 1, expected: /exited before completing its transcript/),
+      # Memory's seed (the same, "Memory"): the pool hands out a page without zeroing it, so a
+      # decommitted page committed again reads its old contents.
+      'the pool page not zeroed' =>
+        seed(Plant[POOL, "\tbzero((void *)page, ERX_PAGE_SIZE);\n\treturn (page);\n", "\treturn (page);\n"],
+             suite: :memory, cpus: 1, expected: /memory: decommit_recommit_reads_zeros FAILED/),
+      # The end path's seed (the same, "End path"): the root's fault ends the machine with no
+      # crash frame written, so the first faulting case's frame is not valid.
+      "the root fault's frame write removed" =>
+        seed(Plant[END_PATH, "\t\terx_crash_frame_write(end_record, ERX_CRASH_END_FAULT);\n", ''],
+             suite: :crash, cpus: 1, expected: /decommitted: crash frame: absent/)
     }.freeze
 
     # The system-call fuzz campaign's memory check's plants (docs/design-fiasco.md, "The

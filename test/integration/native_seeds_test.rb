@@ -8,10 +8,12 @@ require 'tmpdir'
 require_relative '../../tools/lib/erx/bench_suite'
 require_relative '../../tools/lib/erx/function_api'
 require_relative '../../tools/lib/erx/native_console_ring'
+require_relative '../../tools/lib/erx/native_crash'
 require_relative '../../tools/lib/erx/native_domain'
 require_relative '../../tools/lib/erx/native_irq'
 require_relative '../../tools/lib/erx/native_kernel_trap'
 require_relative '../../tools/lib/erx/native_lock'
+require_relative '../../tools/lib/erx/native_memory'
 require_relative '../../tools/lib/erx/native_seeds'
 require_relative '../../tools/lib/erx/native_semaphore_race'
 require_relative '../../tools/lib/erx/native_space'
@@ -21,10 +23,11 @@ require_relative '../../tools/lib/erx/native_task'
 require_relative '../../tools/lib/erx/native_watchdog'
 require_relative '../fixtures/generated_tree'
 
-# The threads, watchdog, task, interrupt, lock, space, domain and function-API suites' seeded failures (docs/design-fiasco.md,
-# "Verification"): each seed breaks one thing in a copy of the sources, and the suite's
-# run under HVF must say so, naming the case. A seed that makes no difference means its
-# case does not run the code it claims to. The native bench guests' seeded builds
+# The threads, watchdog, task, interrupt, lock, space, domain, function-API, memory and
+# crash suites' seeded failures (docs/design-fiasco.md, "Verification"): each seed breaks
+# one thing in a copy of the sources, and the suite's run under HVF must say so,
+# naming the case. A seed that makes no difference means its case does not run the code
+# it claims to. The native bench guests' seeded builds
 # (docs/design-bench.md, "Verification") boot here too, each of whose cells must show its
 # fault. The seeds are Erx::NativeSeeds's, whose anchors `make check` checks. Each boots
 # QEMU and those that lose a wake wait out the guest's patience, so `make check` excuses
@@ -51,6 +54,8 @@ class NativeSeedsTest < Minitest::Test
     when :space then Erx::NativeSpace::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     when :domain then Erx::NativeDomain::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     when :function_api then Erx::FunctionApi::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
+    when :memory then Erx::NativeMemory::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
+    when :crash then Erx::NativeCrash::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     end
   end
 
