@@ -2932,7 +2932,6 @@ line, in a development build only
     ...
   session bleuart
     limits @limits.app
-    runtime @artifact.emu
     release @artifact.bleuart
     args "..."
   facet bleuart_ble

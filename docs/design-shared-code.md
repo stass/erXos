@@ -126,10 +126,12 @@ allocates the code with `ERTS_ALC_T_CODE` and the literal area with
 domain's memory. Every domain other than the system domain runs one of
 two runtime images of the boot archive, each linked at the same fixed
 address (`liberx/backend/fiasco/task.ld`): the interpreter's,
-`runtimes/emu`, which a domain row names as `runtime @artifact.emu`, and
+`runtimes/emu`, which the manifest check gives every configured domain
+its board's `jit` lines do not name
+([design-system.md](design-system.md#the-manifest), property 21), and
 BeamAsm's, `runtimes/jit` (`tools/lib/erx/production_image.rb`,
 `tools/lib/erx/native_root.rb`). Sessions and command domains run
-the interpreter's. The system domain runs an interpreter ERTS too, but
+the interpreter's, except the session of an app that declares `runtime jit`. The system domain runs an interpreter ERTS too, but
 linked with the root task's own code at the root's place
 (`liberx/backend/fiasco/root.ld`, `native_root.rb`), so its
 handlers are at other addresses than any domain's. Releases come from

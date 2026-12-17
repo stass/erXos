@@ -4474,7 +4474,6 @@ domain display
   limits @limits.display
   kind service
   flags none
-  runtime @artifact.emu
   release @artifact.display
   restarts 5
   restart_period_s 600
@@ -4504,7 +4503,6 @@ principal thermostat
   ceiling_limits @limits.app
 session thermostat
   limits @limits.app
-  runtime @artifact.emu
   release @artifact.thermostat
   env "ui_renderer=lvgl"
 facet thermostat_display

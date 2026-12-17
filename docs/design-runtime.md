@@ -4703,8 +4703,9 @@ reasons:
   ([security limits](guide/security-limits.md#data-on-the-card)).
 * **The Bluetooth domain** of the Raspberry Pi's manifest
   ([design-bluetooth.md](design-bluetooth.md#the-bluetooth-domain)), with
-  no trade-off measured and no residual; whether it keeps its line is an
-  open question of
+  no trade-off measured; its line cites the residual
+  `security_residual_bt_domain_makes_code`, and whether it keeps the line
+  is an open question of
   [design-system.md](design-system.md#risks-and-open-questions).
 
 What holds in every domain holds there too: no mapping is ever writable

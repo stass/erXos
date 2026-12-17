@@ -587,10 +587,12 @@ script.*
 
 * **A runtime image.** The system domain runs the **system image**, an
   interpreter build of ERTS with no JIT, so the trusted base holds no
-  generated machine code. Every other domain runs the BeamAsm image,
-  which translates each module to machine code as it loads, or the
-  interpreter image when its specification chooses it
-  ([design-runtime.md, BeamAsm](../design-runtime.md#beamasm)).
+  generated machine code. Every other domain runs the interpreter
+  image, except the configured domains a board's `jit` lines name and
+  the sessions of an app that asks for it, which run the BeamAsm
+  image, which translates each module to machine code as it loads
+  ([design-system.md, The manifest](../design-system.md#the-manifest),
+  property 21; [design-runtime.md, BeamAsm](../design-runtime.md#beamasm)).
 * **A release slice.** Each domain's code is an OTP release: the
   `.beam` files of its applications, their application files and a
   boot script, a file `init` reads that lists the modules to load and

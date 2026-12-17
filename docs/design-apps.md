@@ -211,7 +211,6 @@ principal clock
   ceiling_limits @limits.app
 session clock
   limits @limits.app
-  runtime @artifact.emu
   release @artifact.clock
 facet clock_display
   name "display"

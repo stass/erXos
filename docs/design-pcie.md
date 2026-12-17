@@ -1658,7 +1658,6 @@ domain pcie
   limits @limits.pcie
   kind service
   flags none
-  runtime @artifact.emu
   release @artifact.pcie
   restarts 5
   restart_period_s 600

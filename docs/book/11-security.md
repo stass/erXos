@@ -887,10 +887,11 @@ board, the `jit` lines of its manifest; the check derives every
 domain's image from them, and every line names the open security
 residual that publishes its price, which the security limits page
 must link ([design-system.md, property
-21](../design-system.md#the-manifest); **Designed**). The development
+21](../design-system.md#the-manifest); **Built**). The development
 manifests put three domains on the BeamAsm image and the rest on the
-interpreter: the Bluetooth domain on the Pi 4, whose price is not
-recorded, an open question of the design; the network domain, which parses every packet
+interpreter: the Bluetooth domain on the Pi 4, with no gain measured,
+whose line cites a residual until an open question of the design is
+answered; the network domain, which parses every packet
 from the network, because BeamAsm moves a TCP stream 14 to 16 percent
 faster on the Pi 4; and the storage domain, which parses the card's
 partition table and file systems beside a controller that can write

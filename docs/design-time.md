@@ -858,7 +858,6 @@ principal ntpd
   ...
 session ntpd
   limits @limits.app
-  runtime @artifact.emu
   release @artifact.ntpd
   args "..."
   serves svc

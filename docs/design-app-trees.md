@@ -355,7 +355,6 @@ word, `serves svc`, in the manifest's source:
 ```text
 session ntpd
   limits @limits.app
-  runtime @artifact.emu
   release @artifact.ntpd
   serves svc
 ```
