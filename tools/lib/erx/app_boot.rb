@@ -115,9 +115,10 @@ module Erx
     # checkpoint, its wait raised for the longest cell's checks, with the serial log's
     # path, the QMP socket and the cell's directory, and answers the points from the
     # shell on. usb, when not empty, is the devices on a qemu-xhci at the manifest's xhci
-    # slot (PcieDomain.xhci), which share the display's QMP socket.
+    # slot (PcieDomain.xhci), which share the display's QMP socket. command_line, when
+    # given, is kernel words the boot's QEMU appends after the host link's (QemuPlan.kernel_line).
     def boot(cell, packages, fiasco, work, manifest: @manifest, kind: ProductionImage::MediumKind.development, nic: nil,
-             login_key: nil, usb: [], cpus: CPUS, enable: packages.map(&:name), kernel_line: nil, &points)
+             login_key: nil, usb: [], cpus: CPUS, enable: packages.map(&:name), command_line: nil, &points)
       directory = OutputDirectory.prepare(root: @root, mode: 0o700, path: File.join(work, cell))
       production = ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine,
                                        fiasco: fiasco, login_key: login_key)
@@ -127,7 +128,7 @@ module Erx
       socket = File.join(directory, 'qmp.sock')
       display = QemuPlan::Display.new(qmp_socket: socket)
       slot = MediumBoot.slot(written, built: built, runner: @runner, qemu: @qemu, machine: @machine, cpus: cpus, directory: directory,
-                                      display: display, kernel_line: kernel_line)
+                                      display: display)
       pcie = unless usb.empty?
                QemuPlan::Pcie.new(qmp_socket: socket, functions: { PcieDomain.xhci(@machine.platform).slot => 'qemu-xhci' },
                                   usb: usb)
@@ -135,6 +136,7 @@ module Erx
       Qemu.new(root: @root, runner: @runner, program: @qemu)
           .run(platform: @machine.platform, accel: 'hvf', cpus: cpus, image: slot.image, memory_mib: @machine.memory_mib,
                directory: File.join(directory, 'boot'), display: display, pcie: pcie, dtb: slot.tree, disks: slot.disks, nic: nic,
+               command_line: command_line,
                checkpoints: checkpoints(built, slot.choice, manifest: manifest, cpus: cpus) { |shell| points.call(shell, File.join(directory, 'boot', 'serial.log'), socket, directory) })
     end
 

@@ -67,15 +67,16 @@ module Erx
                  memory_processes].freeze
     SAMPLES = '\[[0-9]+(?:,[0-9]+)*\]'
     # A session's line (erx_g5) as root's shell prints it from /proc/kernel/log: its
-    # package, then the term ~0w prints. The console's own copy of the record, which
+    # package, then the term ~w prints. The console's own copy of the record, which
     # nothing orders against the shell's output, is not read.
     LINE = /\AG5LINE\ [^\r\n]*?erx_g5:\ (?<package>#{APPS.values.map(&:name).join('|')})\ \{g5,(?<flavour>emu|jit),
             (?<scalars>[0-9]+(?:,[0-9]+){#{SCALARS.size - 1}}),
             (?<lists>#{SAMPLES}(?:,#{SAMPLES}){#{WORKLOADS.size - 1}})\}\r*\n?\z/nx
     DONE = /\AG5DONE (?<ends>.*?)\r*\n?\z/n
-    # The kernel's words, as the harness that plays the firmware passes them, and the
-    # length of the line the kernel reports it was given.
-    KERNEL_LINE = KernelWords.bench_line
+    # The benchmark's kernel words, which the boot's QEMU appends after the host link's
+    # word: QEMU hands the kernel its -append line in place of the firmware tree's /chosen
+    # bootargs.
+    KERNEL_WORDS = KernelWords.bench_line
     BOOTARGS = /\Aerx: boot image build .* bootargs (?<length>[0-9]+)\r*\n?\z/n
     # The expression's polls of /proc/kernel/log for a session's line, this far apart, and
     # the start tree's deadline for each command.
@@ -104,7 +105,7 @@ module Erx
                                                        files: { PLAN_FILE => self.class.plan_term(plan) })
       before = @bench.load_average
       failure = begin
-        boot(CELL, packages, fiasco, work, enable: [], kernel_line: KERNEL_LINE) { |shell, *| self.class.points(shell, plan: plan) }
+        boot(CELL, packages, fiasco, work, enable: [], command_line: KERNEL_WORDS) { |shell, *| self.class.points(shell, plan: plan) }
         nil
       rescue Error => e
         e
@@ -194,17 +195,26 @@ module Erx
       done = lines.filter_map { |line| DONE.match(line) }.first
       bootargs = lines.filter_map { |line| BOOTARGS.match(line) }.first
       { 'sessions' => sessions, 'ends' => done && done[:ends].dup.force_encoding(Encoding::UTF_8).scrub('?'),
-        'bootargs' => bootargs && Integer(bootargs[:length], 10) }
+        'bootargs' => bootargs && Integer(bootargs[:length], 10),
+        'trace_rings_on' => lines.any? { |line| line.start_with?(ProductionImage::Run::TRACE_ON_LINE) } }
+    end
+
+    # The kernel line a boot's QEMU argv appends, or nil for none.
+    def self.appended(argv)
+      at = argv.is_a?(Array) ? argv.index('-append') : nil
+      at && argv[at + 1]
     end
 
     # Whether the run measured all it asked: rounds sessions of each flavour reported, each
-    # from its flavour's package and with no refused prepare, the G5DONE line is ends', and
-    # the kernel was given a line of KERNEL_LINE's length.
-    def self.complete?(plan, guest, by)
+    # from its flavour's package and with no refused prepare, the G5DONE line is ends', the
+    # kernel reported a line of kernel_line's length (the line the boot appended), and its
+    # trace rings were off.
+    def self.complete?(plan, guest, by, kernel_line)
       by.all? do |flavour, entries|
         entries.size == plan.rounds &&
           entries.all? { |entry| entry.fetch('package') == APPS.fetch(flavour).name && entry.fetch('prepare_errors').zero? }
-      end && guest['ends'] == ends(plan) && guest['bootargs'] == KERNEL_LINE.bytesize
+      end && guest['ends'] == ends(plan) && !kernel_line.nil? && guest['bootargs'] == kernel_line.bytesize &&
+        guest['trace_rings_on'] == false
     end
 
     # The report: each workload's median per flavour over every session of that flavour, and
@@ -218,9 +228,10 @@ module Erx
         WORKLOADS.to_h { |name| [name, median(entries.flat_map { |entry| entry.fetch('samples_us').fetch(name) })] }
           .merge(SCALARS.to_h { |name| [name, median(entries.map { |entry| entry.fetch(name) })] })
       end
+      kernel_line = appended(guest['qemu_argv'])
       speedup = WORKLOADS.to_h { |name| [name, ratio(medians['emu']&.fetch(name), medians['jit']&.fetch(name))] }
       { 'gate' => 'G5', 'date' => now.strftime('%F'), 'host' => host, 'host_load' => load, 'accel' => plan.accel,
-        'plan' => plan.to_h, 'kernel_line' => KERNEL_LINE, 'build' => build, 'complete' => complete?(plan, guest, by), 'medians' => medians,
+        'plan' => plan.to_h, 'kernel_line' => kernel_line, 'build' => build, 'complete' => complete?(plan, guest, by, kernel_line), 'medians' => medians,
         'speedup' => speedup, 'guest' => guest }
     end
 

@@ -23,7 +23,7 @@ its session and its start row does not restart it.
 
 -behaviour(application).
 
--export([start/2, stop/1]).
+-export([start/2, stop/1, line/4]).
 
 -define(PACKAGE, "/app/share/package").
 -define(PLAN, "/app/share/plan").
@@ -41,8 +41,16 @@ stop(_State) ->
 report(Start) ->
     {ok, Package} = file:read_file(?PACKAGE),
     {ok, [{Length, Samples}]} = file:consult(?PLAN),
-    logger:notice("erx_g5: ~ts ~0w", [string:trim(Package), measure(Start, Length, Samples)]),
+    logger:notice("~ts", [line(string:trim(Package), Start, Length, Samples)]),
     receive after infinity -> ok end.
+
+-doc """
+The line a session logs: the package's name, then the measurement's term on one line,
+as the harness's BenchG5::LINE reads it. The host test of BenchG5 calls it.
+""".
+-spec line(unicode:chardata(), non_neg_integer(), pos_integer(), pos_integer()) -> unicode:chardata().
+line(Package, Start, Length, Samples) ->
+    io_lib:format("erx_g5: ~ts ~w", [Package, measure(Start, Length, Samples)]).
 
 %% The loaded modules whose object code the code path holds, each prepared
 %% once more from the bytes in memory, then each workload timed Samples

@@ -3,6 +3,8 @@
 # frozen_string_literal: true
 
 require 'minitest/autorun'
+require 'open3'
+require 'tmpdir'
 require_relative '../../tools/lib/erx/bench_g5'
 
 # Gate G5's plan and report (tools/lib/erx/bench_g5.rb): the points it gives root's
@@ -15,10 +17,15 @@ class BenchG5Test < Minitest::Test
   EMU = "G5LINE 41 2.512000 notice: erx_g5: g5emu {g5,emu,900,120,5000,80,0,30,6,16,13,[40,42,41],[10,10,10],[20,20,20],[90,95,91]}\r\n"
   JIT = "G5LINE 57 3.104000 notice: erx_g5: g5jit {g5,jit,1500,120,5000,300,0,40,6,26,13,[10,11,10],[5,5,5],[10,10,10],[30,30,30]}\r\n"
   DONE = "G5DONE [{<<\"g5emu\">>,ok,true,ok},{<<\"g5jit\">>,ok,true,ok}]\r\n"
-  BOOT = "erx: boot image build 05290717349d9c63 index 80 flags 0x1 archive 0x40231000+0x224a000 bootargs 11\r\n"
+  # The line the boot's QEMU appends, as its report's argv holds it.
+  APPENDED = "erx.hostlink=1 #{G5::KERNEL_WORDS}"
+  QEMU_ARGV = ['qemu-system-aarch64', '-kernel', 'slot.boot', '-append', APPENDED].freeze
+  BOOT = "erx: boot image build 05290717349d9c63 index 80 flags 0x1 archive 0x40231000+0x224a000 bootargs #{APPENDED.bytesize}\r\n"
+  TRACE_ON = "kernel trace rings: on; expect slower IPC and switches (erx.trace=0 turns them off)\r\n"
 
-  def report(text)
-    G5.report(plan: PLAN, guest: G5.read_log(text.b), build: {}, host: 'host', load: {}, now: Time.at(0).utc)
+  def report(text, argv: QEMU_ARGV)
+    G5.report(plan: PLAN, guest: G5.read_log(text.b).merge('qemu_argv' => argv), build: {}, host: 'host', load: {},
+                    now: Time.at(0).utc)
   end
 
   # The planning path `tools/erx bench g5` takes before the boot: the HVF plan's points
@@ -50,22 +57,36 @@ class BenchG5Test < Minitest::Test
     end
     refute report("#{BOOT}#{EMU}#{JIT}").fetch('complete'), 'no G5DONE line'
     refute report("#{EMU}#{JIT}#{DONE}").fetch('complete'), 'no boot line'
-    refute report("#{BOOT.sub('bootargs 11', 'bootargs 0')}#{EMU}#{JIT}#{DONE}").fetch('complete'), 'the kernel was given no words'
+    refute report("#{BOOT.sub(/bootargs \d+/, 'bootargs 0')}#{EMU}#{JIT}#{DONE}").fetch('complete'), 'the kernel was given no words'
+    refute report("#{BOOT.sub(/bootargs \d+/, 'bootargs 14')}#{EMU}#{JIT}#{DONE}").fetch('complete'), 'the kernel was given the host link word alone'
     refute report("#{BOOT}#{EMU}#{JIT.delete_prefix('G5LINE ')}#{DONE}").fetch('complete'), "only the console's copy of g5jit's record"
     refute report("#{BOOT}#{EMU}#{JIT.sub(',300,0,', ',300,2,')}#{DONE}").fetch('complete'), 'a refused prepare'
     refute report("#{BOOT}#{EMU}#{JIT.sub('{g5,jit,', '{g5,emu,')}#{DONE}").fetch('complete'), 'g5jit ran the interpreter'
   end
 
-# The firmware tree's /chosen carries the kernel's words as bootargs, and a line the
-# tree's string cannot hold, or that is not kernel words, is refused.
-def test_the_firmware_tree_carries_the_kernel_line_as_bootargs
-  choice = Erx::BootRecord::Choice.new(slot: Erx::BootRecord::SLOTS.keys.first, offset: 0, length: 64)
-  assert_includes Erx::MediumBoot.chosen_source(choice, kernel_line: G5::KERNEL_LINE), "bootargs = \"erx.trace=0\";"
-  refute_includes Erx::MediumBoot.chosen_source(choice), 'bootargs'
-  ['erx.arg="x"', "erx.trace=0\nerx.det=1"].each do |line|
-    assert_raises(Erx::Error) { Erx::MediumBoot.chosen_source(choice, kernel_line: line) }
+  # The report's kernel line is the one the boot's QEMU appended, and a run is complete
+  # only if the kernel reported a line of its length and its trace rings were off.
+  def test_the_kernel_line_is_the_appended_one_and_the_trace_rings_were_off
+    result = report("#{BOOT}#{EMU}#{JIT}#{DONE}")
+    assert_equal APPENDED, result.fetch('kernel_line')
+    assert_includes APPENDED.split(' '), Erx::KernelWords::TRACE_OFF
+    refute report("#{TRACE_ON}#{BOOT}#{EMU}#{JIT}#{DONE}").fetch('complete'), 'the trace rings were on'
+    refute report("#{BOOT}#{EMU}#{JIT}#{DONE}", argv: QEMU_ARGV.take(3)).fetch('complete'), 'the boot appended no line'
+    refute report("#{BOOT}#{EMU}#{JIT}#{DONE}", argv: nil).fetch('complete'), 'QEMU wrote no report'
   end
-end
+
+  # The fixture's line, from erx_g5 built and run on the host's OTP, reads as the
+  # harness reads a session's line, with the measurement's whole term on the one line.
+  def test_the_fixture_line_reads_as_a_session_line
+    Dir.mktmpdir('erx-g5-') do |directory|
+      capture('gtimeout', '-k', '10', '120', ENV.fetch('ERX_ERLC'), '-o', directory, File.expand_path('../fixtures/app_g5/lib/erx_g5/src/erx_g5.erl', __dir__))
+      line = capture('gtimeout', '-k', '10', '120', ENV.fetch('ERX_ERL'), '-noshell', '-pa', directory, '-eval',
+                     'io:format("G5LINE ~ts~n", [erx_g5:line(<<"g5jit">>, 900, 50, 2)]), halt().')
+      match = G5::LINE.match(line.b)
+      assert match, line
+      assert_equal 'g5jit', match[:package]
+    end
+  end
 
   def test_a_missing_flavour_or_an_empty_sample_list_is_unknown_not_a_number
     result = report("#{EMU}#{JIT.sub('[30,30,30]', '[]')}#{DONE}")
@@ -73,5 +94,13 @@ end
     assert_nil result.dig('medians', 'jit')
     assert_equal [nil], result.fetch('speedup').values.uniq
     assert_equal '{<<"g5emu">>,?}', G5.read_log("G5DONE {<<\"g5emu\">>,\xff}\n".b).fetch('ends')
+  end
+
+  private
+
+  def capture(*argv)
+    output, status = Open3.capture2(*argv, stdin_data: '')
+    assert status.success?, "#{argv.first}: #{output}"
+    output
   end
 end

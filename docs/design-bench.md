@@ -221,13 +221,14 @@ and running the workload as its `-eval`; these measure something else:
   group of at most 0.9 CPU, where the research's domains held a whole
   CPU, under a memory wall of the 100 MiB the fixture declares, where
   theirs had 160 MiB, and on an image that runs the display domain;
-* **the kernel words** are `KernelWords::BENCH`, passed as the
-  firmware passes them on a board: the harness that plays the firmware
-  for a release-medium boot writes them into its tree's `/chosen`
-  `bootargs` (`MediumBoot.chosen_source`), where a direct boot puts
-  them on QEMU's command line, and the report keeps the line as
-  `kernel_line`; a run is complete only if the kernel reports a line
-  of that length. The research's kernel had no trace rings.
+* **the kernel words** are `KernelWords::BENCH` on QEMU's command
+  line after the host link's word, as for a direct boot: the boot's
+  QEMU appends that word, and hands the kernel its `-append` line in
+  place of the firmware tree's `/chosen` `bootargs`. The report keeps
+  the line the boot's argv appended as `kernel_line`; a run is
+  complete only if the kernel reports a line of that length and does
+  not report its trace rings on. The research's kernel had no trace
+  rings.
 
 So the speedup on the four workloads compares like with like, while
 `start_us`, the footprint and `prepare_us` compare a session that

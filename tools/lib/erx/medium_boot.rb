@@ -11,7 +11,6 @@ require_relative 'bench_guest'
 require_relative 'boot_record'
 require_relative 'generated_abi'
 require_relative 'json_input'
-require_relative 'kernel_words'
 require_relative 'error'
 require_relative 'fiasco'
 require_relative 'manifest_edit'
@@ -355,17 +354,10 @@ module Erx
 
     # The device tree source that adds the firmware's two properties to a tree: dtc
     # merges a node defined twice, so appended to QEMU's own tree it adds them under its
-    # /chosen. choice is the slot parser's answer. kernel_line, when given, is the
-    # kernel's words as the firmware passes them, its /chosen bootargs, as a board's
-    # firmware passes cmdline.txt.
-    def chosen_source(choice, kernel_line: nil)
+    # /chosen. choice is the slot parser's answer.
+    def chosen_source(choice)
       partition = BootRecord::SLOTS.fetch(choice.slot).partition
-      if kernel_line && KernelWords.check_line(kernel_line, label: 'firmware bootargs').match?(/["\\]/)
-        raise Error, "firmware bootargs: #{kernel_line.inspect} holds a quote or backslash, which the tree's string cannot"
-      end
-
-      bootargs = kernel_line.to_s.empty? ? '' : "\t\tbootargs = \"#{kernel_line}\";\n"
-      "\n/ {\n\tchosen {\n#{bootargs}\t\tbootloader {\n\t\t\tpartition = <#{partition}>;\n\t\t\ttryboot = <0>;\n\t\t};\n\t};\n};\n"
+      "\n/ {\n\tchosen {\n\t\tbootloader {\n\t\t\tpartition = <#{partition}>;\n\t\t\ttryboot = <0>;\n\t\t};\n\t};\n};\n"
     end
 
     # The checkpoint of the kernel's boot value line: a normal boot of the chosen slot.
@@ -564,8 +556,7 @@ module Erx
     # (QemuPlan.argv), dumped by qemu with those devices so it lists what the boot
     # attaches, with the firmware's /chosen properties for the slot parser's choice
     # (chosen_source) added; written in directory, whose path it answers.
-    def firmware_tree(runner:, qemu:, machine:, image:, disks:, choice:, cpus:, directory:, display: nil, manifest: nil,
-                      kernel_line: nil)
+    def firmware_tree(runner:, qemu:, machine:, image:, disks:, choice:, cpus:, directory:, display: nil, manifest: nil)
       stock = File.join(directory, 'virt.dtb')
       tree = File.join(directory, 'firmware.dtb')
       source = File.join(directory, 'firmware.dts')
@@ -574,7 +565,7 @@ module Erx
       at = argv.index('-machine') + 1
       runner.run([*argv[0...at], "#{argv[at]},dumpdtb=#{stock}", *argv[(at + 1)..]], name: 'qemu-dumpdtb-firmware', deadline: 30)
       listing = File.read(runner.run(['dtc', '-q', '-I', 'dtb', '-O', 'dts', stock], name: 'dtc-firmware', deadline: 30).fetch('log'))
-      File.write(source, listing + chosen_source(choice, kernel_line: kernel_line))
+      File.write(source, listing + chosen_source(choice))
       runner.run(['dtc', '-q', '-I', 'dts', '-O', 'dtb', '-o', tree, source], name: 'dtc-firmware-tree', deadline: 30)
       tree
     end
@@ -590,8 +581,7 @@ module Erx
     # directory, for a boot of machine with cpus, display and the image's manifest as
     # firmware_tree takes them, the medium's writes throttled to write_bps bytes a second
     # when it is given (QemuPlan::Disk). Raises when the slot chosen is not built's packed image.
-    def slot(written, built:, runner:, qemu:, machine:, cpus:, directory:, display: nil, manifest: nil, write_bps: nil,
-             kernel_line: nil)
+    def slot(written, built:, runner:, qemu:, machine:, cpus:, directory:, display: nil, manifest: nil, write_bps: nil)
       medium = written.fresh(directory: directory)
       choice = BootRecord.read(medium)
       image = BootRecord.extract(medium, choice, output: File.join(directory, 'slot.boot'))
@@ -599,7 +589,7 @@ module Erx
 
       disks = [QemuPlan::Disk.new(path: medium, write_bps: write_bps)].freeze
       tree = firmware_tree(runner: runner, qemu: qemu, machine: machine, image: image, disks: disks, choice: choice, cpus: cpus,
-                           directory: directory, display: display, manifest: manifest, kernel_line: kernel_line)
+                           directory: directory, display: display, manifest: manifest)
       Slot.new(disks: disks, choice: choice, image: image, tree: tree, manifest: manifest)
     end
 
