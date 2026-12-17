@@ -217,7 +217,7 @@ class MediumBootTest < Minitest::Test
     without_tmp = site.sub(/^(runtime_limits system\n(?:  .*\n)*?)  tmp [0-9]+\n/, '\1')
     assert_raises(Erx::Error) { cell.manifest(without_tmp, system_tmp: 0) }
     runs = cell::RELEASES.keys.to_h { |name| [name, { 'entry' => name.size, 'files' => 7 }] }
-    expression = cell.expression(runs: runs, runtime: 41, grant: GRANT)
+    expression = cell.expression(runs: runs, grant: GRANT)
     assert_equal cell::STEPS.size, expression.scan(/\{<<"[a-z0-9-]+">>,<<"[a-z]+">>,[0-9]+,7,[0-9]+\}/).size
     assert_match(/<<"bare-tmp4">>,<<"bare">>,4,7,4194304\}/, expression)
     assert_match(/\.\z/, expression)
@@ -228,7 +228,7 @@ class MediumBootTest < Minitest::Test
   # end, a restarted configured domain or a refused create does not pass.
   def test_the_domain_cell_names_the_archives_indexes_and_must_see_every_end
     helpers, expression = Boot.domain_lib_lines(DOMAIN, grant: GRANT)
-    assert_match(/\ADlSpec=\#\{id=>17,name=><<"cell">>,principal=>1,runtime=>41,release=>7,release_files=>30,memory=>167772160,outer=>1048576,/, helpers)
+    assert_match(/\ADlSpec=\#\{id=>17,name=><<"cell">>,principal=>1,release=>7,release_files=>30,memory=>167772160,outer=>1048576,/, helpers)
     # The shell's own calls of the library are refused.
     assert_includes expression, 'DlNotCreate=Lib:create(Spec)'
     assert_includes expression, 'DlNotService=Lib:configured(17,0,self())'
@@ -277,7 +277,7 @@ class MediumBootTest < Minitest::Test
     plan = Erx::BenchG5::Plan.new(accel: 'tcg', length: 10, samples: 3, rounds: 1, wait_seconds: 1)
     grant = Boot.created_grant(manifest)
     expressions = { 'domain cell' => Boot.domain_lib_lines(DOMAIN, grant: grant).first,
-                    'footprint' => Boot::Footprint.expression(runs: runs, runtime: 41, grant: grant),
+                    'footprint' => Boot::Footprint.expression(runs: runs, grant: grant),
                     'later peer' => Erx::SystemDomain.later_spec(DOMAIN, grant: grant),
                     'bench g5' => Erx::BenchG5.shell_line(plan, DOMAIN, grant: grant) }
     expressions.each do |name, expression|

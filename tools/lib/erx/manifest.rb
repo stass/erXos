@@ -438,6 +438,7 @@ module Erx
           'system_runtime_limits' => reference(machine, 'system_runtime_limits', 'runtime_limits'),
           'native_limits' => reference(machine, 'native_limits', 'limits'),
           'boot_timeout_s' => boot_timeout(machine),
+          'interpreter_runtime' => interpreter_entry,
           'msi_frame' => @context.platform.msi_frame
         }
         check_lane(header.fetch('system_lane'), 'machine.system_lane')
@@ -1207,10 +1208,12 @@ module Erx
 
       # The configured domains in name order, which their references' indices follow.
       # A domain's runtime and release are artifacts of this pack: the runtime an
-      # executable entry, the release a domain release's run of entries. Its arguments and
-      # environment are packed once the facets are known (domain_arguments).
+      # executable entry derived from the board's jit lines (runtime_of), the release a
+      # domain release's run of entries. Its arguments and environment are packed once the
+      # facets are known (domain_arguments).
       def normalize_domains(rows)
         principals = rows.fetch('principals').map { |row| row.fetch('name') }
+        jit = jit_domains
         records('domain').sort_by(&:name).map do |record|
           pooled = record.name.match(POOLED)
           invalid('a configured domain\'s name has a pooled name\'s form', 'domain.name') if pooled&.[](:stem)&.match?(Frontend::IDENTIFIER)
@@ -1218,7 +1221,7 @@ module Erx
           invalid('the system domain\'s name is not a configured domain\'s', 'domain.name') if record.name == 'system'
           kind = enum(record, 'kind', 'mf_kind')
           invalid('no secret domain until the vault at M11', 'domain.kind') unless kind == @codec.member('mf_kind', 'service')
-          runtime = artifact(record, 'runtime', 'executable', field: 'domain.runtime')
+          runtime = runtime_of(jit.include?(record.name))
           release = artifact(record, 'release', 'release', field: 'domain.release')
           period = number(record, 'restart_period_s')
           invalid("a configured domain's restart period is under a second", 'domain.restart_period_s') if period.zero?
@@ -1309,7 +1312,7 @@ module Erx
           args = boot_args(record, field: 'session.args')
           invalid('arguments and environment exceed the boot page\'s strings', 'session.args') if
             args.bytesize + words(record, 'env').bytesize > @codec.constant('boot_strings_max')
-          runtime = artifact(record, 'runtime', 'executable', field: 'session.runtime')
+          runtime = runtime_of(false)
           release = artifact(record, 'release', 'release', field: 'session.release')
           { 'principal' => principal, 'limits' => limits, 'runtime' => runtime.fetch('entry'),
             'release' => release.fetch('entry'), 'release_files' => release.fetch('files'),
@@ -1401,6 +1404,44 @@ module Erx
       def boot_page_args(args, name, derived: [])
         emulator, init = Manifest.split_init(args)
         [*emulator, '--', '-boot', "/bin/#{name}", '--', *derived, *init].map { |word| "#{word}\0" }.join.b
+      end
+
+      # Property 21 (docs/design-system.md): the names of the configured domains the
+      # board's jit lines mark, each line naming one configured domain and citing a
+      # tracker item by its id, which erx check holds to an open security residual
+      # (JitResiduals). Refused: a line naming anything but a configured domain, a citation
+      # that is not an item's id, and a second line for one domain, which could cite a
+      # second residual.
+      def jit_domains
+        names = records('jit').map do |record|
+          domain, residual = record.properties.fetch('targets')
+          name = !domain.quoted && domain.value.start_with?('@domain.') ? domain.value.delete_prefix('@domain.') : nil
+          invalid("#{domain.value} is not a configured domain", 'jit') unless name && records('domain').any? { |row| row.name == name }
+          invalid("#{residual.value} is not a tracker item's id", 'jit') if residual.quoted || !residual.value.match?(TRACKER_ID)
+          name
+        end
+        invalid('two jit lines name one domain', 'jit') unless names.uniq.size == names.size
+        names.freeze
+      end
+
+      # A tracker item's id (docs/design-tracker.md).
+      TRACKER_ID = /\A[a-z][a-z0-9_]*\z/.freeze
+
+      # The runtime image entry a configured domain or session template runs (property
+      # 21): BeamAsm's for a domain a jit line marks, the interpreter's otherwise. A
+      # manifest with a jit line packs only into a boot image that carries BeamAsm.
+      def runtime_of(jit)
+        return named_artifact(DomainStartup::RUNTIME_ARTIFACT, 'executable', field: 'runtime') unless jit
+
+        named_artifact(DomainStartup::JIT_RUNTIME_ARTIFACT, 'executable', field: 'jit')
+      end
+
+      # The machine's interpreter_runtime: the interpreter image's entry, or mf_none in a
+      # pack without one (a structural pack), where the domain library refuses every
+      # request, as it refuses any runtime past its files.
+      def interpreter_entry
+        artifact = @context.artifacts[DomainStartup::RUNTIME_ARTIFACT]
+        artifact.is_a?(Hash) && artifact['kind'] == 'executable' ? artifact.fetch('entry') : @codec.constant('mf_none')
       end
 
       # The <name> of a record's `release @artifact.<name>`, once artifact has checked that

@@ -57,6 +57,9 @@ class DomCoreTest < Minitest::Test
 
   # One-line edits of the core, each a failure the driver must catch.
   MUTANTS = {
+    # Property 21's request seed (docs/design-system.md): the request constructor copying the
+    # caller's runtime, so a request on the BeamAsm image gets a JIT space.
+    'a request that keeps the runtime it names' => ["\tspec->runtime = view->interpreter_runtime;\n", ''],
     # The design's seed (docs/design-app-trees.md, Verification): the plan of an app's
     # session leaving its serves word out, so the app declaring svc has no tree.
     'an app session that leaves its serves word out' =>
@@ -212,10 +215,12 @@ class DomCoreTest < Minitest::Test
     after = lines.grep(/\Aafter-destroy /).to_h { |line| line.split.then { |_, name, *rest| [name, rest] } }
     %w[request request-spaces-jit configured].each { |name| assert_equal OUTER_KEEPS, after.fetch(name) }
     assert_equal %w[OUTER CRASH], after.fetch('partial')
-    spaces = lines.grep(/\Aspace /).to_h { |line| line.split.then { |_, name, kind| [name, kind] } }
-    assert_equal({ 'request' => 'plain', 'request-jit' => 'jit', 'request-spaces' => 'plain', 'request-spaces-jit' => 'jit',
-                   'configured' => 'jit', 'partial' => 'plain' }, spaces,
-                 'only a runtime whose manifest marks JIT gets a space that allows JIT objects')
+    spaces = lines.grep(/\Aspace /).to_h { |line| line.split.then { |_, name, *kind| [name, kind] } }
+    # A request that names the BeamAsm image, file 1, runs the view's interpreter_runtime, file 0,
+    # in a plain space (docs/design-system.md, property 21); a configured row on file 1 gets a JIT space.
+    assert_equal({ 'request' => %w[plain 0], 'request-jit' => %w[plain 0], 'request-spaces' => %w[plain 0],
+                   'request-spaces-jit' => %w[plain 0], 'configured' => %w[jit 1], 'partial' => %w[plain 0] }, spaces,
+                 'only a configured runtime whose manifest marks JIT gets a space that allows JIT objects')
   end
 
   # erx_dom_principal's validation: the record keeps the configuration with
@@ -394,9 +399,9 @@ class DomCoreTest < Minitest::Test
     'apps session 0 principal=4 memory=8 outer=1 origin=4,1 band=3,3 words=principal=4|display=screen|serves=svc|',
     "apps session_refused #{([EINVAL] * 6).join(' ')}",
     "apps budget 0 second=#{ELIMIT} over=#{ENOMEM} fits=0 full=#{ENOMEM}",
-    'apps runtime emu 0 file=0', 'space app-emu plain',
-    'apps runtime jit 0 file=1', 'space app-jit jit',
-    'apps runtime unmarked 0 file=0', 'space app-unmarked plain'
+    'apps runtime emu 0 file=0', 'space app-emu plain 0',
+    'apps runtime jit 0 file=1', 'space app-jit jit 1',
+    'apps runtime unmarked 0 file=0', 'space app-unmarked plain 0'
   ].freeze
 
   def test_app_entries_and_app_sessions

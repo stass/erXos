@@ -151,7 +151,7 @@ module Erx
     # grants of the network stack and of the clock's sample operation; and its start row.
     NTPD = "principal ntpd\n  grant @share.users\n  domains 1\n  names 1\n" \
            "  default_limits @limits.native\n  ceiling_limits @limits.native\n" \
-           "session ntpd\n  limits @limits.session\n  runtime @artifact.emu\n  release @artifact.ntpd\n" \
+           "session ntpd\n  limits @limits.session\n  release @artifact.ntpd\n" \
            "  args \"-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx " \
            "-erx_net_client grant {erx_net_client_erxos,grant,[]} " \
            "-eval {ok,_}=application:ensure_all_started(erx_ntpd,permanent)\"\n" \

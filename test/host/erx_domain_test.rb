@@ -560,7 +560,12 @@ class ErxDomainTest < Minitest::Test
               from: "        {now, Next} ->\n            Log(notice, \"restarting it\"),",
               to: "        {When, Next} when When =:= now; element(1, When) =:= at ->\n" \
                   "            Log(notice, \"restarting it\"),",
-              caught_by: 'storage_restart_intensity_test_')
+              caught_by: 'storage_restart_intensity_test_'),
+    # A request that names its runtime could put a requested domain on BeamAsm
+    # (docs/design-system.md, property 21).
+    Fault.new(name: 'a request that takes a runtime key', file: SERVICE,
+              from: '-define(REQUEST_KEYS, [release,', to: '-define(REQUEST_KEYS, [runtime, release,',
+              caught_by: 'funnel_test_')
   ].freeze
   
   def test_the_cases_catch_each_seeded_fault

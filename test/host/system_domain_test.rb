@@ -78,7 +78,7 @@ class SystemDomainTest < Minitest::Test
     Erx::Transcript.new(checkpoints: points)
     # The later domain's request names the image's runtime and release, the rows' boot
     # script, and one connection.
-    assert lines.first.start_with?('SdSpec=#{name=><<"peer">>,runtime=>11,release=>13,release_files=>14,boot=><<"erts">>,')
+    assert lines.first.start_with?('SdSpec=#{name=><<"peer">>,release=>13,release_files=>14,boot=><<"erts">>,')
     assert lines.first.end_with?(",connections=>1},#{Suite::ECHO_EXPRESSION},#{Suite::FOREIGN_ATOM_EXPRESSION},#{Suite::GROUP_LEADER_EXPRESSION},#{Suite::LANE_COPIES_EXPRESSION}")
     assert lines[1].start_with?('SdLives=')
     named = points.to_h { |point| [point.fetch(:name), point] }

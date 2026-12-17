@@ -625,8 +625,9 @@ dom_check_room(const erx_dom_spec_t *spec, const erx_dom_view_t *view,
 
 /*
  * The request constructor: req's fields with every field the library
- * owns set here, and the runtime limits not given taken from the
- * principal's defaults. The strings past the arguments and environment,
+ * owns set here, the runtime among them, the manifest's interpreter image
+ * (docs/design-system.md, property 21), so no request makes code, and the
+ * runtime limits not given taken from the principal's defaults. The strings past the arguments and environment,
  * and the name's bytes past its length, are zeroed, so nothing the caller
  * left there reaches the boot page. ERX_EINVAL when the copy's strings or
  * name overrun their buffer.
@@ -647,6 +648,7 @@ dom_spec_request(const erx_dom_view_t *view,
 	memset(spec->name + spec->name_len, 0, sizeof(spec->name) - spec->name_len);
 	spec->version = ERX_DOM_SPEC_VERSION;
 	spec->origin = (erx_dom_origin_t){ ERX_DOM_REQUEST, ERX_MF_NONE };
+	spec->runtime = view->interpreter_runtime;
 	spec->system_lane = view->system_lane;
 	spec->crash = ERX_CRASH_SIZE;
 	/* A principal's request names no limits record, so no band above the lowest. */

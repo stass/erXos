@@ -40,6 +40,7 @@ begin
   require_relative 'lib/erx/fiasco_downsides'
   require_relative 'lib/erx/track'
   require_relative 'lib/erx/security_limits'
+  require_relative 'lib/erx/jit_residuals'
   require_relative 'lib/erx/sysreg'
   require_relative 'lib/erx/oracle_container'
   require_relative 'lib/erx/oracle_hosted'
@@ -184,6 +185,7 @@ module Erx
 
     def self.check(input_arguments, runner_class: Runner, checks_class: Checks, arch_terms: ArchTerms,
                    fiasco_downsides: FiascoDownsides, track: Track, security_limits: SecurityLimits,
+                   jit_residuals: JitResiduals,
                    dialyzer: Dialyzer,
                    runtime: method(:with_test_runtime), rc_oracle: method(:ensure_rc_oracle), web: WebBuild.method(:build),
                    platform: RUBY_PLATFORM, env: ENV)
@@ -195,7 +197,9 @@ module Erx
       checks_class.new(root: ROOT, runner: runner).run
       arch_terms.check(root: ROOT)
       fiasco_downsides.check(root: ROOT)
-      security_limits.check(model: track.check(root: ROOT), root: ROOT)
+      model = track.check(root: ROOT)
+      security_limits.check(model: model, root: ROOT)
+      jit_residuals.check(model: model, root: ROOT)
       web.call(root: ROOT, runner: runner)
       rc_oracle.call(runner: runner)
       left_out = []

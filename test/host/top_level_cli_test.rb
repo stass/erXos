@@ -108,6 +108,7 @@ end
           checks_class: Factory.new(PassingChecks.new), arch_terms: RecordingCheck.new(commands, 'arch-terms'),
           fiasco_downsides: RecordingCheck.new(commands, 'fiasco-downsides'), track: RecordingCheck.new(commands, 'track'),
           security_limits: RecordingModelCheck.new(commands, 'security-limits'),
+          jit_residuals: RecordingModelCheck.new(commands, 'jit-residuals'),
           runtime: runtime,
           rc_oracle: rc_oracle, web: web, dialyzer: RecordingDialyzer.new(commands)
   end
@@ -169,6 +170,8 @@ def test_check_runs_the_document_checks
   limits = commands.find { |_argv, options| options[:name] == 'security-limits' }.last
   assert limits.fetch(:model).equal?(commands), 'the security limits check takes the model the tracker check returned'
   assert_operator ran.index('track'), :<, ran.index('security-limits')
+  jit = commands.find { |_argv, options| options[:name] == 'jit-residuals' }.last
+  assert jit.fetch(:model).equal?(commands), 'the jit line check takes the model the tracker check returned'
   assert_equal ['dialyzer', Erx::ROOT, '/verified/erlc'], commands.find { |_argv, options| options[:name] == 'dialyzer' }.first
   assert_operator ran.index('dialyzer'), :<, ran.index { |name| name.start_with?('host-tests') }
 end

@@ -262,6 +262,9 @@ funnel() ->
                    #{other => SystemFacet}, #{echo => pid('a@erxos', 5, 1)}, #{echo => self()},
                    #{echo => GranteeFacet}, #{console => pid('a@erxos', 5, 1)}]],
     ?assertEqual({error, {bad_spec, boot}}, erx_domain:create(Spec(#{console => self()}))),
+    %% A request names no runtime: it runs the manifest's interpreter image
+    %% (docs/design-system.md, property 21), so the key is refused as any the spec does not take.
+    ?assertEqual({error, {bad_spec, runtime}}, erx_domain:create((Spec(#{}))#{runtime => 1})),
     #{core := Core} = sys:get_state(erx_domain_srv),
     ?assertEqual(none, erx_domain_core:fetch(7, Core)).
 

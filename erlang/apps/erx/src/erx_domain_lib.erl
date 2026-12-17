@@ -81,20 +81,20 @@ notification or a power line's phase, whose caller is the device service.
 An admitted request (erx_dom_spec_t): the domain's id, which the domain
 service allocates, its name, the identifier its node name carries before
 the @ and the host, its principal, its domain pid, the process of this node
-the domain service made for it, which the domain's boot page names, the boot image's indexes of its runtime
-image and its release's first file with the release's file count, its own
+the domain service made for it, which the domain's boot page names, the boot image's indexes of its
+release's first file with the release's file count, its own
 and outer budgets' bytes, its group's grant, its lane's data area, and its
 arguments and environment as NUL-ended strings. Optional are its
 connections quota (0), its flags (0), the sub-space group's grant, which is
 given exactly when flags hold ERX_DOM_SPACES, and the runtime limits it
 sets, each one it leaves out being its principal's default. The library
-sets the system lane and the crash area itself. A map with a key not named
+sets the runtime, the manifest's interpreter image (docs/design-system.md,
+property 21), the system lane and the crash area itself. A map with a key not named
 here, a value of the wrong kind or width, or strings beyond the boot page's
 room is badarg; the library validates every value against its view before
 it makes anything.
 """.
 -type spec() :: #{id := pos_integer(), name := binary(), principal := pos_integer(), domain_pid := pid(),
-                  runtime := non_neg_integer(),
                   release := non_neg_integer(), release_files := non_neg_integer(),
                   memory := non_neg_integer(), outer := non_neg_integer(), grant := grant(),
                   lane := non_neg_integer(), args := binary(), env := binary(),

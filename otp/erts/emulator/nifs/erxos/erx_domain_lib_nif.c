@@ -384,7 +384,9 @@ domain_pid_from(ErlNifEnv *env, ERL_NIF_TERM term, erx_dom_pid_t *pid)
  * A request's map as an erx_dom_spec_t and its limits. Only its shape is
  * checked here: erx_dom_plan_request validates every value against the
  * library's view before anything is made. The fields the library sets
- * itself (origin, system_lane, crash) are no keys of the map. spaces is
+ * itself (origin, runtime, system_lane, crash) are no keys of the map: a
+ * request runs the manifest's interpreter image (docs/design-system.md,
+ * property 21). spaces is
  * given exactly when flags holds ERX_DOM_SPACES.
  */
 static bool
@@ -400,7 +402,6 @@ spec_from(ErlNifEnv *env, ERL_NIF_TERM map, erx_dom_spec_t *spec, erx_runtime_li
 	    !read_name(&reader, spec) ||
 	    !read_u32(&reader, "principal", &spec->principal) ||
 	    !reader_take(&reader, "domain_pid", &domain_pid) || !domain_pid_from(env, domain_pid, &spec->domain_pid) ||
-	    !read_u32(&reader, "runtime", &spec->runtime) ||
 	    !read_u32(&reader, "release", &spec->release) ||
 	    !read_u32(&reader, "release_files", &spec->release_files) ||
 	    !read_u64(&reader, "memory", &spec->memory) || !read_u64(&reader, "outer", &spec->outer) ||

@@ -1594,6 +1594,7 @@ erx_dom_view_build(erx_dom_lib_t *lib, const erx_manifest_view_t *manifest, uint
 	lib->view.system_grant = header->system_share;
 	lib->view.system_reserve = header->system_reserve;
 	lib->view.system_lane = header->system_lane;
+	lib->view.interpreter_runtime = header->interpreter_runtime;
 	lib->view.next_connection = 1;
 	if (header->host.length > ERX_DOM_HOST_MAX)
 		return ("manifest: the host name is longer than a node name holds");

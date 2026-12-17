@@ -110,7 +110,6 @@ module Erx
         ceiling_limits @limits.app
       session #{PRINCIPAL}
         limits @limits.app
-        runtime @artifact.emu
         release @artifact.#{BOOT.name}
         args "#{TEMPLATE_ARGS}"
     ROWS

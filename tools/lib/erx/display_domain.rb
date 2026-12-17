@@ -121,7 +121,7 @@ module Erx
     # as the session's, so the session the row keeps is the display's.
     CLIENT = "principal client\n  grant @share.users\n  domains #{CLIENT_SESSIONS}\n" \
              "  names 1\n  default_limits @limits.native\n  ceiling_limits @limits.native\n" \
-             "session client\n  limits @limits.session\n  runtime @artifact.emu\n  release @artifact.#{BOOT.name}\n" \
+             "session client\n  limits @limits.session\n  release @artifact.#{BOOT.name}\n" \
              "  args \"-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx " \
              "-eval ok=application:start(erx_session)\"\n" \
              "facet #{SERVICE}\n  grantee @session.client\n  service @service.#{SERVICE}\n  operations none\n" \

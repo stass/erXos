@@ -93,7 +93,7 @@ module Erx
     def spec(manifest, domain, cpus:)
       share = Manifest::Edit.referenced(manifest, record: 'principal system', field: 'grant')
       grant = MediumBoot.erlang_map(**ProductionImage::Run.narrowed(share, cpuset: (1 << cpus) - 1))
-      MediumBoot.erlang_map(runtime: domain.runtime, release: domain.release, release_files: domain.release_files,
+      MediumBoot.erlang_map(release: domain.release, release_files: domain.release_files,
                             boot: "<<\"#{MediumBoot::DOMAIN_BOOT.name}\">>", memory: MediumBoot::DOMAIN_MEMORY,
                             outer: MediumBoot::DOMAIN_OUTER, grant: grant, lane: 4096,
                             args: MediumBoot.binary_args(MediumBoot::UP_ARGS), env: '<<>>')

@@ -69,8 +69,8 @@ module Erx
         'runtime_limits' => %w[max_frame max_message_heap funnel_depth exports tmp overlay atoms foreign_atoms processes],
         'limits' => %w[memory outer grant spaces lane connections crash flags runtime_limits band peer_held peer_held_total],
         'lane_class' => %w[lane],
-        'domain' => %w[principal limits kind flags runtime release restarts restart_period_s args env],
-        'session' => %w[limits runtime release args env serves],
+        'domain' => %w[principal limits kind flags release restarts restart_period_s args env],
+        'session' => %w[limits release args env serves],
         'unit' => %w[placement holder],
         'window' => %w[holder device role partition image drive],
         'service' => %w[name server interface],
@@ -94,7 +94,7 @@ module Erx
       # (docs/design-packaging.md, "The apps row") and the one system_image row
       # (docs/design-fiasco.md, "The booted slot").
       NAMELESS = %w[machine apps system_image].freeze
-      DIRECTIVES = { 'introduce' => 2, 'liveness' => 1, 'shell_principal' => 1 }.freeze
+      DIRECTIVES = { 'introduce' => 2, 'liveness' => 1, 'shell_principal' => 1, 'jit' => 2 }.freeze
       IDENTIFIER = /\A[a-z0-9][a-z0-9_-]{0,62}\z/.freeze
       module_function
 

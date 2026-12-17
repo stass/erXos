@@ -1,0 +1,18 @@
+item(id: :security_residual_bt_domain_makes_code, title: "security residual, Bluetooth domain on BeamAsm: the domain that parses what any radio in range sends may make code", severity: :medium) {
+  body(text: """
+    security residual, the Raspberry Pi 4's Bluetooth domain on BeamAsm (the board's development
+    manifest names it in a `jit` line, property 21 of
+    design-system.md): the domain that parses every HCI event, ACL
+    frame and ATT and SMP PDU a radio in range sends runs the BeamAsm image, so its space allows
+    JIT objects and a memory-safety bug in its native code finds the right to make code. No gain
+    from BeamAsm is measured there: the reason design-bluetooth.md gives, the OpenSSL its Security
+    Manager calls, holds for the interpreter image too (design-crypto.md, "Three runtime images
+    and OpenSSL in two of them"), and QEMU virt's Bluetooth suite already runs the domain on the
+    interpreter. The domain moves to the interpreter, by deleting its `jit` line, once the
+    Bluetooth suite and a pairing pass on the Raspberry Pi 4; the board is needed for that run.
+    """).
+  see(target: "docs/design-runtime.md#who-may-make-code").
+  see(target: "docs/design-system.md").
+  see(target: "docs/guide/security-limits.md#bluetooth").
+  tag(name: :security_residual).
+}

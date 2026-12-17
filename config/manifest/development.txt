@@ -205,7 +205,6 @@ limits network
 # the most of any session either board starts.
 session system
   limits @limits.session
-  runtime @artifact.emu
   release @artifact.session
   args "-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx -erx_net_client grant {erx_net_client_erxos,grant,[]} -eval ok=application:start(erx_session) -eval ok=erx_ssh_dev:boot(2222)"
 unit console
@@ -222,7 +221,6 @@ domain storage
   limits @limits.storage
   kind service
   flags none
-  runtime @artifact.jit
   release @artifact.storage
   restarts 5
   restart_period_s 600
@@ -232,7 +230,6 @@ domain display
   limits @limits.display
   kind service
   flags none
-  runtime @artifact.emu
   release @artifact.display
   restarts 5
   restart_period_s 600
@@ -533,7 +530,6 @@ domain pcie
   limits @limits.pcie
   kind service
   flags none
-  runtime @artifact.emu
   release @artifact.pcie
   restarts 5
   restart_period_s 600

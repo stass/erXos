@@ -876,7 +876,7 @@ end
     image = Erx::ProductionImage.new(root: ROOT, runner: nil, compiler: '', linker: '', machine: DEVELOPMENT, fiasco: Object.new,
                                      runtime: nil, jit_runtime: nil)
     row = "domain e\n  principal @principal.system\n  limits @limits.native\n  kind service\n  flags none\n" \
-          "  runtime @artifact.emu\n  release @artifact.echo\n  restarts 0\n  restart_period_s 1\n"
+          "  release @artifact.echo\n  restarts 0\n  restart_period_s 1\n"
     source = Erx::ProductionImage.without_sessions(PLATFORM.manifest_source(ROOT)) + row
     assert_raises(Erx::ProductionImage::UnknownRelease) { image.send(:domain_boots, source) }
     echo = Erx::ReleaseFiles.domain_boot('echo', applications: [*Erx::ReleaseFiles::DOMAIN_BASE, 'erx_echo_test'], test: true)
@@ -925,7 +925,7 @@ end
     granted = "facet display_d\n  name \"display\"\n  grantee @domain.d\n  service @service.display\n  operations none\n" \
               "  parameter pixels 4096\n" \
               "domain d\n  principal @principal.system\n  limits @limits.native\n  kind service\n  flags none\n" \
-              "  runtime @artifact.emu\n  release @artifact.erts\n  restarts 0\n  restart_period_s 1\n"
+              "  release @artifact.erts\n  restarts 0\n  restart_period_s 1\n"
     roomy = Erx::Manifest::Edit.grow(source, { %w[machine max_domains] => 1 })
     refused.call(roomy + granted, [], 'facet.grantee', /whose release erts does not start erx_memdraw, erx_win/)
   end
@@ -943,10 +943,10 @@ end
     assert_equal %w[app display media network pcie storage usb web], Erx::Manifest.release_names(source: source)
     rows = %w[zeta beta zeta].each_with_index.map do |release, index|
       "domain d#{index}\n  principal @principal.system\n  limits @limits.native\n  kind service\n  flags none\n" \
-        "  runtime @artifact.emu\n  release @artifact.#{release}\n  restarts 0\n  restart_period_s 1\n"
+        "  release @artifact.#{release}\n  restarts 0\n  restart_period_s 1\n"
     end
     quoted = "domain q\n  principal @principal.system\n  limits @limits.native\n  kind service\n  flags none\n" \
-             "  runtime @artifact.emu\n  release \"other\"\n  restarts 0\n  restart_period_s 1\n"
+             "  release \"other\"\n  restarts 0\n  restart_period_s 1\n"
     assert_equal %w[app beta display media network pcie storage usb web zeta], Erx::Manifest.release_names(source: source + rows.join + quoted)
   end
 

@@ -106,7 +106,6 @@ module Erx
         limits @limits.#{DOMAIN}
         kind service
         flags none
-        runtime @artifact.emu
         release @artifact.#{DOMAIN}
         restarts 0
         restart_period_s 600
@@ -172,7 +171,6 @@ module Erx
         limits @limits.#{ECHO_DOMAIN}
         kind service
         flags none
-        runtime @artifact.#{ProductionImage::DOMAIN_RUNTIME_ARTIFACT}
         release @artifact.#{ECHO_BOOT.name}
         restarts 0
         restart_period_s 5

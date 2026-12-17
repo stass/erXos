@@ -859,6 +859,8 @@ typedef struct erx_dom_view {
 	erx_grant_t		 system_grant;	/* system's grant */
 	uint32_t		 system_reserve;	/* thousandths of system's rate */
 	uint32_t		 system_lane;	/* the manifest's */
+	uint32_t		 interpreter_runtime; /* the manifest's: the file every
+						  * requested domain runs */
 	uint32_t		 next_connection; /* the next connection's number:
 						  * numbers start at 1 and only grow,
 						  * so none is reused in a boot; 0

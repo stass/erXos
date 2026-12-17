@@ -330,6 +330,13 @@ or read on it.
   with a copy of the card reads them, and a forgotten bond's keys can
   stay there until the next successful write
   (tracker items [the release store](../track/bluetooth/bluetooth_blocks_release_store.dl), [forgotten bonds](../track/bluetooth/bluetooth_forgotten_bond_keys_can_stay.dl), [late puts](../track/bluetooth/bluetooth_development_store_late_put.dl)).
+* **The Pi 4's Bluetooth domain may make code.** It runs the BeamAsm
+  image, so a memory-safety bug in its native code that a radio in range
+  reaches finds the right to make code there, with no measured gain to
+  pay for it. It moves to the interpreter image once the Bluetooth suite
+  and a pairing pass on the Pi 4
+  ([design](../design-runtime.md#who-may-make-code);
+  [tracker item](../track/bluetooth/security_residual_bt_domain_makes_code.dl)).
 
 ## Wi-Fi
 

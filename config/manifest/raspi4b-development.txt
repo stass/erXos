@@ -14,8 +14,8 @@
 # runtime limits and the other limits, and the services and facets; QEMU virt's part
 # (config/manifest/qemu-virt-development.txt) gives their measurements.
 #
-# The storage domain, a BeamAsm service domain (docs/design-runtime.md, "Who may make
-# code"), holds the platform record's sd unit,
+# The storage domain, a BeamAsm service domain (its jit line below; docs/design-runtime.md,
+# "Who may make code"), holds the platform record's sd unit,
 # EMMC2 and the legacy SD controller that shares its line (docs/design-storage.md, "The SD
 # controller's line"). The unit is named block, as on QEMU virt, because storage_ctl acts
 # on that unit name. The legacy controller is of the sdio kind (docs/design-wifi.md, "The
@@ -116,6 +116,12 @@ principal system
 apps
   max 4
   services data display net
+# The domains this board runs on BeamAsm, which may make code (property 21 of
+# docs/design-system.md), each with the open security residual that publishes its price;
+# every other domain and every session template runs the interpreter.
+jit @domain.network security_residual_network_domain_makes_code
+jit @domain.storage security_residual_storage_domain_makes_code
+jit @domain.bt security_residual_bt_domain_makes_code
 machine
   flags development
   host "erxos"
@@ -214,7 +220,6 @@ domain network
   limits @limits.network
   kind service
   flags none
-  runtime @artifact.jit
   release @artifact.network
   restarts 5
   restart_period_s 600
@@ -243,7 +248,6 @@ principal ntpd
   ceiling_limits @limits.native
 session ntpd
   limits @limits.session
-  runtime @artifact.emu
   release @artifact.ntpd
   args "-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx -erx_net_client grant {erx_net_client_erxos,grant,[]} -eval {ok,_}=application:ensure_all_started(erx_ntpd,permanent)"
   env "ERX_START_FLAGS=pool.ntp.org"
@@ -291,7 +295,6 @@ principal bleuart
   ceiling_limits @limits.native
 session bleuart
   limits @limits.session
-  runtime @artifact.emu
   release @artifact.bleuart
   args "-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx -eval {ok,_}=application:ensure_all_started(erx_bleuart,permanent)"
 facet bleuart_ble
@@ -359,7 +362,6 @@ domain usb
   limits @limits.usb
   kind service
   flags none
-  runtime @artifact.emu
   release @artifact.usb
   restarts 5
   restart_period_s 600
@@ -451,7 +453,6 @@ domain media
   limits @limits.media
   kind service
   flags none
-  runtime @artifact.emu
   release @artifact.media
   restarts 5
   restart_period_s 600
@@ -513,6 +514,8 @@ window disk0
 #
 # * runtime: the BeamAsm image, as the design names, where the suite runs the
 #   interpreter; its 32 MiB and its boot time are measured on BeamAsm on neither board;
+#   its jit line cites security_residual_bt_domain_makes_code, open until the domain
+#   moves to the interpreter once the Bluetooth suite and a pairing on this board pass;
 # * args: no name, so it advertises its default, the host part of its node name, erxos,
 #   and its controller's patch, BCM4345C0.hcd, for the manufacturer 0x000f its ROM
 #   reports, which the image packs into erx_bt's priv (PrivFiles); the ROM alone
@@ -570,7 +573,6 @@ domain bt
   limits @limits.bt
   kind service
   flags none
-  runtime @artifact.jit
   release @artifact.bt
   restarts 5
   restart_period_s 600
@@ -626,8 +628,8 @@ service wifi_state
 # share and the limits are the Bluetooth domain's, its 32 MiB and its share's 50 mcpu on
 # CPU 0 measured on neither board (docs/track/performance); with the Bluetooth
 # domain's 50 mcpu and these, the configured domains' grants take 2,250 mcpu of the
-# 2,325 the media domain's comment counts from. The runtime is the interpreter image, as
-# the design names an interpreter domain, so the domain's spaces allow no JIT objects.
+# 2,325 the media domain's comment counts from. No jit line names it, so it runs the
+# interpreter image and its spaces allow no JIT objects.
 # Its connections quota holds what property 20 of docs/design-system.md counts.
 runtime_limits wifi
   max_frame 131072
@@ -668,7 +670,6 @@ domain wifi
   limits @limits.wifi
   kind service
   flags none
-  runtime @artifact.emu
   release @artifact.wifi
   restarts 5
   restart_period_s 600

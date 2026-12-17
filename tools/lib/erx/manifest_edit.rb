@@ -187,7 +187,7 @@ module Erx
       # window that lies on a device of a unit it holds, another domain's too; the services it
       # serves, each with its display record and the facets that grant it, to the system
       # domain, to root's template or to another configured domain; every facet that grants
-      # it a service, whether the system domain or another domain serves it;
+      # it a service, whether the system domain or another domain serves it; its jit line;
       # and its limits, then the share and runtime limits they name, each unless a record
       # left in still names it (limits first, so limits another domain keeps keep their
       # share too). A window takes no budget, so it gives back no room.
@@ -379,12 +379,17 @@ module Erx
         Source.new(**source.to_h, records: records.freeze).freeze
       end
 
-      # source without gone, records it holds, refused when a record left in names one of
+      # source without gone, records it holds, and the jit lines that name a domain among
+      # them, refused when a record left in names one of
       # them. The machine names records too (system_share, native_limits, ...), and is
       # never taken.
-      def removed(source, gone)
-        raise Error, "the manifest's machine record cannot be taken out" if gone.any? { |record| record.equal?(source.machine) }
+      def removed(source, named_gone)
+        raise Error, "the manifest's machine record cannot be taken out" if named_gone.any? { |record| record.equal?(source.machine) }
 
+        # A jit line is part of the domain it names (docs/design-system.md, property 21), so
+        # it leaves with its domain, whichever edit takes the domain out.
+        jit = source.records.fetch('jit', []).select { |line| named_gone.any? { |each| names?(line, reference_of(each)) } }
+        gone = [*named_gone, *jit]
         kept = source.records.values.flatten.reject { |record| gone.any? { |each| each.equal?(record) } }
         [source.machine, *kept].each do |record|
           taken = gone.find { |each| names?(record, reference_of(each)) }

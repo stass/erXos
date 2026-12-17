@@ -139,8 +139,10 @@ reach it only through facets, which arrive with the connections.
 -define(START_DISPLAYS, [display, default_display]).
 
 %% The keys of a request beyond its name, boot and boot_timeout: erx_domain_lib:spec()'s, less
-%% id, principal and domain_pid, which the service sets, and facets, the service's own.
--define(REQUEST_KEYS, [runtime, release, release_files, memory, outer, grant, lane, args, env,
+%% id, principal and domain_pid, which the service sets, and facets, the service's own. No
+%% runtime: a request runs the interpreter image the library takes from the manifest
+%% (docs/design-system.md, property 21), so create/1 refuses the key as any other.
+-define(REQUEST_KEYS, [release, release_files, memory, outer, grant, lane, args, env,
                        connections, flags, spaces, limits, facets]).
 %% The boot timeout the service starts with, in milliseconds: the manifest's default
 %% (abi/manifest.txt). booted/1 replaces it with the machine's, and it stays only when

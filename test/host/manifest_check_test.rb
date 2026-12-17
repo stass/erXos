@@ -2015,7 +2015,7 @@ class ManifestCheckTest < Minitest::Test
   # Another domain, or the session template of a principal other than the system's.
   def test_a_login_keys_grant_to_another_grantee_is_refused
     guest = "#{principal_row('guest', 'users')}principal system\n"
-    session = "session guest\n  limits @limits.session\n  runtime @artifact.emu\n  release @artifact.session\nsession system\n"
+    session = "session guest\n  limits @limits.session\n  release @artifact.session\nsession system\n"
     { '@domain.network' => @source, '@session.guest' => @source.sub("principal system\n", guest).sub("session system\n", session) }
       .each do |grantee, source|
         changed = without_login_keys(source) + record_volume + LOGIN_KEYS_SERVICE + login_keys_facet(grantee: grantee)

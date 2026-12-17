@@ -197,7 +197,7 @@ module Erx
       run = artifacts[START_BOOT.name]
       raise Error, 'erl bench: the image lacks the domain runtime or the start boot script' unless runtime && run
 
-      Text.new(text: MediumBoot.erlang_map(runtime: runtime.fetch('entry'), release: run.fetch('entry'),
+      Text.new(text: MediumBoot.erlang_map(release: run.fetch('entry'),
                                            release_files: run.fetch('files'), memory: DOMAIN_MEMORY,
                                            outer: MediumBoot::DOMAIN_OUTER, grant: grant, lane: 4096,
                                            args: MediumBoot.binary_args(DOMAIN_ARGS), env: '<<>>', connections: 1,

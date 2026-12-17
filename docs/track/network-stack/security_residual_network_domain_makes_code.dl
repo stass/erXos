@@ -7,12 +7,11 @@ item(id: :security_residual_network_domain_makes_code, title: "security residual
     the right to make code. Revisit it once the right follows from the image (FD8) and the stack's
     throughput is measured again: the interpreter image wins back the right if the lean step, cutting
     runs in the device NIF or a NIF for a measured core function closes the gap. The Bluetooth
-    domain of the Raspberry Pi's manifest also runs BeamAsm, with no trade-off recorded;
-    design-bluetooth.md gives OpenSSL as the reason, which the interpreter image carries too, so it
-    is revisited with this one. No check holds the list: the manifest check refuses only a root
-    image marked for JIT, so a configured domain's row moves to BeamAsm without a refusal; a rule
-    that refuses `@artifact.jit` on a configured domain the board does not mark for it would make
-    the list an allow-list, and needs the mark designed first.
+    domain of the Raspberry Pi's manifest also runs BeamAsm, under its own residual,
+    security_residual_bt_domain_makes_code. Each board's `jit` line for the network domain cites
+    this item (property 21 of design-system.md): the check derives every domain's image from those
+    lines, so no other domain runs BeamAsm, and erx check refuses a line whose item is closed, so
+    this item stays open while a board names the domain.
     """).
   see(target: "docs/design-runtime.md#who-may-make-code").
   see(target: "docs/guide/security-limits.md#the-network-stack").

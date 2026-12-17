@@ -42,9 +42,9 @@ class ManifestDomainsTest < Minitest::Test
     end
   end
 
-  def self.domain(name, flags: 'none', kind: 'service', runtime: '@artifact.emu', release: '@artifact.app')
+  def self.domain(name, flags: 'none', kind: 'service', release: '@artifact.app')
     "domain #{name}\n  principal @principal.system\n  limits @limits.app\n  kind #{kind}\n  flags #{flags}\n" \
-      "  runtime #{runtime}\n  release #{release}\n  restarts 3\n  restart_period_s 5\n"
+      "  release #{release}\n  restarts 3\n  restart_period_s 5\n"
   end
 
   def setup
@@ -530,9 +530,49 @@ class ManifestDomainsTest < Minitest::Test
     refused(Erx::Manifest::Unsupported, 'planner', planner: nil, message: /configured domains and sessions need the domain library's host/)
   end
 
-  def test_a_runtime_that_names_no_executable_is_refused
-    refused(Erx::Manifest::Invalid, 'domain.runtime', with_domains(self.class.domain('alpha', runtime: '@artifact.app')),
-            message: /runtime names no executable artifact of this pack/)
+  # Property 21 (docs/design-system.md): the check derives each configured domain's
+  # runtime from the jit lines, BeamAsm for a domain a line names and the interpreter for
+  # every other and every session template, and writes the interpreter's entry as the
+  # machine's interpreter_runtime, which every requested domain runs. It fails when the
+  # derivation ignores the lines and when it gives every configured domain BeamAsm.
+  def test_the_jit_lines_derive_each_domains_runtime
+    view = @codec.open('manifest', admit("#{with_session(self.class.session)}jit @domain.alpha residual_alpha\n").bytes)
+    emu, jit = %w[emu jit].map { |name| @context.artifacts.fetch(name).fetch('entry') }
+    assert_equal({ 'alpha' => jit, 'beta' => emu },
+                 rows(view, 'domains').to_h { |row| [view.string(row.fetch('name')), row.fetch('runtime')] })
+    assert_equal [emu], rows(view, 'sessions').map { |row| row.fetch('runtime') }
+    assert_equal emu, view.header.fetch('interpreter_runtime')
+  end
+
+  # Property 21's seeded violations: a jit line naming a session template, a principal or
+  # no record; two lines for one domain; a citation that is no item's id; a domain row
+  # and a session row that state a runtime; and a jit line in a manifest whose boot
+  # image has no BeamAsm image.
+  def test_a_jit_line_names_one_configured_domain_once
+    %w[@session.system @principal.system @domain.absent].each do |target|
+      refused(Erx::Manifest::Invalid, 'jit', "#{with_session(self.class.session)}jit #{target} residual\n",
+              message: /#{target} is not a configured domain/)
+    end
+    refused(Erx::Manifest::Invalid, 'jit', "#{@source}jit @domain.alpha residual_a\njit @domain.alpha residual_b\n",
+            message: /two jit lines name one domain/)
+    refused(Erx::Manifest::Invalid, 'jit', "#{@source}jit @domain.alpha \"residual\"\n", message: /not a tracker item's id/)
+  end
+
+  def test_a_row_that_states_a_runtime_is_refused
+    [with_domains(self.class.domain('alpha').sub("  release ", "  runtime @artifact.jit\n  release ")),
+     with_session(self.class.session.sub("  release ", "  runtime @artifact.emu\n  release "))].each do |source|
+      error = assert_raises(Erx::Error) { admit(source) }
+      assert_match(/unknown or duplicate manifest property/, error.message)
+    end
+  end
+
+  def test_a_jit_line_packs_only_with_the_beamasm_image
+    arguments = ManifestContextFixture.arguments(@codec).merge(platform: @platform)
+    no_jit = Erx::Manifest::Context.new(**arguments.merge(artifacts: arguments.fetch(:artifacts).except('jit')))
+    admit(@source, context: no_jit)
+    error = assert_raises(Erx::Manifest::Invalid) { admit("#{@source}jit @domain.alpha residual\n", context: no_jit) }
+    assert_equal 'jit', error.field, error.message
+    assert_match(/no executable artifact jit/, error.message)
   end
 
   def test_a_release_that_names_no_domain_release_is_refused
@@ -550,7 +590,7 @@ class ManifestDomainsTest < Minitest::Test
   # Property 14: a session template is a record of its own table, keyed by its
   # principal's name, which the boot never creates.
   def self.session(principal = 'system', limits: '@limits.session')
-    "session #{principal}\n  limits #{limits}\n  runtime @artifact.emu\n  release @artifact.app\n  args \"-x y\"\n"
+    "session #{principal}\n  limits #{limits}\n  release @artifact.app\n  args \"-x y\"\n"
   end
 
   # Alpha, beta and sessions, the system principal's quota letting two sessions of its

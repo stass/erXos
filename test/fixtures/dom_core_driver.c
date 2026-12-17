@@ -156,8 +156,8 @@ reset_view(void)
 	    .native_band = ERX_BAND_INTERACTIVE,
 	    .templates = &session_template, .ntemplates = 1,
 	    .system_grant = grant(ERX_QUOTA_NONE, 0xf, 63),
-	    .system_reserve = 250, .system_lane = 16384, .next_connection = 1,
-	    .cpus_online = 0xf };
+	    .system_reserve = 250, .system_lane = 16384, .interpreter_runtime = 0,
+	    .next_connection = 1, .cpus_online = 0xf };
 }
 
 static erx_dom_spec_t
@@ -359,7 +359,7 @@ print_space(const char *variant, const erx_dom_plan_t *plan)
 			kind = "plain";
 		else
 			kind = "other";
-		printf("space %s %s\n", variant, kind);
+		printf("space %s %s %" PRIu32 "\n", variant, kind, plan->spec.runtime);
 	}
 }
 
@@ -544,9 +544,10 @@ MUTATION(m_name_lead, s->name[0] = '-')
 MUTATION(m_name_upper, s->name[1] = 'O')
 MUTATION(m_name_dot, s->name[1] = '.')
 MUTATION(m_name_long, s->name_len = ERX_DOM_NAME_MAX + 1)
-MUTATION(m_runtime_out, s->runtime = 99)
-MUTATION(m_runtime_file, s->runtime = 2)
-MUTATION(m_runtime_bad, s->runtime = 7)
+/* A request runs the manifest's interpreter_runtime, whatever it names. */
+MUTATION(m_runtime_out, view.interpreter_runtime = 99)
+MUTATION(m_runtime_file, view.interpreter_runtime = 2)
+MUTATION(m_runtime_bad, view.interpreter_runtime = 7)
 MUTATION(m_release_past_end, s->release_files = 7)
 MUTATION(m_release_empty, s->release_files = 0)
 MUTATION(m_release_system, (s->release = 3, s->release_files = 3))

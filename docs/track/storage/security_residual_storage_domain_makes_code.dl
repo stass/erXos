@@ -10,8 +10,9 @@ item(id: :security_residual_storage_domain_makes_code, title: "security residual
     write (the FIFO feed and interrupt handling, about 2 ms a sample) and in the fsync records' work
     (~/erxos-history/bench-investigations/2026-12-13-kv-fsync-board/). Revisit it with
     `security_residual_network_domain_makes_code`, once the right follows from the image (FD8): the
-    interpreter image wins back the right if those legs are made as cheap another way. No check holds
-    the list of BeamAsm domains, as that item says.
+    interpreter image wins back the right if those legs are made as cheap another way. Each board's
+    `jit` line for the storage domain cites this item (property 21 of design-system.md), which
+    erx check holds open while a board names the domain.
     """).
   see(target: "docs/design-runtime.md#who-may-make-code").
   see(target: "docs/guide/security-limits.md#data-on-the-card").

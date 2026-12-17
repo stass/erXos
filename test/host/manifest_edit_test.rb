@@ -80,17 +80,25 @@ class ManifestEditTest < Minitest::Test
     assert_raises(Erx::Error) { Edit.grow("#{SOURCE}machine\n  root_memory 1\n", { %w[machine root_memory] => 1 }) }
   end
 
-  # A reference is pointed elsewhere only from the one it was: the web row's runtime,
+  # A reference is pointed elsewhere only from the one it was: the web row's release,
   # and nothing else, changes; a row that no longer reads from is refused.
   def test_repoint_moves_one_reference_from_the_one_it_was
-    jit = Edit.repoint(SOURCE, record: 'domain web', field: 'runtime', from: '@artifact.emu', to: '@artifact.jit')
-    changed = records(SOURCE).reject { |key, held| records(jit)[key] == held }.keys
+    moved = Edit.repoint(SOURCE, record: 'domain web', field: 'release', from: '@artifact.web', to: '@artifact.network')
+    changed = records(SOURCE).reject { |key, held| records(moved)[key] == held }.keys
     assert_equal [%w[domain web]], changed
-    assert_equal [['@artifact.jit', false]], records(jit).dig(%w[domain web], 0, 'runtime')
-    [['domain web', 'runtime', '@artifact.emu'], ['domain web', 'absent', '@artifact.emu'],
-     ['domain absent', 'runtime', '@artifact.emu'], ['unit display', 'placement', '"display"']].each do |record, field, from|
-      assert_raises(Erx::Error, "#{record} #{field}") { Edit.repoint(jit, record: record, field: field, from: from, to: '@x.y') }
+    assert_equal [['@artifact.network', false]], records(moved).dig(%w[domain web], 0, 'release')
+    [['domain web', 'release', '@artifact.web'], ['domain web', 'absent', '@artifact.web'],
+     ['domain absent', 'release', '@artifact.web'], ['unit display', 'placement', '"display"']].each do |record, field, from|
+      assert_raises(Erx::Error, "#{record} #{field}") { Edit.repoint(moved, record: record, field: field, from: from, to: '@x.y') }
     end
+  end
+
+  # A domain a jit line names takes its line with it (docs/design-system.md, property 21),
+  # and no other domain's: a kept line would name a domain the manifest no longer has.
+  def test_without_domain_takes_its_jit_line
+    jit = ->(text) { Frontend.read(text).records.fetch('jit', []).map { |line| line.properties.fetch('targets').first.value } }
+    assert_equal %w[@domain.network @domain.storage], jit.call(SOURCE).sort
+    assert_equal %w[@domain.storage], jit.call(Edit.without_domain(SOURCE, 'network', units: VIRT.board.units))
   end
 
   # A copy is a record of the same kind and fields under the new name, and nothing else

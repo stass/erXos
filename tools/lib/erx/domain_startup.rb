@@ -8,12 +8,13 @@ module Erx
   # the runtime artifact a domain row names, the app template's one recipe, and the
   # client side of the display.
   module DomainStartup
-    # The artifact name of a domain's runtime image, the interpreter's, which a domain
-    # row's or session template's `runtime @artifact.NAME` names (ProductionImage
-    # places it).
+    # The artifact name of a domain's runtime image, the interpreter's, which the manifest
+    # check gives every configured domain no jit line names, every session template and
+    # every requested domain (docs/design-system.md, property 21; ProductionImage places it).
     RUNTIME_ARTIFACT = 'emu'
     # The artifact name of the BeamAsm runtime image beside it, the one whose manifest
-    # carries ERX_IMAGE_JIT, and the app template's second runtime.
+    # carries ERX_IMAGE_JIT: the image of each configured domain a jit line names, and the
+    # app template's second runtime.
     JIT_RUNTIME_ARTIFACT = 'jit'
 
     # The app template's startup (docs/design-packaging.md, "The apps row"), the one

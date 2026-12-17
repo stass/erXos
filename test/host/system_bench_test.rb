@@ -210,14 +210,14 @@ class SystemBenchTest < Minitest::Test
     Erx::SystemBench.plan_source('erl-start', artifacts: artifacts, manifest: manifest)
   end
 
-  # The start spec's runtime and release are the runtime's entry and the domain release's
-  # run in paths as the pack sorts them, with the manifest and the notices.
+  # The start spec's release is the domain release's run in paths as the pack sorts them,
+  # with the manifest and the notices; it names no runtime, which the library sets.
   def assert_start_indexes(plan, paths)
     codec = Erx::ABI::Codec.new(Erx::ABI::Generator.plan(root: ROOT).schema)
     sorted = [*paths, codec.fixed_bytes('system_manifest_path'), Erx::ProductionImage::NOTICES_PATH].map(&:b).sort
     domain = sorted.each_index.select { |index| sorted[index].start_with?(Erx::ReleaseFiles::DOMAINS_PREFIX) }
-    assert_includes plan, "runtime=>#{sorted.index(Erx::ProductionImage::DOMAIN_RUNTIME_PATH)}," \
-                          "release=>#{domain.first},release_files=>#{domain.size},"
+    refute_includes plan, "runtime=>"
+    assert_includes plan, "release=>#{domain.first},release_files=>#{domain.size},"
   end
 
   # What expression, over the compiled plan, prints with ~w, on stock OTP.

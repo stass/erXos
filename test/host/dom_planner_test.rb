@@ -35,7 +35,7 @@ class DomPlannerTest < Minitest::Test
            "  connections 2\n  crash 0\n  flags none\n  runtime_limits @runtime_limits.system\n  band app\n" \
            "  peer_held 4096\n  peer_held_total 4096\n"
   DOMAINS = "#{LIMITS}domain alpha\n  principal @principal.system\n  limits @limits.app\n  kind service\n" \
-            "  flags none\n  runtime @artifact.emu\n  release @artifact.app\n  restarts 3\n  restart_period_s 5\n"
+            "  flags none\n  release @artifact.app\n  restarts 3\n  restart_period_s 5\n"
   UNCAPPED = "share wide\n  quota_ns uncapped\n  period_ns 10000000\n  cpuset 15\n  capacity_mcpu 1000\n" \
              "  capacity_first 0\n  slice_us 1000\n  grace_us 5\n  base 16\n  ceiling 31\n  flags none\n"
   NARROW = UNCAPPED.sub('share wide', 'share narrow').sub('quota_ns uncapped', 'quota_ns 5000000')
@@ -247,8 +247,8 @@ class DomPlannerTest < Minitest::Test
   end
 
   # The net_device suite's manifest (NetDevice.manifest), the development manifest, whose
-  # network and storage rows run BeamAsm and whose other rows run the interpreter
-  # (docs/design-runtime.md, "Who may make code"), with ntpd's session added
+  # jit lines put the network and storage domains on BeamAsm and every other on the
+  # interpreter (docs/design-system.md, property 21), with ntpd's session added
   # (NetDevice::NTPD) and the machine's limits grown for it: the library plans it on the
   # development machine the suite boots, and only the machine's, the storage domain's and
   # the network domain's limits changed.
@@ -262,12 +262,18 @@ class DomPlannerTest < Minitest::Test
     assert_equal ['machine', 'limits storage', 'limits network'], before.keys.reject { |header| before[header] == after[header] }
     assert_equal ['principal ntpd', 'session ntpd', 'facet ntpd_net', 'facet ntpd_clock', 'start ntpd'].sort,
                  (after.keys - before.keys).sort
-    runtimes = Erx::Manifest::Frontend.read(edited).records.fetch('domain').to_h { |row| [row.name, row.reference('runtime')] }
-    assert_equal %w[network storage], runtimes.filter_map { |name, runtime| name if runtime == '@artifact.jit' }.sort
     context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec)
                                                                 .merge(platform: Erx::NetDevice.machine(PLATFORM, source).record))
     admitted = Erx::Manifest.admit(source: edited, codec: @codec, context: context, planner: @planner)
     assert_equal ManifestContextFixture.rows(edited, 'domain'), admitted.report.fetch('child_plan_instances')
+    # Property 21's derivation (docs/design-system.md): the BeamAsm entry goes to exactly the
+    # domains QEMU virt's jit lines name, the interpreter's to every other configured domain
+    # and every session template.
+    view = @codec.open('manifest', admitted.bytes)
+    emu, jit = %w[emu jit].map { |name| context.artifacts.fetch(name).fetch('entry') }
+    runtimes = view.each('domains').to_h { |row| [view.string(row.fetch('name')), row.fetch('runtime')] }
+    assert_equal %w[network storage], runtimes.filter_map { |name, runtime| name if runtime == jit }.sort
+    assert_equal [emu], [*runtimes.values.reject { |runtime| runtime == jit }, *view.each('sessions').map { |row| row.fetch('runtime') }].uniq
   end
 
   # ntpd's net grant holds two sockets (docs/design-time.md, "Who does what") on the
@@ -293,7 +299,7 @@ class DomPlannerTest < Minitest::Test
              "principal guest\n  grant @share.narrow\n  domains 0\n  names 0\n" \
              "  default_limits @limits.native\n  ceiling_limits @limits.native\n" +
              %w[guest system].map do |principal|
-               "session #{principal}\n  limits @limits.split\n  runtime @artifact.emu\n  release @artifact.app\n"
+               "session #{principal}\n  limits @limits.split\n  release @artifact.app\n"
              end.join
 
   def with_sessions

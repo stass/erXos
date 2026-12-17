@@ -17,16 +17,18 @@
 # to the system domain alone (property 8; docs/design-system.md, "The holder's
 # driver-control facet"), and data, an erx_fs grant of /data's tree, to the system
 # domain and to root's session (property 16; docs/design-storage.md, "Read-write
-# storage"). The network domain is a BeamAsm service domain that holds the net
+# storage"). The network domain is a service domain that holds the net
 # unit and runs the network stack (docs/design-network-stack.md, "Who holds the network
 # device"). It serves net, a grant of the stack, to the system principal's sessions, since the
 # system domain may hold none (docs/design-system.md, property 15), and network_ctl,
 # its driver-control facet, to the system domain alone (property 8). The storage and
-# network rows run BeamAsm, the default for a service domain (docs/design-runtime.md,
-# "BeamAsm"): the storage row for a synced write's time, the network row for the stack's
-# throughput. So both spaces allow JIT objects. docs/design-runtime.md's "Who may make
-# code" gives the narrowed commitment and each row's trade-off, which for the storage
-# row includes a slower start.
+# network domains run BeamAsm because this part's jit lines, before the machine, name them (property 21 of
+# docs/design-system.md): the storage domain for a synced write's time, the network
+# domain for the stack's throughput, so both spaces allow JIT objects; each line cites
+# the open security residual that publishes its price. Every other domain and every
+# session template runs the interpreter. docs/design-runtime.md's "Who may make code"
+# gives the narrowed commitment and each domain's trade-off, which for the storage
+# domain includes a slower start.
 # The web domain is an
 # interpreter service domain that runs the connection core of each browser connection
 # the host tool carries (docs/design-web.md, "The host tool's front end"); it serves
@@ -281,6 +283,10 @@ principal system
 apps
   max 4
   services data display net
+# The domains this board runs on BeamAsm, which may make code (property 21 of
+# docs/design-system.md), each with the open security residual that publishes its price.
+jit @domain.network security_residual_network_domain_makes_code
+jit @domain.storage security_residual_storage_domain_makes_code
 machine
   flags development
   host "erxos"
@@ -386,7 +392,6 @@ domain network
   limits @limits.network
   kind service
   flags none
-  runtime @artifact.jit
   release @artifact.network
   restarts 5
   restart_period_s 600
@@ -396,7 +401,6 @@ domain web
   limits @limits.web
   kind service
   flags none
-  runtime @artifact.emu
   release @artifact.web
   restarts 5
   restart_period_s 600
@@ -483,7 +487,6 @@ domain usb
   limits @limits.usb
   kind service
   flags none
-  runtime @artifact.emu
   release @artifact.usb
   restarts 5
   restart_period_s 600
@@ -575,7 +578,6 @@ domain media
   limits @limits.media
   kind service
   flags none
-  runtime @artifact.emu
   release @artifact.media
   restarts 5
   restart_period_s 600

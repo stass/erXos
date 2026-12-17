@@ -816,7 +816,7 @@ module Erx
     # grant (MediumBoot.created_grant), and one connection, so it can
     # be introduced. Its runtime limits are the system principal's defaults, the same profile as the rows'.
     def later_spec(domain, grant:)
-      MediumBoot.erlang_map(name: '<<"peer">>', runtime: domain.runtime, release: domain.release,
+      MediumBoot.erlang_map(name: '<<"peer">>', release: domain.release,
                             release_files: domain.release_files, boot: "<<\"#{MediumBoot::DOMAIN_BOOT.name}\">>",
                             memory: MediumBoot::DOMAIN_MEMORY,
                             outer: MediumBoot::DOMAIN_OUTER,

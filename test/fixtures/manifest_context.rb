@@ -74,7 +74,7 @@ module ManifestContextFixture
   def domain_source(plain, introduce: true)
     domain = lambda do |name, flags|
       "domain #{name}\n  principal @principal.system\n  limits @limits.app\n  kind service\n  flags #{flags}\n" \
-        "  runtime @artifact.emu\n  release @artifact.app\n  restarts 3\n  restart_period_s 5\n  args \"-x y\"\n"
+        "  release @artifact.app\n  restarts 3\n  restart_period_s 5\n  args \"-x y\"\n"
     end
     app = "limits app\n  memory 4194304\n  outer 1048576\n  grant @share.users\n  spaces none\n  lane 4096\n" \
           "  connections 3\n  crash 0\n  flags none\n  runtime_limits @runtime_limits.system\n  band app\n" \
@@ -117,8 +117,9 @@ module ManifestContextFixture
   # USB domain's xhci unit, its pci facet, its input tree, usb_input, with the display's facet of it, and its
   # driver-control service, usb_ctl, with the system domain's facet of it, and the
   # media domain's services media, media_raw and durability, the system domain's durability facet, and the drive window it holds (root's
-  # session's facets of them are among SESSION_FACETS).
-  DOMAIN_ROWS = [/^runtime_limits storage\n(?:  .*\n)*/, /^limits storage\n(?:  .*\n)*/, /^domain storage\n(?:  .*\n)*/,
+  # session's facets of them are among SESSION_FACETS), and the jit lines that name the storage and network domains.
+  DOMAIN_ROWS = [/^jit @domain\.storage .*\n/, /^jit @domain\.network .*\n/,
+                 /^runtime_limits storage\n(?:  .*\n)*/, /^limits storage\n(?:  .*\n)*/, /^domain storage\n(?:  .*\n)*/,
                  /^service storage_ctl\n(?:  .*\n)*/, /^facet storage_ctl\n(?:  .*\n)*/,
                  /^service data\n(?:  .*\n)*/, /^service data_durability\n(?:  .*\n)*/, /^facet data_durability\n(?:  .*\n)*/, /^service home\n(?:  .*\n)*/, /^facet data\n(?:  .*\n)*/, /^service packages\n(?:  .*\n)*/,
                  /^service system\n(?:  .*\n)*/, /^service login_keys\n(?:  .*\n)*/, /^facet login_keys\n(?:  .*\n)*/,

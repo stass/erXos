@@ -354,7 +354,11 @@ layout erx_manifest wire_le 8 512
   field development_key erx_mf_span 432
   field system_image erx_mf_span 440
   field boot_timeout_s u32 448
-  padding 452 4
+  # The boot image entry of the interpreter runtime, which the packer derives: the
+  # image every requested domain runs, which the domain library puts into its spec
+  # (dom_spec_request), and the one deterministic mode puts in place of every image
+  # but the system domain's (docs/design-system.md, property 21).
+  field interpreter_runtime u32 452
   field msi_frame erx_mf_msi_frame 456
   field places erx_mf_span 472
   field firmware_requests erx_mf_span 480
