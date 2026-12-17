@@ -1,5 +1,5 @@
 item(id: :bench_kv_fsync_board_x5, title: "kv-fsync on the board is 3.1 times Linux's", severity: :medium) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     On the Pi 4 the bench row `erl.kv-fsync` takes 21.50 ms [21.50 .. 21.76] against Linux's 6.095 ms,
     a ratio of 3.53. A sample is about 11.9 ms of SD writes (6.096 writes at 1.95 ms, computed) and

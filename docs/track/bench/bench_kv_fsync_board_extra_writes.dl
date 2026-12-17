@@ -1,5 +1,5 @@
 item(id: :bench_kv_fsync_board_extra_writes, title: "kv-fsync on the board issues 6.10 SD writes a sample where Linux issues 5.28", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     The board's kv-fsync sample issues 6.096 SD writes, 0.10 of them checkpoints, and 6.144 blocks;
     Linux issues 5.28 writes (4724 B on average) for the same bytes. The 0.82 writes over Linux's

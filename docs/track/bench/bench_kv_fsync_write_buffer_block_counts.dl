@@ -1,5 +1,6 @@
 item(id: :bench_kv_fsync_write_buffer_block_counts, title: "the write-buffer record's block counts disagree with the counting test's", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
+  tag(name: :bug).
   body(text: """
     The write-buffer record counts 2.000 record data blocks and 6.144 blocks a sample, where
     `the_kv_fsync_sequence_cost_test_` allows 8 blocks a sample. The counter may add one per

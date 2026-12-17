@@ -1,5 +1,5 @@
 item(id: :function_api_rows_without_own_case, title: "function-API set: call-table rows whose answers no case of the set checks", severity: :low) {
-  serves(criterion: "function-api").
+  improves(criterion: "function-api").
   body(text: """
     `test/guest/function_api` runs as the root task, so some answers of rows of
     [the call table](design-fiasco.md#the-call-table) have no case that checks them on Fiasco, beyond the

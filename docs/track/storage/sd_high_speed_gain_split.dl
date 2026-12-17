@@ -1,5 +1,5 @@
 item(id: :sd_high_speed_gain_split, title: "the high-speed gain on the board is not split between the 50 MHz clock and the polled writes", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     On the Pi 4 the card at 50 MHz high speed with a write's blocks sent back to back and polled takes the
     `erl.kv-fsync` row from 19.92 ms to 18.61 ms, 1.31 ms a sample, about two thirds of the 2 ms expected.

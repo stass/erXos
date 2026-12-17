@@ -1,5 +1,5 @@
 item(id: :bench_kv_loop_vs_sd_time_gap, title: "the kv-fsync loop's median falls about half as much as the SD time saved", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     On the Pi 4 the loop's median fell 0.84 ms for 1.81 ms of mean SD time saved (0.85 of 1.0 in an
     earlier pair), about half. Settle it by per-sample SD time against per-sample loop time, to see whether

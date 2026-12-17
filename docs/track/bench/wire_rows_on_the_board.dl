@@ -1,5 +1,5 @@
-item(id: :wire_rows_on_the_board, title: "wire rows: the board run's harness and the walk's wiring", severity: :medium) {
-  serves(criterion: "bench").
+item(id: :wire_rows_on_the_board, title: "wire rows: review leftovers in the board run's harness and the walk's wiring", severity: :medium) {
+  improves(criterion: "bench").
   body(text: """
 The wire rows are built and tested on the host: the server (bench/erx_wire_bench.erl),
 the Mac client (tools/erx bench wire-peer, run with --wrk naming the wrk whose SHA-256 the

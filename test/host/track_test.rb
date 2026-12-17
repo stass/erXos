@@ -12,7 +12,8 @@ require_relative '../../tools/lib/erx/track'
 # fixture roots: a short plan.md and a few docs/track/AREA/ID.dl. The core,
 # the vendored strata-track (tools/strata-track), carries its own rules,
 # placement check and views, tested upstream; these cases test erXos's
-# extension (the plan reader, the five tag names, see and its link check)
+# extension (the plan reader, the five tag names, see and its link check,
+# improves)
 # and that tools/track runs the core over docs/track with erXos's line
 # escape.
 class TrackTest < Minitest::Test
@@ -101,6 +102,26 @@ class TrackTest < Minitest::Test
     # With no keyed list the rules would state no criterion, and a facts
     # file could; so such a plan is refused.
     assert_equal 'docs/plan.md: no exit-criteria list with keywords', refusal(forged, plan: "# Plan\n")
+  end
+
+  # An item that improves a criterion relates to it without holding up its
+  # milestone: only serves holds up, so a criterion only improved is
+  # unserved. Seeded fault: a rule that lets improves hold up, which the
+  # same assertions must refuse.
+  def test_improves_holds_nothing_up
+    facts = { 'a/join.dl' => item(:join, "  serves(criterion: \"doom\").\n"),
+              'a/tuning.dl' => item(:tuning, "  improves(criterion: \"wifi\").\n  improves(criterion: \"doom\").\n") }
+    blockers = lambda do |model|
+      [model.rows(:holds_up).map { _1.item.to_s }.sort, model.rows(:unserved).map(&:criterion)]
+    end
+    assert_equal [['join'], ['wifi']], blockers.call(Erx::Track.check(root: root_with(facts)))
+    assert_includes run_command(['tuning'], facts)[1], "improves: doom\nimproves: wifi\n"
+    assert_match(/criterion is not in its domain/, refusal(one(:a, "  improves(criterion: \"wfi\").\n")))
+    leak = "holds_up(item:, milestone:) if open(item:), improves(item:, criterion: c), criterion(id: c, milestone:).\n" \
+           "served(criterion:) if improves(item:, criterion:), open(item:).\n"
+    seeded = ::Track::Extension.new(rules: Erx::Track::RULES + leak, statements: Erx::Track.method(:statements))
+    refute_equal [['join'], ['wifi']],
+                 blockers.call(::Track.check(root: root_with(facts), facts: 'docs/track', extension: seeded))
   end
 
   def test_a_criterion_without_its_keyword_is_refused

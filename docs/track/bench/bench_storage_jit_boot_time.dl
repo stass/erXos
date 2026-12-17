@@ -1,5 +1,5 @@
 item(id: :bench_storage_jit_boot_time, title: "the storage domain starts about 60 percent slower on BeamAsm", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     The storage domain's start to `/data` mounted looks about 60 percent longer on BeamAsm, from one
     boot's debug-log stamps whose unit is unverified. Settled by `tools/erx bench boot` with the

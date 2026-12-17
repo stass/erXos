@@ -1,5 +1,5 @@
 item(id: :f2fs_checkpoint_step_board, title: "an F2FS checkpoint's core step on the Pi 4 after the commit tests only its candidates is unmeasured", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     A checkpoint's commit tests only the sections the epoch changed or the last commit withheld, and the header
     takes the free segment count the SIT keeps, so on a host model of the Pi 4's 59 GiB `/data` the checkpoint's

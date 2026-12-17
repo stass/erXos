@@ -1,5 +1,5 @@
 item(id: :sd_write_busy_per_write, title: "each 4 KiB SD write waits 1.06 ms for the card's busy after its data", severity: :medium) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   needs(on: :f2fs_per_file_write_buffer).
   body(text: """
     On the Pi 4 a 4 KiB write waits about 1.0 ms for the card's busy (`transfer_complete`,

@@ -1,5 +1,5 @@
 item(id: :bench_kv_fsync_dets_growth_sample, title: "kv-fsync on the board: sample 257 of every loop takes 0.5 s", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   needs(on: :f2fs_per_file_write_buffer).
   body(text: """
     Sample 257 of every console loop on the Pi 4 takes 0.5 s: about 140 extra one-block write requests reach the

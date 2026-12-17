@@ -1,5 +1,5 @@
 item(id: :sd_write_data_phase_split, title: "a single-block SD write takes 1.9 ms, of which the transfer is 0.33 ms", severity: :medium) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     On the board a single-block SD write takes 1.9 ms with 0.33 ms of data transfer. Split
     the rest with timestamps per `erx_blk_sd_host` event (command, data phase, busy wait).

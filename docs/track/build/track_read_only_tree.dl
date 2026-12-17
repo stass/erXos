@@ -1,0 +1,17 @@
+item(id: :track_read_only_tree, title: "tools/track fails on a read-only tree", severity: :low) {
+  body(text: """
+    `tools/track` is meant to be read-only (design-tracker.md, "The command"), but it fails on a tree it
+    cannot write: its line escape (`tools/lib/erx/track.rb` requires `line_escape`) loads the generated
+    terminal tables through `Erx::Generated.require_ruby` (`tools/lib/erx/generated_terminal_tables.rb`),
+    which calls `Generated.ensure`, and that makes `build/`, takes the lock file `build/gen.lock` before
+    it checks the stamp, and regenerates `build/gen` when the stamp is stale (`tools/lib/erx/generated.rb`,
+    `require_ruby` and `with_lock`), so it fails even when `build/gen` is fresh.
+    A read-only checkout, or a reviewer's read-only sandbox, therefore cannot print the tracker. The fix
+    is not local to the tracker: a reader without the lock can see the tree missing mid-publish
+    (`generated.rb`'s comment on publishing), so `Generated` would take a shared hold (`FileLock`'s
+    readers' form) on a lock file it opens read-only and refuse a missing lock file or a stale tree with
+    a diagnostic, or the line escape's tables stop being generated at load time. Settled by a host test that runs `tools/track` on a tree whose `build/` cannot be written.
+    """).
+  see(target: "docs/design-tracker.md#the-command").
+  tag(name: :bug).
+}

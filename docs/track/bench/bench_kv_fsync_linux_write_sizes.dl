@@ -1,5 +1,5 @@
 item(id: :bench_kv_fsync_linux_write_sizes, title: "the sizes of Linux's kv-fsync writes on the board are not read", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     Linux's 5.28 SD writes a kv-fsync sample on the Pi 4 average 9.23 sectors (4724 B); the spread of their
     sizes is not read. Read it from the same block-layer trace, to compare with the 4 KiB writes erXos

@@ -1,5 +1,5 @@
 item(id: :bench_linux_board_form_fresh_worktree, title: "the session driver does not export the Linux oracle or fetch Linux sources in a fresh worktree", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     In a fresh worktree the session driver neither exports the Linux oracle nor fetches the
     Linux sources, so a Linux board form fails until both are done by hand. Make the driver

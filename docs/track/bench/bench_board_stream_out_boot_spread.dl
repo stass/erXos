@@ -1,5 +1,5 @@
 item(id: :bench_board_stream_out_boot_spread, title: "the board's wire.stream-out row varies 0.7 s from boot to boot", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     On the Pi 4 the row `wire.stream-out` varies about 0.7 s (9 percent) from boot to boot on one tree,
     against about 0.2 s for stream-in, so a three-boot walk hides a change under about 10 percent. Six

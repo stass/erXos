@@ -1,5 +1,5 @@
 item(id: :bench_kv_fsync_device_counts, title: "the board's kv-fsync row reports no SD commands, blocks or flushes", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     The `erl.kv-fsync` cell reports only times, so an SD change cannot be told apart from an F2FS change in
     a board row, and a stated cost has no counting test. Report the SD write commands, blocks and flushes

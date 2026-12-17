@@ -1,5 +1,5 @@
 item(id: :bench_walk_ssh_reboot, title: "every board walk's ssh reboot fails and falls back to the console", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     Every walk's ssh reboot of the board fails, and the walk types `reboot` on the console
     instead. Find why the ssh reboot fails (the session's ssh exit status, the key, the

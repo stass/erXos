@@ -1,5 +1,5 @@
 item(id: :sd_uhs_ddr50, title: "the SD bus could run at UHS DDR50, 1.8 V", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   needs(on: :sd_bus_high_speed).
   needs(on: :f2fs_per_file_write_buffer).
   body(text: """

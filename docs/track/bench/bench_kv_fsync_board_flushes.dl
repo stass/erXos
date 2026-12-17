@@ -1,5 +1,5 @@
 item(id: :bench_kv_fsync_board_flushes, title: "kv-fsync on the board makes 4 flushes a sample where Linux makes none", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     The board's kv-fsync sample makes 4.008 flushes where Linux makes none on the same write-through
     card (cache off). The cost of a flush with the cache off, and whether the device layer can skip

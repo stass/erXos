@@ -1,5 +1,5 @@
 item(id: :f2fs_volume_core_steps_board, title: "F2FS: a write's core step on the Pi 4 is twice what the host model predicts", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     The volume's own work is 7 ms of a kv-fsync sample on the Pi 4, 5.8 ms of it core steps: write 2.4 ms
     (6.06 writes), fsync 1.6 ms and setattr 1.0 ms (~/erxos-history/bench-investigations/2026-12-13-kv-fsync-legs-2,

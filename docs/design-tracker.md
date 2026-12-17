@@ -2,7 +2,7 @@
 
 The work tracker is a set of Datalog facts in the tree that hold all
 open work outside the roadmap of [plan.md](plan.md) and say what each
-piece waits on, which exit criterion of plan.md it serves, which
+piece waits on, which exit criterion of plan.md it serves or improves, which
 ideas about it were tried and how each came out, and which question
 waits on the user. A small rules file
 derives the views from those facts, and `tools/track` prints them. It
@@ -12,7 +12,7 @@ worktrees, gates, branches or agents.
 What it answers, from any checkout:
 
 * what blocks a milestone: the open items that serve its exit criteria,
-  and every open item they wait on;
+  and every open item they wait on, but not those that only improve one;
 * which exit criteria no open item serves;
 * what waits on the user, with the question;
 * what can be worked on now: open, waiting on nothing and asking
@@ -157,7 +157,7 @@ item, `item(id: symbol, title: string, severity: severity)`, with its
 `closed`, `needs`, `serves`, `asks`, `body` (its prose, a Markdown text
 block), `tag` and `idea` rows.
 
-erXos's extension adds two things to the rules. The tag names, the
+erXos's extension adds three things to the rules. The tag names, the
 kinds of open work: `major_initiative`, `stopgap_replacement`, `bug`,
 `security_residual` and `planned_feature`, stated as `tag_name` rows.
 An item carries any number of them, none included: a bug may also be a
@@ -165,7 +165,10 @@ security residual. A security residual is a weakness a release fixes
 or publishes as a downside; it stays open while the weakness exists,
 published or not, and is closed only when fixed or dropped. And
 `relation see(item: item, target: string)`, the documents an item
-points to.
+points to. And `relation improves(item: item, criterion: criterion)`,
+work that betters a criterion without holding its milestone up ("Exit
+criteria", below); no rule reads it, so the core's `holds_up` and
+`served`, which read `serves` alone, are unchanged.
 
 Most of the checks the tracker needs are these declarations, which
 Strata enforces without a rule:
@@ -173,7 +176,7 @@ Strata enforces without a rule:
 * one id given to two different items, in one file or two, is a
   `Duplicate` (`lone per id`); the same row stated twice is a
   `Restated` (R22);
-* a `needs`, `serves`, `idea`, `closed`, `asks`, `body`, `see` or `tag` that
+* a `needs`, `serves`, `improves`, `idea`, `closed`, `asks`, `body`, `see` or `tag` that
   names an unknown item or criterion keyword is `Dangling`, because
   those columns are typed by the `item` and `criterion` domains;
 * a severity, closing, verdict or tag outside its set is `Dangling`, so a misspelled tag is refused;
@@ -193,8 +196,9 @@ security limits answers for, [security-limits.md](guide/security-limits.md),
 which `make check` holds to them: the page links every such item and no
 closed one, [security_limits.rb](../tools/lib/erx/security_limits.rb));
 `holds_up` (the open items serving a milestone's criteria, and every
-open item they wait on, through any chain); `unserved` (the criteria
-no open item serves); and `out_of_ideas` (open, with ideas, none of
+open item they wait on, through any chain, never an item that only
+improves one); `unserved` (the criteria no open item serves, an
+improved one included); and `out_of_ideas` (open, with ideas, none of
 them untested, confirmed or implemented). Two constraints refuse a
 wrong answer the views would give, `needs_cycle` and `needs_gone`.
 
@@ -251,6 +255,22 @@ hand-written claim would outlive a change to the criterion's words. The
 unserved view lists criteria with no open item, met or not, and the
 criterion's own tests say which.
 
+An item relates to a criterion in one of two ways, and only one holds
+the milestone up. It `serves` the criterion when the criterion cannot
+be met without it: a measurement or other evidence the criterion asks
+for that is missing, or a failure of correctness or security in what
+the criterion covers. It `improves` the criterion when the criterion's
+words are met without it: attributing a gain or a cost, tuning that
+the criterion does not ask for, tidying or de-duplicating code that
+works, or investigating a cost beyond the figure the criterion asks to
+publish. Without the split every open item touching a criterion would
+hold its milestone up, and the holds-up view would no longer say what
+the milestone needs. The split is the item's own fact, chosen when it
+is filed and changed by an ordinary edit when the judgement changes;
+an item that improves a criterion is ordinary open work, ready, tagged
+and ordered by `needs` like any other, and an item that serves one
+that waits on it pulls it into the holds-up view through `waits`.
+
 ## The command
 
 `tools/track` is read-only and has four forms.
@@ -268,7 +288,8 @@ criterion's own tests say which.
 * `tools/track --tag NAME` prints the open items with the tag NAME,
   under the tag as a heading, one line per item as the views do.
 * `tools/track ID` prints one item: its title, severity, whether it is
-  open or closed and how, the criteria it serves, what it needs with
+  open or closed and how, the criteria it serves and those it
+  improves, what it needs with
   each one's state, what needs it, its question, its tags, its ideas
   with verdict and evidence, the targets it sees, and last its body,
   indented two spaces.
@@ -404,14 +425,15 @@ strata-track's, tested in its own repository at the imported commit.
 writes (a short `docs/plan.md` and a few `docs/track/AREA/ID.dl`), so
 the plan reader and the core's reading of one file per item run as
 they do on the tree. Each case names a seeded fault that must make it
-fail; the tag case plants its own, and the others were planted by hand
-when the test was written.
+fail; the tag and improves cases plant their own, and the others were
+planted by hand when the test was written.
 
 | Case | Passes when | Seeded fault that must fail it |
 |---|---|---|
 | vendored Strata | the core's `require "strata"` loads the tree's `tools/strata/lib` | the tree's copy left off the load path, so an installed gem would load |
 | plan reader | the `0.2` list's keywords become rows with milestone `0.2`; a lower-case bold list item outside an exit-criteria list, and an untracked list, give none | the lead-in flag dropped, so the stray item becomes a criterion |
 | criteria from the plan | the rows reach the model, an item serves one and the other is unserved; `serves(criterion: "wfi")` gives one `Dangling` at its line; a facts file that states `criterion` is refused | the rows given as a facts source |
+| improves | an item that improves two criteria and one that serves a third: only the serving item holds the milestone up, the criterion only improved is unserved, `tools/track ID` prints each `improves`, and `improves(criterion: "wfi")` is refused as not in its domain | rules that let `improves` hold up and serve, which the same assertions must refuse |
 | all or none | a keyed list with one criterion that lost its keyword is refused at that line, a keyed list under no milestone heading is refused, and so is a plan with no keyed list, under which a facts file could state a criterion | the refusal removed, so the criterion drops out silently |
 | plan encoding | plan.md that is not UTF-8 is refused | the plan read without the core's reader |
 | tag names | each of the five names is accepted, and `tag(name: :securty_residual)` is refused as not in its domain | one name left out of the extension's rules, which must refuse its tag |

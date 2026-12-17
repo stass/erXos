@@ -1,5 +1,5 @@
 item(id: :f2fs_kv_fsync_counting_wider_sample, title: "the kv-fsync counting test writes only blocks 0 to 2", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     `the_kv_fsync_sequence_cost_test_` (test/erlang/erx_f2fs_volume_tests.erl) writes only blocks 0 to
     2 of the table file. dets's sync also writes a location outside them (the FREE mark of a moved

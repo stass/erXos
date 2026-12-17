@@ -1,5 +1,5 @@
 item(id: :bench_storage_jit_pool_noise, title: "the BeamAsm storage domain's +3 to 3.75 MiB of pool is one boot each", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     The storage domain on BeamAsm holds 3.00 to 3.75 MiB more of the root pool than on the interpreter
     (+960 pages after `/data` mounts, +767 after the kv-fsync acts), from one boot of each image.

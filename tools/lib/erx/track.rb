@@ -18,10 +18,11 @@ module Erx
   # core is the vendored strata-track, the top-level ::Track
   # (tools/strata-track): it reads the facts, one file per item under
   # docs/track/AREA/ID.dl, checks where each row is stated, runs the rules
-  # in tools/strata-track/track.dl and prints the views. erXos adds three
+  # in tools/strata-track/track.dl and prints the views. erXos adds four
   # things: plan.md's exit-criteria keywords as the criterion rows, the
-  # five tag names, and see, an item's link to a document, which the
-  # document-link checker checks.
+  # five tag names, see, an item's link to a document, which the
+  # document-link checker checks, and improves, an item's relation to a
+  # criterion that holds nothing up.
   #
   # One failure path: a refusal of this extension raises ::Track::Error,
   # which the core reports as its own; check gives every refusal and
@@ -39,7 +40,7 @@ module Erx
     # optional anchor.
     SEE = %r{\A(?<path>[\w.-]+(?:/[\w.-]+)*)(?:#(?<anchor>[\w-]+))?\z}
 
-    # The tag names and see, added to the core's rules.
+    # The tag names, see and improves, added to the core's rules.
     RULES = <<~DL
       # The kinds of open work: major initiatives, stopgap replacements,
       # bugs, security residuals and planned features. An item carries any
@@ -55,6 +56,12 @@ module Erx
 
       # The documents an item points to.
       relation see(item: item, target: string).
+
+      # Work that betters an exit criterion its words already let be met
+      # (attributing a gain, optional tuning, tidying working code): it
+      # relates the item to the criterion, and no rule reads it, so it
+      # holds no milestone up and serves no criterion.
+      relation improves(item: item, criterion: criterion).
     DL
 
     Criterion = Data.define(:id, :milestone, :line)

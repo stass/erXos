@@ -1,5 +1,5 @@
 item(id: :bench_netboot_wifi_join, title: "a netbooted bench image joins Wi-Fi from the card's saved settings", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     On every boot of a board walk the netbooted image joins a Wi-Fi network on its own, from the settings
     saved on the card, and takes a DHCP lease on `wlan0`, so the measured boots carry radio and network

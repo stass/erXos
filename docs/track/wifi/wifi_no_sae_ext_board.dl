@@ -5,6 +5,6 @@ item(id: :wifi_no_sae_ext_board, title: "the refusal of external SAE cannot be s
     it by host-test coverage of the branch, or by a board whose firmware lacks `sae_ext`. The
     record is ~/erxos-history/wifi/2026-12-13-criterion-routes/ (erxos-history commit 50d6a639).
     """).
-  serves(criterion: "wifi").
+  improves(criterion: "wifi").
   see(target: "docs/design-wifi.md").
 }

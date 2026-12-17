@@ -1,5 +1,5 @@
 item(id: :bench_kv_fsync_board_sd_cache, title: "kv-fsync on the board with the SD cache on is 6% slower", severity: :medium) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     With the card's cache on (`-erx_blk sd_cache true`) the board's kv-fsync took 58.4 to
     60.9 ms against 55.6 ms with it off: 6% slower, because each single-block write

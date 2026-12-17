@@ -1,5 +1,5 @@
 item(id: :wifi_virt_join_case, title: "the virt WiFi join case copies the air's facts", severity: :low) {
-  serves(criterion: "wifi").
+  improves(criterion: "wifi").
   body(text: """
     The `virt` case of design-wifi.md ("The fake chip and its air") runs as the QEMU suite
     wifi_virt (tools/lib/erx/wifi_virt.rb): cells hvf-1cpu-open and hvf-1cpu-wpa2 boot the

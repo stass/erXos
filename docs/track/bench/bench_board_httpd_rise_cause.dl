@@ -1,5 +1,5 @@
 item(id: :bench_board_httpd_rise_cause, title: "the board's wire.httpd row rose 8 percent and the commit is unnamed", severity: :low) {
-  serves(criterion: "bench").
+  improves(criterion: "bench").
   body(text: """
     On the Pi 4 the row `wire.httpd` rose 8 percent in both cells between `76afb49f1d` and `f270c734a9`,
     with disjoint spreads between the two trees; the cause is unnamed. One-boot httpd walks at two or three
