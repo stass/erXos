@@ -1428,20 +1428,21 @@ below every interactive domain.
 
 * **Memory.** At rest, BeamAsm takes about 0.4 MB more of the machine
   than an interpreter domain of the same release that loads its code
-  privately (the medium boot cell's `DlJitExtra`,
-  [design-shared-code.md](design-shared-code.md#memory-saved-and-what-it-costs)),
+  privately ([design-shared-code.md](design-shared-code.md#memory-saved-and-what-it-costs)),
   since its code space, which starts with blocks of 2 and 4 MiB, holds
   the loaded code that the interpreter keeps in ERTS's own memory, about
-  5 MiB for that release. `JIT_EXTRA_BOUND` in
-  `tools/lib/erx/medium_boot.rb`, which fails the cell when that
-  difference passes 16 MiB, guards against a regression for that one
-  release; it bounds neither BeamAsm's allocations nor any other app's.
-  Against an interpreter session that adopts the shared-code image, it
-  also forgoes the 5 to 7 MB a session's release saves by adopting, so
-  a `runtime jit` session holds an estimated 5.5 to 7.5 MB more of its
-  own budget than the same app on the interpreter, a figure that grows
-  and shrinks with the code the app loads; the session's budget is the
-  one limit. G5's `erlang:memory()` figures (37.9 MB interpreter,
+  5 MiB for a `kernel` and `stdlib` release. Against an interpreter
+  session that adopts the shared-code image, it also forgoes the 5 to
+  7 MB a session's release saves by adopting, so a `runtime jit`
+  session holds an estimated 5.5 to 7.5 MB more of its own budget than
+  the same app on the interpreter, a figure that grows and shrinks with
+  the code the app loads; the session's budget is the one limit.
+  `JIT_EXTRA_BOUND` in `tools/lib/erx/app_cells.rb` fails the kiosk
+  suite's runtime cell when the fixture's `runtime jit` session takes
+  16 MiB or more of the machine's free memory beyond what the same app
+  on the interpreter takes; it guards against a regression for that one
+  fixture, such as a first code block of 32 MiB or upstream's 64 MiB,
+  and bounds neither BeamAsm's allocations nor any other app's. G5's `erlang:memory()` figures (37.9 MB interpreter,
   36.9 MB BeamAsm, for a `kernel` and `stdlib` release) count the
   generated code BeamAsm installs (`erts_total_code_size`, OTP 29.1.2's
   `erts/emulator/beam/erl_alloc.c`), but not the blocks it reserves, the

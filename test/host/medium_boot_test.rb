@@ -6,7 +6,6 @@ require 'digest/md5'
 require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
-require_relative '../../tools/lib/erx/bench_g5'
 require_relative '../../tools/lib/erx/medium_boot'
 require_relative '../../tools/lib/erx/system_domain'
 
@@ -16,7 +15,7 @@ require_relative '../../tools/lib/erx/system_domain'
 class MediumBootTest < Minitest::Test
   Boot = Erx::MediumBoot
   Choice = Erx::BootRecord::Choice
-  DOMAIN = Erx::MediumBoot::Domain.new(runtime: 41, jit: 42, release: 7, release_files: 30)
+  DOMAIN = Erx::MediumBoot::Domain.new(release: 7, release_files: 30)
   ROOT = File.expand_path('../..', __dir__)
   # The create grant of the website's medium manifest.
   GRANT = Erx::MediumBoot.created_grant(Erx::MediumBoot.manifest(Erx::Platform.development(ROOT).site_manifest_source(ROOT)))
@@ -28,18 +27,16 @@ class MediumBootTest < Minitest::Test
   end
 
   # The domain a medium boot creates is read from the archive's artifacts map, the one
-  # the pack resolved: the two runtime images and DOMAIN_BOOT's run of the domain release.
+  # the pack resolved: DOMAIN_BOOT's run of the domain release. No runtime image: the
+  # library puts the interpreter's into every request.
   def test_the_domain_comes_from_the_archives_artifacts_map
     release = Erx::ReleaseFiles::DOMAIN_PREFIX
     script = "#{release}bin/#{Boot::DOMAIN_BOOT.name}.boot"
     paths = [Erx::ProductionImage::DOMAIN_RUNTIME_PATH, Erx::ProductionImage::JIT_RUNTIME_PATH, script,
              "#{release}lib/kernel.beam", 'system/a', Erx::ProductionImage::ROOT_ENTRY_PATH].sort
     artifacts = Erx::ProductionImage.artifacts(paths, images: {}, boots: [Boot::DOMAIN_BOOT])
-    assert_equal Erx::MediumBoot::Domain.new(runtime: paths.index(Erx::ProductionImage::DOMAIN_RUNTIME_PATH),
-                                             jit: paths.index(Erx::ProductionImage::JIT_RUNTIME_PATH),
-                                             release: paths.index(script), release_files: 2),
-                 Boot.domain_in(artifacts)
-    assert_raises(Erx::Error) { Boot.domain_in(artifacts.except(Erx::ProductionImage::JIT_RUNTIME_ARTIFACT)) }
+    assert_equal Erx::MediumBoot::Domain.new(release: paths.index(script), release_files: 2), Boot.domain_in(artifacts)
+    assert_raises(Erx::Error) { Boot.domain_in(artifacts.except(Boot::DOMAIN_BOOT.name)) }
   end
 
   def test_the_properties_merge_into_the_trees_own_chosen_as_one_cell_each
@@ -228,16 +225,17 @@ class MediumBootTest < Minitest::Test
   # end, a restarted configured domain or a refused create does not pass.
   def test_the_domain_cell_names_the_archives_indexes_and_must_see_every_end
     helpers, expression = Boot.domain_lib_lines(DOMAIN, grant: GRANT)
-    assert_match(/\ADlSpec=\#\{id=>17,name=><<"cell">>,principal=>1,release=>7,release_files=>30,memory=>167772160,outer=>1048576,/, helpers)
+    assert_match(/\ADlSpec=\#\{id=>14,name=><<"cell">>,principal=>1,release=>7,release_files=>30,memory=>167772160,outer=>1048576,/, helpers)
     # The shell's own calls of the library are refused.
     assert_includes expression, 'DlNotCreate=Lib:create(Spec)'
-    assert_includes expression, 'DlNotService=Lib:configured(17,0,self())'
+    assert_includes expression, 'DlNotService=Lib:configured(14,0,self())'
     assert_includes expression, 'DlNotStop=Lib:stop(5,0)'
     assert_includes helpers, ',DlDeath=fun(Id)->'
-    assert expression.start_with?('io:format("~0kp~n",[(fun(Lib,Spec,JitFields,FacetFields,UpFields)->DlCrash=')
-    # The BeamAsm domain names the BeamAsm image and halts 0 only as BeamAsm.
-    assert_match(/,DlSpec,\#\{runtime=>42,args=><<"--",0,.*"-eval",0,"erlang:halt\(case erlang:system_info\(emu_flavor\) of jit->0;_->2 end\)",0>>\},/,
-                 expression)
+    assert expression.start_with?('io:format("~0kp~n",[(fun(Lib,Spec,FacetFields,UpFields)->DlCrash=')
+    # No create asks for a runtime image: the domain service refuses the key, and every
+    # requested domain runs the interpreter (docs/design-system.md, property 21).
+    refute_includes "#{helpers}#{expression}", 'runtime=>'
+    refute_includes expression, 'DlJit'
     # The stopped and the killed domain stay up as nodes: no -eval, so no halt of their own.
     up = expression[/\},(\#\{args=><<[^>]*>>\})\)\]\)\.\z/, 1]
     assert_includes up, '"-proto_dist",0,"erx",0>>'
@@ -254,8 +252,7 @@ class MediumBootTest < Minitest::Test
     [Boot::DOMAIN_LIB_ANSWER.sub('{halt,0}', '{halt,1}'), Boot::DOMAIN_LIB_ANSWER.sub('{error,einval}', '{error,enotsup}'),
      Boot::DOMAIN_LIB_ANSWER.sub('[{5,{halt,0}}]', '[{8,{halt,0}},{5,{halt,0}}]'),
      Boot::DOMAIN_LIB_ANSWER.sub("{#{Boot::DOMAIN_IDS[2]},ok,killed}", '{error,quota}'),
-     Boot::DOMAIN_LIB_ANSWER.sub("{domain_down,#{Boot::DOMAIN_IDS[3]},{halt,0}}", "{domain_down,#{Boot::DOMAIN_IDS[3]},crash}"),
-     Boot::DOMAIN_LIB_ANSWER.sub(/true\}\z/, 'false}')].each do |line|
+     Boot::DOMAIN_LIB_ANSWER.sub("{domain_down,#{Boot::DOMAIN_IDS[3]},{halt,0}}", "{domain_down,#{Boot::DOMAIN_IDS[3]},crash}")].each do |line|
       assert_raises(Erx::Error, line) { point.fetch(:verify).call("#{line}\n") }
     end
   end
@@ -274,12 +271,10 @@ class MediumBootTest < Minitest::Test
     share = records.fetch('share').find { |record| "@share.#{record.name}" == reference }
     share_rate = rate(share.decimal('quota_ns'), share.decimal('period_ns'), share.decimal('cpuset'))
     runs = Boot::Footprint::RELEASES.keys.to_h { |name| [name, { 'entry' => 1, 'files' => 7 }] }
-    plan = Erx::BenchG5::Plan.new(accel: 'tcg', length: 10, samples: 3, rounds: 1, wait_seconds: 1)
     grant = Boot.created_grant(manifest)
     expressions = { 'domain cell' => Boot.domain_lib_lines(DOMAIN, grant: grant).first,
                     'footprint' => Boot::Footprint.expression(runs: runs, grant: grant),
-                    'later peer' => Erx::SystemDomain.later_spec(DOMAIN, grant: grant),
-                    'bench g5' => Erx::BenchG5.shell_line(plan, DOMAIN, grant: grant) }
+                    'later peer' => Erx::SystemDomain.later_spec(DOMAIN, grant: grant) }
     expressions.each do |name, expression|
       asked = grant_in(expression)
       assert_equal 0, asked.fetch('cpuset') & ~share.decimal('cpuset'), "#{name}: CPUs outside the share"

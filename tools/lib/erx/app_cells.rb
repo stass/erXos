@@ -16,14 +16,18 @@ module Erx
   #
   # The runtime cell (docs/design-packaging.md, "An app's runtime" and Verification) boots
   # two fixture packages of one Erlang application (test/fixtures/app_runtime), both
-  # enabled: flavoremu, whose declaration leaves `runtime` out, and flavorjit, which
-  # declares `runtime jit`, on a test image whose domain release adds RUNTIME_PROBE
+  # installed and not enabled: flavoremu, whose declaration leaves `runtime` out, and
+  # flavorjit, which declares `runtime jit`, on a test image whose domain release adds RUNTIME_PROBE
   # (test/guest/programs/jitmem.c). The packer refuses `runtime` beside `program`, so each
   # session starts the probe itself with erx_prog_handler:start/1; the probe asks for a
   # JIT object, which the kernel refuses ERX_ERIGHTS because no program's space is a JIT
   # space, even under the jit session's (docs/design-programs.md, P10). Each session logs
   # the name of the package it mounted, `erlang:system_info(emu_flavor)` and the probe's
   # end, and each package's line must name its RuntimeApp's flavor and the refusal.
+  # Root's Erlang shell starts the two in turn through the start tree's ctl
+  # (RUNTIME_EXPRESSION), each after the other's line, and reads what each start took
+  # from the machine's free memory: the jit session may take at most JIT_EXTRA_BOUND
+  # more than the emu session (check_runtime_cost).
   # Seeded, by hand in the tree, each a rebuilt image that must fail the cell
   # (Run#call with only: [RUNTIME] boots it alone): erx_dom_plan_app_session not putting the jit image
   # into the specification, after which flavorjit logs emu; and the program driver
@@ -92,6 +96,57 @@ module Erx
     RUNTIME_REFUSED = '{exited,0}'
     # How long the harness waits after the command shell for both sessions' lines.
     RUNTIME_SECONDS = 120
+    # The most, in bytes, the flavorjit session may take from the machine's free memory
+    # beyond what the flavoremu session takes. BeamAsm holds the loaded code in its code
+    # space, which starts with blocks of 2 and 4 MiB, where the interpreter keeps it in
+    # ERTS's own memory, and the interpreter session adopts the shared-code image
+    # (docs/design-shared-code.md), which the BeamAsm session cannot, so the extra is the
+    # code space plus the 5 to 7 MB the adoption saves (docs/design-packaging.md, "An
+    # app's runtime"). The bound leaves room for one doubling of the code space, and
+    # fails a first block of 32 MiB or more, such as upstream's 64 MiB.
+    JIT_EXTRA_BOUND = 16 << 20
+    # Each start's polls of /proc/kernel/log for its session's line, 500 ms apart.
+    RUNTIME_POLLS = 240
+    # Typed at root's Erlang shell, its whitespace collapsed to single spaces, so its
+    # strings hold no other, and no text of it matches FLAVOR, whose scan of the serial
+    # log the echo of it reaches: Free() reads the machine's free memory through the
+    # inspector, as top does; Cost(Name) starts the package Name through the start
+    # tree's ctl, as `service NAME onestart` does, waits for its session's line, and
+    # answers the start's answer, whether the line came, and the free memory the start
+    # took. The sessions stay up, so the second start is measured beside the first.
+    RUNTIME_EXPRESSION = <<~ERLANG.split.join(' ').concat("\r").freeze
+      (fun() ->
+         Free = fun() ->
+                  {ok, \#{attrs := \#{memory_free := {_, {_, Bytes}}}}} = erx_inspector:inspect([]),
+                  Bytes
+                end,
+         Seen = fun Poll(_Name, 0) -> false;
+                    Poll(Name, N) ->
+                      case file:read_file("/proc/kernel/log") of
+                        {ok, Log} when is_binary(Log) ->
+                          case binary:match(Log, <<"erx_flavor:", " ", Name/binary, " ">>) of
+                            nomatch -> timer:sleep(500), Poll(Name, N - 1);
+                            _ -> true
+                          end;
+                        _ -> timer:sleep(500), Poll(Name, N - 1)
+                      end
+                end,
+         Cost = fun(Name) ->
+                  Before = Free(),
+                  Started = erx_svc_client:command(<<"start">>, <<"start ", Name/binary, "\\n">>, 5000),
+                  Logged = Started =:= ok andalso Seen(Name, #{RUNTIME_POLLS}),
+                  {Started, Logged, Before - Free()}
+                end,
+         Emu = Cost(<<"#{RUNTIME_APPS.first.name}">>),
+         Jit = Cost(<<"#{RUNTIME_APPS.last.name}">>),
+         io:format("erx_runtime: ~0p ~0p~n", [Emu, Jit])
+       end)().
+    ERLANG
+    # The answer: for each of the two starts, the start tree's answer (an atom or
+    # {error,Posix}), whether the line came, and the bytes taken.
+    RUNTIME_ANSWER = /erx_runtime: \{([a-z_{},]+),(true|false),(-?[0-9]+)\} \{([a-z_{},]+),(true|false),(-?[0-9]+)\}\r*\n\z/n
+    # How long the answer may take: two starts, each up to RUNTIME_POLLS polls 500 ms apart.
+    RUNTIME_ANSWER_SECONDS = RUNTIME_POLLS + 60
     SVC = '-svc'
     # The svc cell's fixture, one Erlang application, erx_svcecho, under two declarations,
     # each package's name at RUNTIME_PACKAGE as the runtime cell's are.
@@ -313,6 +368,35 @@ module Erx
                    "see #{serial}" unless read == DATA_APPS.map(&:name)
     end
 
+    # The runtime cell's points from the shell's checkpoint on, root's session's command
+    # shell: erl typed there, RUNTIME_EXPRESSION at its Erlang shell, and its answer and
+    # the sessions' lines checked (check_runtime_cost, check_runtime).
+    def runtime_points(shell, serial:)
+      [*SessionDomain.root_shell([shell], ProductionImage::Run::ERL_LINE),
+       ProductionImage::Run::ERLANG_SHELL.merge(type: RUNTIME_EXPRESSION).freeze,
+       { name: 'runtime-answer', pattern: RUNTIME_ANSWER, seconds: RUNTIME_ANSWER_SECONDS,
+         verify: lambda { |line|
+           check_runtime_cost(line)
+           check_runtime(serial: serial)
+         } }.freeze]
+    end
+
+    # The runtime answer's line: both packages started and logged their lines, and the
+    # jit session took at most JIT_EXTRA_BOUND more of the machine's free memory than the
+    # emu session.
+    def check_runtime_cost(line)
+      captures = line.match(RUNTIME_ANSWER).captures
+      costs = RUNTIME_APPS.zip(captures.each_slice(3)).map do |app, (started, logged, taken)|
+        raise Error, "the start tree answered #{started} to #{app.name}'s start" unless started == 'ok'
+        raise Error, "#{app.name}'s session logged no line within #{RUNTIME_POLLS} polls" unless logged == 'true'
+
+        Integer(taken, 10)
+      end
+      emu, jit = costs
+      raise Error, "the jit session took #{jit} bytes, #{jit - emu} more than the emu session's #{emu}, " \
+                   "past #{JIT_EXTRA_BOUND}" unless jit - emu < JIT_EXTRA_BOUND
+    end
+
     # The runtime cell's check, on the first whole erx_flavor lines in the serial log at
     # serial within RUNTIME_SECONDS of the shell: one line for each of RUNTIME_APPS, its
     # session running the app's flavor and its probe refused its JIT object.
@@ -373,15 +457,15 @@ module Erx
         [directory, packages]
       end
 
-      # The runtime cell's boot: RUNTIME_APPS packed, both enabled, on a test image whose
-      # domain release adds RUNTIME_PROBE (added_program), and both sessions' lines checked
-      # from the shell on (AppCells.check_runtime).
+      # The runtime cell's boot: RUNTIME_APPS packed, installed and not enabled, on a test
+      # image whose domain release adds RUNTIME_PROBE (added_program), both started from
+      # root's Erlang shell (AppCells.runtime_points).
       def runtime_boot(cell, fiasco, work, sdk:, cpus:)
         directory, packages = packed(cell, RUNTIME_APPS, fixture: RUNTIME_FIXTURE, work: work, sdk: sdk)
         kind = ProductionImage::MediumKind.test(test_programs: added_program(fiasco, directory, name: RUNTIME_PROBE,
                                                                                                source: RUNTIME_PROBE_SOURCE))
-        boot(cell, packages, fiasco, work, kind: kind, cpus: cpus) do |shell, serial, _socket, _directory|
-          AppBoot.at_shell(shell) { AppCells.check_runtime(serial: serial) }
+        boot(cell, packages, fiasco, work, kind: kind, cpus: cpus, enable: []) do |shell, serial, _socket, _directory|
+          AppCells.runtime_points(shell, serial: serial)
         end
       end
 

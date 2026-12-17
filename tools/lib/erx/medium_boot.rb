@@ -125,7 +125,7 @@ module Erx
     # medium manifest's configured domains, the site manifest's (Platform#site_manifest_source)
     # and the cell's erts row, take the first ids in boot order, which is name order: erts,
     # network, storage; the cell's two creates the library refuses the next two, and its
-    # seven domains the seven after.
+    # four domains the four after.
     SYSTEM_DOMAIN_ID = ABI::Generated.constant('system_domain_id')
     CONFIGURED_ID = SYSTEM_DOMAIN_ID + 1
     NETWORK_ID = SYSTEM_DOMAIN_ID + 2
@@ -133,27 +133,15 @@ module Erx
     # The driver-control interface's number, from the ABI's own model of abi/services.
     DRIVER_CONTROL = ABI::Model.validate(ABI::Sources.read(root: File.expand_path('../../..', __dir__)))
                                .services.find { |service| service.fetch(:name) == 'driver_control' }.fetch(:number)
-    DOMAIN_IDS = (6..12).map { |offset| SYSTEM_DOMAIN_ID + offset }.freeze
+    DOMAIN_IDS = (6..9).map { |offset| SYSTEM_DOMAIN_ID + offset }.freeze
     # An id nothing takes in the cell, for the calls the shell makes of the library itself.
     FREE_ID = DOMAIN_IDS.last + 1
 
-    # Where the domain's runtime images and release are in the archive: the boot image's
-    # indexes a create names them by. runtime is the interpreter's image, jit the BeamAsm
-    # image's, the one whose manifest carries ERX_IMAGE_JIT.
-    Domain = Data.define(:runtime, :jit, :release, :release_files)
-    # What the BeamAsm domain evaluates in NAMED_HALT's place: a halt with status 0 says its
-    # boot script ran, translated by BeamAsm, which needs a space that allows JIT objects
-    # (docs/design-runtime.md, "BeamAsm"), and that the image it runs is BeamAsm's.
-    JIT_HALT = 'erlang:halt(case erlang:system_info(emu_flavor) of jit->0;_->2 end)'
-    JIT_ARGS = [*DOMAIN_ARGS[0...-1], JIT_HALT].freeze
-    # The most, in bytes, a BeamAsm domain of DOMAIN_BOOT may take from the machine's
-    # free memory beyond what an interpreter domain of it takes. The interpreter holds its
-    # loaded code, about 5 MiB of this release, in ERTS's own memory; BeamAsm holds it in
-    # its code space instead, two blocks of 2 and 4 MiB, so the extra is the code space
-    # less those 5 MiB. The bound leaves room for one more doubling of the code space as
-    # the release grows, and fails a first block of 32 MiB or more, such as upstream's
-    # 64 MiB.
-    JIT_EXTRA_BOUND = 16 << 20
+    # Where the domain's release is in the archive: the boot image's indexes a create
+    # names it by. Every requested domain runs the interpreter image, which the library
+    # puts into its spec (docs/design-system.md, property 21); BeamAsm in a session is
+    # the kiosk suite's runtime cell's (tools/lib/erx/app_cells.rb).
+    Domain = Data.define(:release, :release_files)
     # What the faceted domain evaluates in NAMED_HALT's place: a gen_server call of ping
     # to its facet console (erx:cap/1, docs/design-domains.md, "Facets"), which forwards it to
     # the process of the system domain behind it, whose answer is the call's. A halt with
@@ -219,22 +207,12 @@ module Erx
       ['DlStopped', 'DlRunWith(<<"stops">>,UpFields,fun(DlD)->erx_domain:stop(DlD,shutdown) end)',
        "{#{DOMAIN_IDS[1]},ok,{domain_down,#{DOMAIN_IDS[1]},stopped}}"],
       ['DlKilled', 'DlRunWith(<<"killed">>,UpFields,fun(DlD)->erx_domain:stop(DlD,kill) end)', "{#{DOMAIN_IDS[2]},ok,killed}"],
-      # A domain of the BeamAsm image, which the library gives a space that allows JIT
-      # objects because the image's manifest marks it: it runs, and halts with status 0.
-      ['DlJit', 'DlRunWith(<<"jitted">>,JitFields,fun(_)->ok end)', "{#{DOMAIN_IDS[3]},ok,{domain_down,#{DOMAIN_IDS[3]},{halt,0}}}"],
       # A domain whose spec names an echo process of the system domain under console, the
       # one name besides log that a spec hands on with a process of its own: the
       # domain service mints it a facet in front of the process and answers its init's
       # report with it, and the domain's call through the facet answers, so it halts 0.
       ['DlFacet', 'DlRunWith(<<"faceted">>,FacetFields,fun(_)->ok end)',
-       "{#{DOMAIN_IDS[4]},ok,{domain_down,#{DOMAIN_IDS[4]},{halt,0}}}"],
-      # What a BeamAsm domain costs the machine beyond an interpreter domain of the same
-      # release, each up, measured, then stopped before the next is made: below
-      # JIT_EXTRA_BOUND, so BeamAsm's code space grows with the code it holds and does not
-      # start at a large fixed block.
-      ['DlJitExtra', "begin DlJitCost=DlCost(<<\"jitcost\">>,maps:merge(JitFields,UpFields))," \
-                     "DlEmuCost=DlCost(<<\"emucost\">>,UpFields),DlJitCost-DlEmuCost<#{JIT_EXTRA_BOUND} end",
-       'true']
+       "{#{DOMAIN_IDS[3]},ok,{domain_down,#{DOMAIN_IDS[3]},{halt,0}}}"]
     ].freeze
     # DlRunWith: asks the domain service for a domain named Name with the request fields of
     # DlSpec changed by Fields, monitors its domain pid, does Then to it and waits for the
@@ -264,18 +242,6 @@ module Erx
     DOMAIN_LIB_DEATH = 'fun(Id)->case [DlDInfo||#{id:=DlDId,info:=DlDInfo}<-erx_domain_core:deaths(1,' \
                        'maps:get(core,sys:get_state(erx_domain_srv))),DlDId=:=Id] of ' \
                        '[DlDInfo1|_]->{domain_down,Id,DlDInfo1};[]->noproc end end'
-    # DlFree: the machine's free memory in bytes, as the Fiasco backend's page pool reports it.
-    DOMAIN_LIB_FREE = 'fun()->#{attrs:=#{memory_free:={_,{partial,DlFreeB}}}}=erx_kernel_records:machine(),DlFreeB end'
-    # DlCost: what a domain named Name with the request fields of DlSpec changed by Fields
-    # takes from the machine's free memory once its create has answered, which comes after
-    # its init reported ready. The domain is then stopped, and its domain_down awaited,
-    # which the service sends only after the library's teardown has returned the domain's
-    # pages, so the next DlCost starts from a pool without them. Prints the figure, so a
-    # failing DlJitExtra shows both.
-    DOMAIN_LIB_COST = 'fun(Name,Fields)->DlCostBefore=DlFree(),' \
-                      '{_,DlCostTaken,{domain_down,_,stopped}}=DlRunWith(Name,Fields,fun(DlCostDomain)->' \
-                      'DlCostTakenNow=DlCostBefore-DlFree(),erx_domain:stop(DlCostDomain,shutdown),DlCostTakenNow end),' \
-                      'io:format("~s ~w~n",[Name,DlCostTaken]),DlCostTaken end'
     # The line the cell prints: every step's answer, in order.
     DOMAIN_LIB_ANSWER = "{domain_lib,#{DOMAIN_LIB_STEPS.map(&:last).join(',')}}".freeze
     DOMAIN_LIB_START = /\A#{ProductionImage::Run::SHELL_PROMPT}\{domain_lib,/n
@@ -298,17 +264,16 @@ module Erx
                         release_files: domain.release_files, memory: DOMAIN_MEMORY, outer: DOMAIN_OUTER,
                         grant: grant,
                         lane: 4096, args: binary_args(DOMAIN_ARGS), env: '<<>>', domain_pid: 'self()')
-      jit = erlang_map(runtime: domain.jit, args: binary_args(JIT_ARGS))
       facet = erlang_map(args: binary_args(FACET_ARGS), facets: erlang_map(console: FACET_ECHO))
       up = erlang_map(args: binary_args(UP_ARGS))
       badarg = 'DlBadarg=fun(Call)->try Call() catch error:badarg->badarg end end'
       steps = DOMAIN_LIB_STEPS.map { |name, call, _answer| "#{name}=#{call}" }
       ["DlSpec=#{spec},DlDeath=#{DOMAIN_LIB_DEATH}," \
        "DlRunWith=#{DOMAIN_LIB_RUN},DlRun=fun(Name,Then)->DlRunWith(Name,\#{},Then) end,DlAsk=#{DOMAIN_LIB_ASK}," \
-       "DlFirstDeaths=#{DOMAIN_LIB_WAIT},#{badarg},DlFree=#{DOMAIN_LIB_FREE},DlCost=#{DOMAIN_LIB_COST}",
-       "io:format(\"~0kp~n\",[(fun(Lib,Spec,JitFields,FacetFields,UpFields)->" \
+       "DlFirstDeaths=#{DOMAIN_LIB_WAIT},#{badarg}",
+       "io:format(\"~0kp~n\",[(fun(Lib,Spec,FacetFields,UpFields)->" \
        "#{steps.join(',')},{domain_lib,#{DOMAIN_LIB_STEPS.map(&:first).join(',')}} end)" \
-       "(erx_domain_lib,DlSpec,#{jit},#{facet},#{up})])."]
+       "(erx_domain_lib,DlSpec,#{facet},#{up})])."]
     end
 
     # A boot page's argument strings as an Erlang binary expression: each NUL-terminated.
@@ -380,18 +345,11 @@ module Erx
                                   %w[machine max_domains] => domains })
     end
 
-    # The domain's runtime images and release, from the archive's artifacts map
-    # (Built#artifacts, ProductionImage.resolve): the indexes of the interpreter's image,
-    # of the BeamAsm image and of DOMAIN_BOOT's run of entries.
+    # The domain's release, from the archive's artifacts map (Built#artifacts,
+    # ProductionImage.resolve): the index of DOMAIN_BOOT's run of entries and its length.
     def domain_in(artifacts)
-      names = [ProductionImage::DOMAIN_RUNTIME_ARTIFACT, ProductionImage::JIT_RUNTIME_ARTIFACT, DOMAIN_BOOT.name]
-      missing = names.reject { |name| artifacts.key?(name) }
-      raise Error, "the archive lacks the domain's #{missing.join(', ')}" unless missing.empty?
-
-      runtime, jit, run = names.map { |name| artifacts.fetch(name) }
-
-      Domain.new(runtime: runtime.fetch('entry'), jit: jit.fetch('entry'), release: run.fetch('entry'),
-                 release_files: run.fetch('files'))
+      run = artifacts.fetch(DOMAIN_BOOT.name) { raise Error, "the archive lacks the domain's #{DOMAIN_BOOT.name}" }
+      Domain.new(release: run.fetch('entry'), release_files: run.fetch('files'))
     end
 
     # The device tree source that adds the firmware's two properties to a tree: dtc

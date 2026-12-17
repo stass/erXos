@@ -1,10 +1,11 @@
 item(id: :bench_jit_extra_vs_dljitextra, title: "design-shared-code gives BeamAsm's extra at rest as 0.4 MB where the storage domain shows 3 MiB", severity: :low) {
   serves(criterion: "bench").
   body(text: """
-    docs/design-shared-code.md gives BeamAsm's extra memory at rest as about 0.4 MB (the medium boot
-    cell's `DlJitExtra`), and the BeamAsm storage domain measures +3 to +3.75 MiB of pool over the
-    interpreter. Settled by checking which domain and which loaded modules `DlJitExtra` measures, and
-    whether the figure should be stated per loaded code size. The record is
+    docs/design-shared-code.md gives BeamAsm's extra memory at rest as about 0.4 MB (a domain of a
+    `kernel` and `stdlib` release that loads its code privately, which no current cell measures), and the BeamAsm storage domain measures +3 to +3.75 MiB of pool
+    over the interpreter. Settled by stating the figure per loaded code size, from the kiosk suite's
+    runtime cell (`tools/lib/erx/app_cells.rb`, which prints each fixture session's cost) and the
+    storage domain's two boots. The record is
     ~/erxos-history/bench-investigations/2026-12-16-storage-jit/README.md (erxos-history commit 36acf74f).
     """).
   see(target: "docs/design-shared-code.md").
