@@ -811,7 +811,7 @@ module Erx
     def manifest(source) = MediumBoot.manifest(source, row: ECHO_ROW + PEER_ROW + ECHO_SERVICES, domains: ROOM)
 
     # The request erx_domain:create/1 takes for SERVICE_KILL_LATER's later domain of peer:
-    # the configured rows' runtime image and release, at domain's indexes in the image's
+    # the domain release, at domain's indexes in the image's
     # archive (MediumBoot.domain_in), and their boot script, budgets, lane and arguments,
     # grant (MediumBoot.created_grant), and one connection, so it can
     # be introduced. Its runtime limits are the system principal's defaults, the same profile as the rows'.

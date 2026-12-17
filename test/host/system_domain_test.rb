@@ -58,7 +58,7 @@ class SystemDomainTest < Minitest::Test
   # must end with the slogan of erx_domain's end, not another.
   def test_the_kill_waits_for_the_running_domains_and_must_see_the_applications_end
     shell = { name: 'release-shell', pattern: /x/n, seconds: 60 }.freeze
-    domain = Erx::MediumBoot::Domain.new(runtime: 11, jit: 12, release: 13, release_files: 14)
+    domain = Erx::MediumBoot::Domain.new(release: 13, release_files: 14)
     points = Suite.service_kill_checkpoints([{ name: 'image-identity', pattern: /y/n, seconds: 30 }, shell], domain: domain, grant: GRANT)
     lines = [Suite.service_kill_setup(domain, grant: GRANT), *Suite::SERVICE_KILL_STEPS.values]
     assert_equal %w[image-identity release-shell menu system-shell erlang-shell echo-facet foreign-atom group-leader lane-copies service-kill-1 domain-running

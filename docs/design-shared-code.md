@@ -955,7 +955,7 @@ domain of a `kernel` and `stdlib` release that loads its
 code privately on either image. For the storage domain,
 which loads about 180 modules, the root's pool held 3.75 MiB more
 after boot on BeamAsm than on the interpreter, in one boot of each
-image, a different measure from that domain's whose gap is not yet
+image, a different measure from the 0.4 MB figure above whose gap is not yet
 explained (`~/erxos-history/bench-investigations/2026-12-16-storage-jit/`). An app whose
 declaration says `runtime jit` gives up its share for BeamAsm's speed,
 so its session holds an estimated 5.5 to 7.5 MB more of its own budget, with the code it loads, than

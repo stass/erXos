@@ -14,7 +14,7 @@ require_relative '../../tools/lib/erx/platform'
 class LockholdBenchTest < Minitest::Test
   Bench = Erx::LockholdBench
   ROOT = File.expand_path('../..', __dir__)
-  DOMAIN = Erx::MediumBoot::Domain.new(runtime: 1, jit: 2, release: 3, release_files: 4)
+  DOMAIN = Erx::MediumBoot::Domain.new(release: 3, release_files: 4)
 
   def manifest
     @manifest ||= Bench.manifest(Erx::SystemDomain.machine(Erx::Platform.development(ROOT)).platform, root: ROOT)
