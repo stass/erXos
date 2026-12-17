@@ -44,6 +44,9 @@ module Erx
 
     module_function
 
+    # The machine the suite boots on: the system domain suite's (SystemDomain.machine).
+    def machine(platform) = SystemDomain.machine(platform)
+
     # The system domain suite's echo rows and peer's grant of echo, whose limits, which
     # erts and peer share, hold that connection and one for a predecessor still closing
     # (property 20 of docs/design-system.md).
@@ -126,7 +129,7 @@ module Erx
         @runner = runner
         @compiler = compiler
         @linker = linker
-        @machine = SystemDomain.machine(platform)
+        @machine = XdomainBench.machine(platform)
         # Every benchmark boot's words with the caller's (bench --kernel-words), which the run's record keeps.
         @command_line = KernelWords.bench_line(nil, kernel_words)
         @manifest = XdomainBench.manifest(platform.site_manifest_source(@root))

@@ -180,7 +180,7 @@ class ManifestCheckTest < Minitest::Test
     source = Erx::PcieDomain.manifest(Erx::PcieDomain.manifest_source(ROOT, platform: platform))
     medium = context do |arguments|
       arguments.merge!(ManifestContextFixture.manifest_arguments(@codec, source))
-      arguments[:platform] = @platform.merge('ram' => Erx::MediumBoot.machine(platform).ram_ranges)
+      arguments[:platform] = @platform.merge('ram' => Erx::PcieDomain.machine(platform).ram_ranges)
     end
     result = admit(source, medium)
     view = @codec.open('manifest', result.bytes)

@@ -73,16 +73,21 @@ module Erx
 
       # text's figures of property 4 by the packer's own check (Manifest.root_memory):
       # what its root_memory holds before the apps row and the least root_memory the
-      # check admits, admitted for the platform its machine record names over a
-      # structural archive of the releases text names (StructuralPack.archive_arguments):
-      # no figure the check derives memory from is the archive's, and the image's own
-      # pack checks the real archive.
-      def root_memory(text) = with_check_context(text) { |codec, context| Manifest.root_memory(source: text, codec: codec, context: context) }
+      # check admits, admitted for platform, a machine's record, or else the record of
+      # the platform text's machine record names, over a structural archive of the
+      # releases text names (StructuralPack.archive_arguments): no figure the check
+      # derives memory from is the archive's, and the image's own pack checks the real
+      # archive. The check refuses a root_memory beyond the RAM it is given, so a manifest
+      # grown for a machine larger than its platform's record (PosixBench.machine) is
+      # taken on that machine's record.
+      def root_memory(text, platform: nil)
+        with_check_context(text, platform: platform) { |codec, context| Manifest.root_memory(source: text, codec: codec, context: context) }
+      end
 
-      def with_check_context(text)
+      def with_check_context(text, platform: nil)
         root = File.expand_path('../../..', __dir__)
         codec = ABI::Codec.new(ABI::Generator.plan(root: root).schema)
-        platform = PlatformRecord.file(root: root, name: Frontend.read(text).machine.string('platform'))
+        platform ||= PlatformRecord.file(root: root, name: Frontend.read(text).machine.string('platform'))
         arguments = StructuralPack.archive_arguments(codec, root: root, boots: Manifest.release_names(source: text))
         yield codec, Context.new(**arguments, platform: platform)
       end

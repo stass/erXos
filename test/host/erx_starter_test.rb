@@ -227,7 +227,8 @@ class ErxStarterTest < Minitest::Test
   def self.packed_manifest
     @packed_manifest ||= begin
       codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
-      platform = Erx::MediumBoot.machine(Erx::Platform.development(ROOT)).record
+      development = Erx::Platform.development(ROOT)
+      platform = Erx::Apps.machine(development, development.manifest_source(ROOT)).record
       # Clock's published default is off, so the table's decode of it is read apart from enable.
       # SCREEN's facet joins the web domain, which serves screen, to each of the clock
       # principal's sessions that can live at once (property 20); the board's web quota

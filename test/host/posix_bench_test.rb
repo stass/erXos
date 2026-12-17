@@ -33,12 +33,13 @@ class PosixBenchTest < Minitest::Test
     assert_equal value(@source, 'limits session', 'memory'), value(edited, 'limits session', 'memory')
     assert_equal value(@source, 'limits session', 'memory') + (128 * MIB), value(edited, 'limits root_session', 'memory')
     # root_memory grows by what the session's growth adds to what it holds, so the apps
-    # row's remainder stays the board's.
-    left = ->(text) { value(text, 'machine', 'root_memory') - Erx::Manifest::Edit.send(:root_memory, text).held }
+    # row's remainder stays the board's. Both are taken on the machine the image boots on.
+    machine = Erx::PosixBench.machine(@platform)
+    left = ->(text) { value(text, 'machine', 'root_memory') - Erx::Manifest::Edit.send(:root_memory, text, platform: machine.record).held }
     assert_equal left.call(@source), left.call(edited)
     # The system principal's ceiling, the system domain's runtime limits, admits that cap.
     assert_equal 64 * MIB, value(edited, 'runtime_limits system', 'tmp')
-    assert_equal @platform.memory_mib + 128, Erx::PosixBench.machine(@platform).memory_mib
+    assert_equal @platform.memory_mib + 128, machine.memory_mib
   end
 
 # Root's session's node, where the walk types a typed run's Erlang line, has the

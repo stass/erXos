@@ -84,6 +84,9 @@ module Erx
     
     module_function
 
+    # The machine the suite boots on: the medium one (MediumBoot.machine).
+    def machine(platform) = MediumBoot.machine(platform)
+
     # The manifest: MediumBoot's, with DOMAIN_ROW for its row and the display unit placed on
     # it (Manifest::Edit.with_unit), its root_memory reckoned from source, since the unit
     # names a domain only the row defines. units is the platform record's.
@@ -118,7 +121,7 @@ module Erx
         @compiler = compiler
         @linker = linker
         @qemu = qemu
-        @machine = MediumBoot.machine(platform)
+        @machine = DeviceGive.machine(platform)
         @manifest = DeviceGive.manifest(platform.site_manifest_source(@root), units: platform.board.units)
       end
 

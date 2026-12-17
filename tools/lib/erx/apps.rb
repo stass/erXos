@@ -261,6 +261,12 @@ module Erx
     # PROC_GREP's answer for a row in state, then its reporter's label.
     def proc_state(state) = /\Astate\t#{Regexp.escape(state)}\t[^\t\r\n]+\r*\n\z/n
 
+    # The machine the suite boots on: the medium one, grown to hold the root_memory of
+    # each boot's manifest from source (MediumBoot.machine).
+    def machine(platform, source)
+      MediumBoot.machine(platform, manifests: START.keys.map { |boot| manifest(source, boot: boot) })
+    end
+
     # The development manifest source with clock's principal and template, whose home grant
     # the build derives, the start row of boot (START), and the machine grown to hold clock's sessions.
     def manifest(source, boot:)
@@ -408,7 +414,7 @@ module Erx
         @qemu = qemu
         source = platform.manifest_source(@root)
         @manifests = BOOTS.to_h { |boot| [boot, Apps.manifest(source, boot: boot)] }
-        @machine = MediumBoot.machine(platform, manifests: @manifests.values)
+        @machine = Apps.machine(platform, source)
       end
 
       def call(cpus:, jobs: 4, build: true, placement: QemuCells::HERE)

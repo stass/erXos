@@ -166,6 +166,9 @@ module Erx
 
     module_function
 
+    # The machine the suite boots on: the medium one (MediumBoot.machine).
+    def machine(platform) = MediumBoot.machine(platform)
+
     # The development manifest source with EDIT.
     def manifest(source) = Manifest::Edit.set(source, EDIT)
 
@@ -358,7 +361,7 @@ module Erx
         @runner = runner
         @compiler = compiler
         @linker = linker
-        @machine = MediumBoot.machine(platform)
+        @machine = NetworkDomain.machine(platform)
         @manifest = NetworkDomain.manifest(platform.manifest_source(@root))
         @measurements = []
       end

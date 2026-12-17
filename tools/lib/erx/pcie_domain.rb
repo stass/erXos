@@ -130,6 +130,9 @@ module Erx
     # moves it to (docs/design-virtio-pci.md, "Records and interfaces").
     PCI_UNITS = { 'block' => 'block-pci', 'net' => 'net-pci' }.freeze
 
+    # The machine the suite boots on: the medium one (MediumBoot.machine).
+    def self.machine(platform) = MediumBoot.machine(platform)
+
     # The suite's manifest, from manifest_source's text: MediumBoot's medium manifest with
     # room for the holder alone (MediumBoot.manifest), the PCIe row without restarts, so
     # its stop at the end leaves it ended, and the holder's unit and facet.
@@ -363,7 +366,7 @@ module Erx
         @compiler = compiler
         @linker = linker
         @qemu = qemu
-        @machine = MediumBoot.machine(platform)
+        @machine = PcieDomain.machine(platform)
         @xhci = PcieDomain.xhci(platform)
         @frame = platform.record.fetch('msi_frame')
         @manifest = PcieDomain.manifest(PcieDomain.manifest_source(@root, platform: platform))

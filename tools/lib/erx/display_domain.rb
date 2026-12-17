@@ -130,6 +130,9 @@ module Erx
 
     module_function
 
+    # The machine the suite boots on: the medium one (MediumBoot.machine).
+    def machine(platform) = MediumBoot.machine(platform)
+
     # The manifest, from source, the site manifest keeping the development manifest's
     # display domain (Platform#site_manifest_source, keep), so the suite boots the
     # display row, unit and gpu DMA memory the development image ships: without the
@@ -431,7 +434,7 @@ module Erx
         @compiler = compiler
         @linker = linker
         @qemu = qemu
-        @machine = MediumBoot.machine(platform)
+        @machine = DisplayDomain.machine(platform)
         @manifest = DisplayDomain.manifest(platform.site_manifest_source(@root, keep: [DOMAIN]))
         @notes = []
       end

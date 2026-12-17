@@ -89,6 +89,9 @@ module Erx
     def self.manifest_source(root, platform:) =
       Manifest::Edit.without_domain(platform.manifest_source(root), LEFT_OUT, units: platform.board.units)
 
+    # The machine the suite boots on: the medium one (MediumBoot.machine).
+    def self.machine(platform) = MediumBoot.machine(platform)
+
     # The suite's manifest, from manifest_source's text: that text with the USB domain's
     # restarts, none but in the restart cell's boot. It keeps the session template and the
     # facets granted to it, the media facet among them, so the console's login at boot
@@ -1121,7 +1124,7 @@ MEDIA_BODY = [
         @compiler = compiler
         @linker = linker
         @qemu = qemu
-        @machine = MediumBoot.machine(platform)
+        @machine = UsbBoot.machine(platform)
         @xhci = PcieDomain.xhci(platform)
         source = UsbBoot.manifest_source(@root, platform: platform)
         @boots = boots

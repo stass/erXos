@@ -199,6 +199,15 @@ module Erx
       devices.first.fetch('path')
     end
 
+    # The machine the suite boots on: the medium one, grown to hold the root_memory of
+    # each of its four manifests from source, the bleuart and pair ones with board's
+    # (MediumBoot.machine).
+    def self.machine(platform, source:, board:)
+      MediumBoot.machine(platform, manifests: [manifest(source, platform: platform), app_manifest(source, platform: platform),
+                                               bleuart_manifest(source, platform: platform, board: board),
+                                               pair_manifest(source, platform: platform, board: board)])
+    end
+
     # The suite's manifest from the development manifest's text, source, on platform: the
     # cells' medium manifest (medium) with the echo domain's rows (ECHO_ROWS), and room
     # for the echo domain: one more domain in max_domains, a configured one, which takes no
@@ -837,7 +846,7 @@ module Erx
         board = Platform.load(root: @root, name: BLEUART_PLATFORM).manifest_source(@root)
         @bleuart_manifest = BtDomain.bleuart_manifest(platform.manifest_source(@root), platform: platform, board: board)
         @pair_manifest = BtDomain.pair_manifest(platform.manifest_source(@root), platform: platform, board: board)
-        @machine = MediumBoot.machine(platform, manifests: [@manifest, @app_manifest, @bleuart_manifest, @pair_manifest])
+        @machine = BtDomain.machine(platform, source: platform.manifest_source(@root), board: board)
       end
 
       # The cells' names: the echo domain's, the app cell's, the bleuart cell's, then the

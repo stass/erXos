@@ -287,6 +287,10 @@ module Erx
       { name: 'nic-device-tree', pattern: /\A#{Regexp.escape(line)}\r*\n\z/n, seconds: SHELL_SECONDS }.freeze
     end
 
+    # The machine the suite boots on: the medium one, grown to hold the root_memory of
+    # source's manifest (MediumBoot.machine).
+    def machine(platform, source) = MediumBoot.machine(platform, manifests: [manifest(source)])
+
     # The development manifest source with ntpd's session (NTPD), for which root_memory
     # grows by its principal's memory (Manifest::Edit.rooted) and max_domains by its session, the storage and
     # network domains' connections quotas each by ntpd's session's home and net
@@ -641,7 +645,7 @@ module Erx
         @notes = []
         @measurements = []
         @manifest = NetDevice.manifest(platform.manifest_source(@root))
-        @machine = MediumBoot.machine(platform, manifests: [@manifest])
+        @machine = NetDevice.machine(platform, platform.manifest_source(@root))
       end
 
       # Boots the development image, its network row on BeamAsm (manifest), with a network
