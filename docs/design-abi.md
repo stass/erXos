@@ -2252,8 +2252,9 @@ image's format.
 | `runtime_limits NAME` | exactly the nine non-name, non-reserved fields of the packed runtime-limits record, each an integer |
 | `limits NAME` | its packed scalar fields except name, reserved and runtime index; `grant` share reference; `spaces` share reference or `none`; `runtime_limits` runtime-limits reference; `flags` flag list |
 | `lane_class NAME` | `lane` integer |
-| `domain NAME` | `principal`, `limits` references; `kind service\|secret`; `flags` flag list; `runtime`, `release` artifact references; `restarts`, `restart_period_s` integers; `args`, `env` vectors |
-| `session PRINCIPAL` | the session template of the principal its name names, so a principal has one; `limits` reference; `runtime`, `release` artifact references; `args`, `env` vectors |
+| `domain NAME` | `principal`, `limits` references; `kind service\|secret`; `flags` flag list; `release` artifact reference; `restarts`, `restart_period_s` integers; `args`, `env` vectors |
+| `session PRINCIPAL` | the session template of the principal its name names, so a principal has one; `limits` reference; `release` artifact reference; `args`, `env` vectors |
+| `jit DOMAIN RESIDUAL` | a configured domain reference and a tracker item id on the declaration line; no properties ([design-system.md](design-system.md#the-manifest), property 21) |
 | `unit NAME` | `placement` string naming a complete checked platform unit; `holder` domain reference or `system` |
 | `window NAME` | `holder` domain reference; `device` checked platform-device string; `role` declared role name; `partition` integer; `image` image reference or `none`; `drive` integer |
 | `service NAME` | `server` domain reference or `system`; `interface` qualified ABI service name; optional `rights` ceiling, one role `parts`, `homes` or `packages`, `confined`, `mount` path; repeated `grant WHO [RIGHTS] [at PATH] [KEY VALUE]...` and `offer WHO [RIGHTS] [KEY VALUE]...` lines, each quantity its interface's `quantity` line when absent ([design-grants.md](design-grants.md#the-relation-stated-at-the-service)) |

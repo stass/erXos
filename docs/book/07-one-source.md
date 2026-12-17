@@ -7,8 +7,7 @@
 > **Designed**: the ABI file declaring every kernel call (it declares
 > one); budgets that refuse a charge at run time; per-domain CPU
 > limits; the ADMA2 descriptor form for the SD controller; the grant
-> rules as a Strata program; each board's `jit` lines, its one list
-> of the domains that make code.
+> rules as a Strata program.
 
 **Background needed.** [Chapter 6](06-construction.md) for "by
 construction" and chokepoint checks; [chapter 3](03-erlang.md) for
@@ -492,8 +491,7 @@ domains that make code: the check derives every domain's runtime
 image from them, BeamAsm for a domain a line names and the
 interpreter for every other, so no domain record names a runtime
 ([design-system.md, property
-21](../design-system.md#the-manifest)). The lines are **Designed**;
-the built manifests still name each domain's runtime in its record.
+21](../design-system.md#the-manifest)). The lines are **Built**.
 
 ### 7.7.1 The check
 
@@ -523,7 +521,7 @@ manifest](../design-system.md#the-manifest). Among them:
   run one, beside the sessions of an app that asks for it; a domain
   created on request runs the interpreter; and each line names a
   security residual that is open and so on the published list of
-  security limits (**Designed**);
+  security limits (**Built**);
 * the domains' boot order has no cycle.
 
 These are build-time checks. At run time no budget refuses a charge.

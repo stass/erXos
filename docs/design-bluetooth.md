@@ -697,8 +697,12 @@ service's accesses are `open` ([The console](#the-console)).
 
 The Bluetooth domain is a configured `service` domain of the manifest,
 named `bt` (node `bt@erxos`), of the principal that owns the machine's
-services, on the BeamAsm image, whose OpenSSL its Security Manager calls
-through OTP's `crypto` ([Stage 4](#stage-4-pairing-and-bonding)). It holds
+services. Its Security Manager calls OpenSSL through OTP's `crypto`
+([Stage 4](#stage-4-pairing-and-bonding)), which the interpreter image
+carries as the BeamAsm image does. It runs the interpreter image on
+QEMU virt and the BeamAsm image on the Raspberry Pi 4, whose `jit`
+line names it and cites `security_residual_bt_domain_makes_code`
+([design-system.md](design-system.md#the-manifest), property 21). It holds
 no device. Its release script, `bt`, ships `kernel`, `stdlib`, `erx`, `erx_files`,
 `crypto` and `erx_bt`, and starts `crypto`, which other releases only load, so that
 `erx_bt` starts before init's ready report: a release script may start an application

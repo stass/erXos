@@ -938,16 +938,16 @@ every installed app present, is the packaging design's
     domain among them, and, for an app's session, the one of the app
     template's two images its sealed declaration picks.
     The same `interpreter_runtime` is the entry deterministic mode puts
-    in place of every image but the system domain's. Which image is the
-    interpreter is the check's to prove, and the packer's derivation is
-    the one defense of it, as of every configured row's and session
-    template's derived entry: the domain library checks only that an
-    entry is a runtime image (`dom_check_files`) and takes
-    `ERX_SPACE_JIT` from that image's own flags, so it would plan a
-    request on `interpreter_runtime` even if that entry were the
-    BeamAsm image. Its readers bound-check every field, since the boot
+    in place of every image but the system domain's. The build alone
+    decides that this entry is the interpreter image, as it decides
+    every configured row's and session template's entry: the packer
+    derives it, and the domain library checks only that an entry is a
+    runtime image (`dom_check_files`) and takes `ERX_SPACE_JIT` from
+    that image's own flags, so it would plan a request on
+    `interpreter_runtime` even if that entry were the BeamAsm image.
+    The domain library bounds every entry it uses, since the boot
     image is untrusted until the boot validator has checked it, but
-    prove none of the check's properties again at boot
+    proves none of the check's properties again at boot
     ([Checking the configuration at boot](#alternatives-considered)).
 
     The packer does not read the tracker, so the residual's state is

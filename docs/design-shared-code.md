@@ -130,8 +130,9 @@ address (`liberx/backend/fiasco/task.ld`): the interpreter's,
 its board's `jit` lines do not name
 ([design-system.md](design-system.md#the-manifest), property 21), and
 BeamAsm's, `runtimes/jit` (`tools/lib/erx/production_image.rb`,
-`tools/lib/erx/native_root.rb`). Sessions and command domains run
-the interpreter's, except the session of an app that declares `runtime jit`. The system domain runs an interpreter ERTS too, but
+`tools/lib/erx/native_root.rb`). Sessions and requested domains,
+command domains among them, run the interpreter's, except the session
+of an app that declares `runtime jit`. The system domain runs an interpreter ERTS too, but
 linked with the root task's own code at the root's place
 (`liberx/backend/fiasco/root.ld`, `native_root.rb`), so its
 handlers are at other addresses than any domain's. Releases come from

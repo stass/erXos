@@ -1,0 +1,16 @@
+item(id: :jit_harnesses_ask_requests_for_beamasm, title: "harnesses that ask a requested domain for BeamAsm get the interpreter or a refusal", severity: :medium) {
+  body(text: """
+    Three development harnesses create BeamAsm domains on request, which property 21 of
+    design-system.md no longer allows: a request names no runtime and runs the manifest's
+    `interpreter_runtime`. The medium boot's `DlJit` and `DlJitExtra` cells
+    (`tools/lib/erx/medium_boot.rb`) and the G5 benchmark's jit flavour
+    (`tools/lib/erx/bench_g5.rb`) still ask a request for BeamAsm, which no request gets; and the native domain
+    guest plans requests on a native program, ERTS and BeamAsm that all run file
+    `interpreter_runtime`, 0 in its hand-built view. Each moves as design-system.md's open
+    question "How do the test harnesses that create BeamAsm domains on request get one?"
+    settles: a fixture app declaring `runtime jit` for the cells and the benchmark, and
+    configured rows of a view the guest builds.
+    """).
+  see(target: "docs/design-system.md#risks-and-open-questions").
+  tag(name: :bug).
+}

@@ -725,11 +725,10 @@ library starts each domain on the image its specification names under
 ([tracker item](../track/release/deterministic_mode_interpreter_rule.dl)); the manifests in `config/manifest/` choose the
 interpreter for every domain but the storage domain, the network
 domain and the Raspberry Pi 4's Bluetooth domain, which run BeamAsm
-([section 5.1.3](05-overview.md#513-runtime)). The built manifests
-still choose by a field of each domain's row; the `jit` lines, from
-which the check derives that field
-([section 7.7](07-one-source.md#77-the-system-manifest-the-machines-configuration-checked)),
-are **Designed**.
+([section 5.1.3](05-overview.md#513-runtime)). Each board names them
+in its `jit` lines, from which the check derives every domain's image
+([section 7.7](07-one-source.md#77-the-system-manifest-the-machines-configuration-checked));
+the lines are **Built**.
 
 The system domain interprets because it is the trusted base, and its
 image holds no JIT and no C++. OTP's own notes put BeamAsm at "anything from no difference to up to four times as
