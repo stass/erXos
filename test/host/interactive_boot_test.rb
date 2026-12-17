@@ -129,7 +129,8 @@ class InteractiveBootTest < Minitest::Test
     assert_equal Erx::InteractiveBoot::DIRECTORY, Erx::InteractiveBoot.image_directory(without_web: false)
     assert_equal 'build/production-image/site', Erx::InteractiveBoot.image_directory(without_web: true)
     # The website's image is packed for, and boots on, the RAM the website gives it.
-    assert_equal 256, Erx::InteractiveBoot.machine(platform: PLATFORM, without_web: true).memory_mib
+    assert_equal Erx::ProductionImage::Machine.site(PLATFORM).memory_mib,
+                 Erx::InteractiveBoot.machine(platform: PLATFORM, without_web: true).memory_mib
     # Any other is packed for, and boots on, the machine of the board's own manifest.
     assert_equal Erx::ProductionImage::Machine.development(PLATFORM), Erx::InteractiveBoot.machine(platform: PLATFORM, without_web: false)
   end
