@@ -1,18 +1,19 @@
-item(id: :bench_posix_applet_cells_deadline, title: "posix's applet cells cannot finish within the run's 300 s deadline on the Pi 4", severity: :medium) {
+item(id: :bench_posix_applet_cells_deadline, title: "posix's applet cells on the Pi 4: whether 1 warm-up and 20 samples fit the 900 s trial deadline", severity: :medium) {
   serves(criterion: "bench").
   body(text: """
-    At the board's current speed the `posix` run reaches `pipeline` after about 124 s of
-    same-CPU cells, and its 110 operations (10 warm-up, 100 samples, the expensive profile)
-    need about 27 minutes inside the bench, `untar`'s about 15 minutes at rc's speed (its
-    speed inside the bench is unmeasured), so `untar` and `mutex-handoff` never run and
-    the run's 300 s deadline (`PeerBench::RUN_DEADLINE_SECONDS`) always ends it. The rows
-    must still be measured, slow as they are. Two ways, for design-bench.md to choose: run
-    the applet cells as `erl`'s whole jobs run, 1 warm-up and 20 samples, the fewest that
-    give a median, which at today's estimates needs about 5.5 minutes for `pipeline` and 3
-    for `untar` at rc's speed, so a run deadline of about 900 s; or keep 110 operations,
-    which needs a run deadline of about 45 minutes. Whether a cell cut short by the deadline
-    reports `timed_out` with the samples it finished is bench_timed_out_run_discards_cells.
-    The records are ~/erxos-history/bench/2026-12-18-pipeline-probe/README.md and
+    At the board's speed the `posix` run reaches `pipeline` after about 124 s of same-CPU
+    cells, and at the expensive profile's 110 operations `pipeline` needed about 27 minutes
+    inside the bench and `untar` about 15 at rc's speed, so the run's 300 s deadline always
+    ended it. The declarations now give both cells a whole job's sizes, 1 warm-up and 20
+    samples on erXos and Linux alike, as design-bench.md states (`BenchSuite::WHOLE_JOB`,
+    taken by `NativeBench.profiles` and passed to `erx_peer_bench` by `PeerBench.flags`),
+    and a board run's deadline factor is 3 (`PeerBench::DEADLINE_FACTORS`), 900 s: about
+    770 s at the probe's figures (pipeline's 12 to 20 s an act is an estimate, untar's 8.4 s
+    was measured at rc), a trial budget, not a proven bound. Settled by a board walk of
+    `posix` on erXos that keeps every cell's span: every cell measured within 900 s, or
+    the factor re-derived from the spans. Linux's `posix` board record, taken at 100
+    samples for these cells, is re-run at the new sizes. The records are
+    ~/erxos-history/bench/2026-12-18-pipeline-probe/README.md and
     ~/erxos-history/bench/2026-12-18-board-rows/README.md.
     """).
   see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").

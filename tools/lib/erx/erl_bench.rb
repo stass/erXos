@@ -42,12 +42,6 @@ module Erx
   module ErlBench
     BOOT = 'erl'
     MODULES = %w[erx_bench_hist erx_erl_bench].freeze
-    # A whole job takes seconds, so its cells take their own sizes under the expensive
-    # profile: one warm-up act and twenty timed, the fewest a median takes; kv-fsync's act
-    # takes milliseconds and keeps the profile's own (docs/design-bench.md, "Seconds, not
-    # microseconds").
-    WORKLOAD = BenchRecord::Profile.new(name: 'expensive', warmup: 1, samples: 20, runs: 1)
-    OWN_SIZES = %w[kv-fsync].freeze
     # The generator's inputs by the guest's argument that names each, as file names.
     INPUTS = { archive: 'erx_net.tar', digests: 'erx_net.digests', rel: "#{BenchCorpus::START_RELEASE}.rel" }.freeze
     GUEST_PATH = '/test/erl'
@@ -67,14 +61,10 @@ module Erx
 
     module_function
 
-    # Each operation's sizes: WORKLOAD, or the landing profile for OWN_SIZES.
-    def profiles(benchmark)
-      NativeBench.profiles(benchmark).to_h { |name, profile| [name, OWN_SIZES.include?(name) ? profile : WORKLOAD] }
-    end
-
     # What a boot of benchmark asks: its erl cells at their sizes, on clock.
     def asked(benchmark, clock:)
-      wanted = BenchMeasurement::Wanted.new(benchmark: benchmark, cells: benchmark.landing.fetch(BOOT), profiles: profiles(benchmark))
+      wanted = BenchMeasurement::Wanted.new(benchmark: benchmark, cells: benchmark.landing.fetch(BOOT),
+                                            profiles: NativeBench.profiles(benchmark))
       BenchMeasurement::Asked.new(benchmarks: [wanted], clock: clock, pairs: [])
     end
 

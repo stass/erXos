@@ -1218,9 +1218,19 @@ QEMU's deadline for the `done` line is later still, by `NativeBench`'s
 margin (on Linux, after `/init`'s own backstop as well). The deadline
 is one fact, `PeerBench::RUN_DEADLINE_SECONDS` (300 s), times a factor
 that is a fact of the accelerator the run boots under, kept in one
-table beside it (`PeerBench::DEADLINE_FACTORS`): 1 under HVF and on a
-board (`native`), 3 under TCG, which translates every instruction and
-runs a `posix` run several times slower than HVF does. Every build of
+table beside it (`PeerBench::DEADLINE_FACTORS`): 1 under HVF; 3 under
+TCG, which translates every instruction and runs a `posix` run several
+times slower than HVF does; and 3 on a board (`native`), where erXos's
+`posix` run is the slowest honest run: it reaches its toybox cells
+about 124 s in, and of the 22 acts of each of its toybox cells (the
+probe, the warm-up and 20 samples) `pipeline`'s take an estimated 20 s
+inside the bench and `untar`'s 8.4 s plus 0.8 s of undo as measured at
+rc, unmeasured inside the bench: about 770 s in all, against 900 s.
+That factor is a trial budget from one probe's figures, not a proven
+bound; the first board record that keeps every cell's span settles it.
+It is the accelerator's, so every board run is given it, and a stalled
+board run of any benchmark takes 900 s to end. The base itself stays
+300 s, the bound TCG's factor also multiplies. Every build of
 the program and every checkpoint on its `done` line derives its
 deadline from the two (`PeerBench.run_deadline`), so a build is for one
 accelerator: erXos's `posix` image is built for the accelerator of the
@@ -4192,7 +4202,12 @@ enters the record. Each requirement follows:
   each declaration sets its own sizes under the `expensive` profile, as
   `storm`'s does: one warm-up act, then twenty timed, the fewest a median
   takes, in both forms. `kv-fsync`, whose act takes milliseconds, keeps
-  `expensive`'s own sizes, and `wire.httpd` is a rate cell.
+  `expensive`'s own sizes, and `wire.httpd` is a rate cell. The
+  declaration is the sizes' one source (`BenchSuite::WHOLE_JOB`), for
+  the program layer's `pipeline` and `untar` too: every boot's asked
+  cells take them from it (`NativeBench.profiles`), and
+  `erx_peer_bench` is built with them, named after the operation
+  (`PeerBench.flags`).
 
 #### The rows
 

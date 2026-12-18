@@ -20,9 +20,6 @@ module Erx
     BENCHMARK = 'wire'
     BOOT = 'wire'
     MODULES = %w[erx_bench_hist erx_wire_bench].freeze
-    # The streams' sizes, the Erlang rows' own (ErlBench::WORKLOAD); httpd keeps the rate
-    # profile's windows.
-    WORKLOAD = ErlBench::WORKLOAD
     # The board's wired interface, the GENET's first unit (docs/design-network-stack.md).
     INTERFACE = 'genet0'
     INPUTS = { block: 'wire.block', body: 'wire.body' }.freeze
@@ -50,14 +47,10 @@ module Erx
       Wrk.new(path: real, sha256: Digest::SHA256.file(real).hexdigest)
     end
 
-    # Each operation's sizes: WORKLOAD for the streams, the landing profile for httpd.
-    def profiles(benchmark)
-      NativeBench.profiles(benchmark).to_h { |name, profile| [name, profile.name == 'rate' ? profile : WORKLOAD] }
-    end
-
     # What a boot of benchmark asks: its wire cells at their sizes, on clock.
     def asked(benchmark, clock:)
-      wanted = BenchMeasurement::Wanted.new(benchmark: benchmark, cells: benchmark.landing.fetch(BOOT), profiles: profiles(benchmark))
+      wanted = BenchMeasurement::Wanted.new(benchmark: benchmark, cells: benchmark.landing.fetch(BOOT),
+                                            profiles: NativeBench.profiles(benchmark))
       BenchMeasurement::Asked.new(benchmarks: [wanted], clock: clock, pairs: [])
     end
 

@@ -279,7 +279,7 @@ class SystemBenchTest < Minitest::Test
 
   # The typed set's accelerator is one fact (docs/design-bench.md, "The program rows'
   # tests", the row for the typed set under QEMU): it chooses both the program's compiled run deadline and the laid run's
-  # deadline, so a TCG walk gets TCG's factor on both and the board's walk the native one.
+  # deadline, so an HVF walk gets HVF's factor on both and the board's walk the native one.
   def test_the_typed_sets_accelerator_sets_both_run_deadlines
     platform = Erx::Platform.load(root: File.expand_path('../..', __dir__), name: 'raspi4b')
     flags = {}
@@ -290,11 +290,11 @@ class SystemBenchTest < Minitest::Test
     laid = fiasco_builds([]) do
       replaced(Erx::PosixBench, :build, build) do
         replaced(Erx::BootPartition, :lay_out_set, ->(**) { :set }) do
-          %w[native tcg].to_h { |accel| [accel, typed_set(platform).call('posix', accel: accel)] }
+          %w[hvf native].to_h { |accel| [accel, typed_set(platform).call('posix', accel: accel)] }
         end
       end
     end
-    assert_equal [300, 900], laid.values_at('native', 'tcg').map(&:deadline_seconds)
+    assert_equal [300, 900], laid.values_at('hvf', 'native').map(&:deadline_seconds)
     laid.each { |accel, set| assert_includes flags.fetch(accel), "-DERX_PEER_RUN_DEADLINE_S=#{set.deadline_seconds}u" }
   end
 
@@ -368,7 +368,7 @@ def test_the_typed_erlang_runs_type_their_modules_main_and_carry_their_plan
   assert_equal %w[stream-in stream-out httpd httpd], asked.benchmarks.first.cells.map(&:operation)
   assert_equal Erx::WireBench::RUN_SECONDS, Erx::SystemBench.typed_deadline("wire", accel: "native")
   assert_equal Erx::ErlBench::RUN_SECONDS, Erx::SystemBench.typed_deadline("erl", accel: "native")
-  assert_equal 300, Erx::SystemBench.typed_deadline("posix", accel: "native")
+  assert_equal 900, Erx::SystemBench.typed_deadline("posix", accel: "native")
   guests = planned("wire")
   assert_equal 1, guests.size
   assert_match(/\A\{erx_wire_bench,#\{.*interface => "genet0".*stream_port => 8780,.*window_ms => 1000.*\}\}\z/m, guests.first)

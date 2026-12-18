@@ -14,7 +14,7 @@ operation = Erx::BenchSuite::Operation
 cell = Erx::BenchSuite::LandingCell
 Erx::BenchSuite.declare_benchmark(
   operations: [
-    operation.new(name: 'node', profile: 'expensive',
+    operation.new(name: 'node', profile: 'expensive', sizes: Erx::BenchSuite::WHOLE_JOB,
                   result: 'the runtime reports ready once its boot script has started kernel and stdlib, and stops',
                   counterparts: { 'linux' => 'stock OTP 29.1.2: erlexec started by open_port, timed to the ready line ' \
                                              'its -eval prints after the boot script' })

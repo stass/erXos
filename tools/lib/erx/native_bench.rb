@@ -214,9 +214,13 @@ module Erx
        "-DERX_BENCH_RATE_WARMUP_MS=#{rate.warmup}u"].freeze
     end
 
-    # The profile each operation of benchmark ran at, in its landing form.
+    # The profile each operation of benchmark runs at, in its landing form: the profile's
+    # landing sizes, or the operation's own where its declaration sets them.
     def profiles(benchmark)
-      benchmark.operations.transform_values { |operation| LANDING_PROFILES.fetch(operation.profile, nil) }.compact
+      benchmark.operations.transform_values do |operation|
+        landing = LANDING_PROFILES.fetch(operation.profile, nil)
+        operation.sizes ? landing.with(**operation.sizes.to_h) : landing
+      end.compact
     end
 
     # What a landing boot asks of benchmark: cells, its cells in boot unless given, at

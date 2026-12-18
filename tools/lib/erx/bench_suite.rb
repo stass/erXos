@@ -23,6 +23,18 @@ module Erx
     # An operation's act: the same on every system, or the nearest counterpart and what differs.
     ACT = /\A(?:same act|nearest counterpart: [a-z][ -~]{0,239})\z/
 
+    # An operation's own sizes: the acts it makes untimed first, then the samples it times.
+    Sizes = Data.define(:warmup, :samples) do
+      def initialize(warmup:, samples:)
+        BenchRecord.check(warmup.is_a?(Integer) && warmup >= 0 && samples.is_a?(Integer) && samples.positive?,
+                          'sizes are not a warm-up count and a positive sample count')
+        super
+      end
+    end
+    # A whole job's: its act takes seconds, so one warm-up act and twenty timed, the fewest a
+    # median takes (docs/design-bench.md, "Seconds, not microseconds").
+    WHOLE_JOB = Sizes.new(warmup: 1, samples: 20)
+
     # An operation: an exact act with a start and an end on one clock, the profile it is
     # sampled by, and what a correct result of the act is. A handshake (one thread acts,
     # another answers before the first acts again) cannot be batched, so it is exempt
@@ -34,9 +46,12 @@ module Erx
     # not asked for the operation (docs/design-bench.md, "Counterparts"). act, which an
     # operation of the program layer must give, says whether every system does the same
     # work for the call, "same act", or what differs, "nearest counterpart: ...", and the
-    # program table prints it (docs/design-bench.md, "Fairness").
-    Operation = Data.define(:name, :profile, :result, :handshake, :sweep, :counterparts, :act) do
-      def initialize(name:, profile:, result:, handshake: false, sweep: true, counterparts: {}, act: nil)
+    # program table prints it (docs/design-bench.md, "Fairness"). sizes, which an
+    # expensive operation whose act takes seconds sets, are the operation's own in place of
+    # the profile's landing sizes, the one source of them for every boot and system
+    # (docs/design-bench.md, "Seconds, not microseconds").
+    Operation = Data.define(:name, :profile, :result, :handshake, :sweep, :counterparts, :act, :sizes) do
+      def initialize(name:, profile:, result:, handshake: false, sweep: true, counterparts: {}, act: nil, sizes: nil)
         BenchRecord.check(name.is_a?(String) && BenchRecord::NAME.match?(name), 'operation is not a plain name')
         BenchRecord.check(BenchRecord::PROFILES.include?(profile), 'profile is not one of the profiles')
         BenchRecord.check(result.is_a?(String) && !result.empty?, "#{name} does not say what a correct result is")
@@ -47,8 +62,10 @@ module Erx
                           counterparts.all? { |system, line| OTHER_SYSTEMS.include?(system) && COUNTERPART.match?(line) },
                           "#{name}'s counterparts are not other systems' lines in plain words")
         BenchRecord.check(act.nil? || ACT.match?(act), "#{name}'s act is neither same act nor a nearest counterpart's line")
+        BenchRecord.check(sizes.nil? || (sizes.is_a?(Sizes) && profile == 'expensive'),
+                          "#{name}'s own sizes are not sizes under the expensive profile")
         super(name: name, profile: profile, result: result, handshake: handshake, sweep: sweep,
-              counterparts: counterparts.freeze, act: act)
+              counterparts: counterparts.freeze, act: act, sizes: sizes)
       end
     end
 

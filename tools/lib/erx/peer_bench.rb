@@ -33,8 +33,13 @@ module Erx
     RUN_DEADLINE_SECONDS = 300
     # How many times RUN_DEADLINE_SECONDS a run is given under each accelerator: TCG
     # translates every instruction, so a run that takes most of the base deadline under
-    # HVF takes about three times as long under TCG. 'native' is a board.
-    DEADLINE_FACTORS = { 'native' => 1, 'hvf' => 1, 'tcg' => 3 }.freeze
+    # HVF takes about three times as long under TCG. 'native' is a board, where erXos's
+    # posix run reaches its applet cells about 124 s in, and of their 22 acts each (probe,
+    # warm-up, samples) pipeline's take an estimated 20 s inside the bench and untar's 8.4 s
+    # plus 0.8 s of undo as measured at rc, unmeasured inside the bench: about 770 s, so
+    # 900 s, a trial budget rather than a proven bound, which every board run is given
+    # (docs/design-bench.md, "The program's deadline").
+    DEADLINE_FACTORS = { 'native' => 3, 'hvf' => 1, 'tcg' => 3 }.freeze
 
     module_function
 
@@ -64,12 +69,13 @@ module Erx
     end
 
     # The -D flags of the source's build for runs of benchmark under accel: the landing
-    # profiles' sizes and the xdomain cells' parameters, as their declarations give them,
-    # the run's deadline, the shape of the corpus the posix workloads read, and where the
-    # image puts the bench's toybox, toybox.
+    # profiles' sizes, the operations' own and the xdomain cells' parameters, as their
+    # declarations give them, the run's deadline, the shape of the corpus the posix
+    # workloads read, and where the image puts the bench's toybox, toybox.
     def flags(accel:, benchmark:, toybox: BenchToybox::PATH)
       bytes, encoded = xdomain_parameters.values_at('bytes', 'encoded')
-      [*NativeBench.profile_flags, "-DERX_PEER_XDOMAIN_BYTES=#{bytes}u", "-DERX_PEER_XDOMAIN_ENCODED=#{encoded}u",
+      [*NativeBench.profile_flags, *own_size_flags, "-DERX_PEER_XDOMAIN_BYTES=#{bytes}u",
+       "-DERX_PEER_XDOMAIN_ENCODED=#{encoded}u",
        "-DERX_PEER_RUN_DEADLINE_S=#{run_deadline(accel, benchmark: benchmark)}u", *BenchCorpus.flags,
        *BenchToybox.flags(toybox)].freeze
     end
@@ -114,6 +120,19 @@ module Erx
       cells.first
     end
 
-    private_class_method :xdomain_parameters, :rate_plans_seconds
+    # The own sizes of each operation of the program's benchmarks that declares them, named
+    # after the operation (pipeline's as ERX_PEER_PIPELINE_WARMUP and _SAMPLES), which its
+    # cell names (OWN_SIZES), and the most samples any of them takes, which the program's
+    # sample buffer holds.
+    def own_size_flags
+      sized = BOOTS.keys.flat_map { |name| BenchSuite.benchmark(name).operations.values }.select(&:sizes).uniq
+      flags = sized.flat_map do |operation|
+        macro = "ERX_PEER_#{operation.name.upcase.tr('-', '_')}"
+        ["-D#{macro}_WARMUP=#{operation.sizes.warmup}u", "-D#{macro}_SAMPLES=#{operation.sizes.samples}u"]
+      end
+      [*flags, "-DERX_PEER_OWN_SAMPLES_MOST=#{sized.map { |operation| operation.sizes.samples }.max || 0}u"]
+    end
+
+    private_class_method :xdomain_parameters, :rate_plans_seconds, :own_size_flags
   end
 end

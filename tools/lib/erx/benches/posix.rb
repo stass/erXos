@@ -14,7 +14,8 @@ require_relative '../bench_suite'
 # pipe rows, and stat and tcp-stream, whose first untimed calls show the probe answering
 # unsupported where erXos has no call yet (tcp-stream's socket, the iperf-shaped stream).
 # The command set pipeline and untar run, and spawn-wait's true: toybox's applets on every
-# system, so the same code is compared (docs/design-bench.md, "Whole workloads").
+# system, so the same code is compared (docs/design-bench.md, "Whole workloads"). pipeline and
+# untar take seconds an act, so they take a whole job's sizes, on erXos and Linux alike.
 commands = 'toybox'
 operation = Erx::BenchSuite::Operation
 cell = Erx::BenchSuite::LandingCell
@@ -106,10 +107,10 @@ Erx::BenchSuite.declare_benchmark(
     operation.new(name: 'spawn-wait', profile: 'expensive', act: same,
                   counterparts: on.call("musl's posix_spawn and waitpid", genode_spawn),
                   result: "waitpid returns the child's id and its status: 7 for the program itself, 0 for true"),
-    operation.new(name: 'pipeline', profile: 'expensive', act: same,
+    operation.new(name: 'pipeline', profile: 'expensive', sizes: Erx::BenchSuite::WHOLE_JOB, act: same,
                   counterparts: on.call("the same applets, spawned by musl's posix_spawn", genode_spawn),
                   result: "find's names to xargs grep -l and those to wc -l; the count equals the corpus generator's"),
-    operation.new(name: 'untar', profile: 'expensive', act: same,
+    operation.new(name: 'untar', profile: 'expensive', sizes: Erx::BenchSuite::WHOLE_JOB, act: same,
                   counterparts: on.call("the same applets, spawned by musl's posix_spawn", genode_spawn),
                   result: "tar xf of the corpus's archive into a fresh directory; every file's bytes equal the tree's")
   ],

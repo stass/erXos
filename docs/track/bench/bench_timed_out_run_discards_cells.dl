@@ -17,5 +17,6 @@ item(id: :bench_timed_out_run_discards_cells, title: "a typed board run that rea
     keeps runs judged whole.
     """).
   see(target: "docs/design-bench.md#the-program-rows-on-the-board").
+  closed(as: :dropped, note: "whole-run judging is kept and neither way is built (advisors agreed, 2026-12-18): a 30-60x slower cell is a result to measure with fewer, predetermined samples (bench_posix_applet_cells_deadline), never a deadline-cut prefix relabelled as a measurement; the CLOCK line early needs its after-cell calibration reordered or the protocol changed, beside the walk boundary and judging changes, and does not make slow cells finish; a per-cell deadline adds cancellation, child cleanup and safe continuation, cannot interrupt a blocked operation by checking time between operations, and its status would be partial, not timed_out, which carries no summary").
   see(target: "docs/track/bench/bench_board_posix_pipeline_slow.dl").
 }

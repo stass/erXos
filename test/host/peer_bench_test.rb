@@ -82,7 +82,7 @@ class PeerBenchTest < Minitest::Test
   # benchmark the build is for.
   def test_the_run_deadline_follows_the_accelerator
     base = Erx::PeerBench::RUN_DEADLINE_SECONDS
-    assert_equal [base, base, 3 * base], %w[native hvf tcg].map { |accel| Erx::PeerBench.run_deadline(accel, benchmark: 'posix') }
+    assert_equal [3 * base, base, 3 * base], %w[native hvf tcg].map { |accel| Erx::PeerBench.run_deadline(accel, benchmark: 'posix') }
     assert_includes Erx::PeerBench.flags(accel: 'tcg', benchmark: 'posix'), "-DERX_PEER_RUN_DEADLINE_S=#{3 * base}u"
     assert_includes Erx::PeerBench.flags(accel: 'hvf', benchmark: 'posix'), "-DERX_PEER_RUN_DEADLINE_S=#{base}u"
     assert_raises(Erx::Error) { Erx::PeerBench.run_deadline('kvm', benchmark: 'posix') }
@@ -121,6 +121,23 @@ class PeerBenchTest < Minitest::Test
     assert_equal [[0, 3]], Erx::PeerBench.asked('posix', cpus: 4, clock: 'counter').pairs
     assert_empty Erx::PeerBench.asked('posix', cpus: 1, clock: 'counter').pairs
     assert_includes Erx::PeerBench.flags(accel: 'hvf', benchmark: 'posix'), '-DERX_BENCH_EXPENSIVE_SAMPLES=100u'
+  end
+
+  # pipeline and untar take seconds an act, so their declarations give them one warm-up
+  # act and twenty timed under the expensive profile (docs/design-bench.md, "Whole
+  # workloads"), on erXos and on Linux alike: a posix run asks those sizes of both forms,
+  # whose records read its lines (PeerBench.asked), and the program both build is
+  # compiled with them; the other expensive cells keep the profile's own.
+  def test_the_applet_cells_run_one_warm_up_and_twenty_samples
+    sizes = ->(profile) { [profile.warmup, profile.samples] }
+    profiles = Erx::PeerBench.asked('posix', cpus: 4, clock: 'counter').benchmarks.first.profiles
+    flags = Erx::PeerBench.flags(accel: 'native', benchmark: 'posix')
+    %w[pipeline untar].each do |name|
+      assert_equal ['expensive', 1, 20], [profiles.fetch(name).name, *sizes.call(profiles.fetch(name))], name
+      assert_includes flags, "-DERX_PEER_#{name.upcase}_WARMUP=1u"
+      assert_includes flags, "-DERX_PEER_#{name.upcase}_SAMPLES=20u"
+    end
+    assert_equal [10, 100], sizes.call(profiles.fetch('spawn-wait'))
   end
 
   # Linux's guest boots posix with the count after the kernel's arguments, a /tmp for its

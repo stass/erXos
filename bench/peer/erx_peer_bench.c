@@ -104,8 +104,9 @@
 #if !defined(ERX_BENCH_FAST_WARMUP) || !defined(ERX_BENCH_FAST_SAMPLES) || !defined(ERX_BENCH_PERIODIC_SAMPLES) || \
     !defined(ERX_BENCH_SUSTAINED_SAMPLES) || !defined(ERX_BENCH_SUSTAINED_WARMUP_MS) ||                              \
     !defined(ERX_BENCH_EXPENSIVE_WARMUP) || !defined(ERX_BENCH_EXPENSIVE_SAMPLES) ||                                 \
-    !defined(ERX_PEER_XDOMAIN_BYTES) || !defined(ERX_PEER_XDOMAIN_ENCODED) || !defined(ERX_PEER_RUN_DEADLINE_S)
-#error "the build passes the landing profiles' sizes, the xdomain cells' parameters and the run's deadline"
+    !defined(ERX_PEER_XDOMAIN_BYTES) || !defined(ERX_PEER_XDOMAIN_ENCODED) || !defined(ERX_PEER_RUN_DEADLINE_S) ||   \
+    !defined(ERX_PEER_OWN_SAMPLES_MOST)
+#error "the build passes the landing profiles' sizes, the operations' own sizes, the xdomain cells' parameters and the run's deadline"
 #endif
 
 #define READ_PAIRS	10000u
@@ -165,7 +166,8 @@ _Static_assert(PIECE_BYTES > sizeof(MORE) - 1 && PIECE_BYTES <= LINE_BYTES,
 #define WRONG_RESULT	"wrong result"
 #define MOST_SAMPLES_2(a, b)	((a) > (b) ? (a) : (b))
 #define MOST_SAMPLES	\
-	MOST_SAMPLES_2(MOST_SAMPLES_2(ERX_BENCH_FAST_SAMPLES, ERX_BENCH_PERIODIC_SAMPLES), ERX_BENCH_EXPENSIVE_SAMPLES)
+	MOST_SAMPLES_2(MOST_SAMPLES_2(ERX_BENCH_FAST_SAMPLES, ERX_BENCH_PERIODIC_SAMPLES), \
+	    MOST_SAMPLES_2(ERX_BENCH_EXPENSIVE_SAMPLES, ERX_PEER_OWN_SAMPLES_MOST))
 
 /* The run's clock: its name as the lines give it, its frequency and its read. */
 static const char *clock_name;
@@ -619,8 +621,8 @@ across_cell(erx_bench_cell_t cell, size_t (*sample)(erx_bench_cell_t *cell))
  * operations timed back to back and undone untimed. Every run starts with the probe, the
  * operation made once untimed; then a fast run times ERX_BENCH_FAST_WARMUP batches of one
  * and ERX_BENCH_FAST_SAMPLES batches of the size the warm-up's median asks, a sample a
- * batch's mean, and an expensive run ERX_BENCH_EXPENSIVE_WARMUP operations and then
- * ERX_BENCH_EXPENSIVE_SAMPLES, each timed alone. A run's reason is NULL exactly when it
+ * batch's mean, and an expensive run its cell's sizes' warm-up operations and then their
+ * samples, each timed alone. A run's reason is NULL exactly when it
  * measured. A fast run keeps its total, the ticks its timed batches spanned before any is
  * divided, so the host derives a mean finer than a tick (docs/design-bench.md, "Short
  * operations").
@@ -630,6 +632,21 @@ typedef struct {
 	bool (*act)(uint64_t at);
 	bool (*undo)(uint64_t at);
 } peer_op_t;
+
+/*
+ * An expensive cell's sizes: the operations it times untimed first, then the samples. A
+ * cell runs the expensive profile's landing sizes (EXPENSIVE), or its operation's own
+ * where the operation's declaration sets them, which the build passes named after the
+ * operation (OWN_SIZES; PeerBench.flags); none of them exceeds MOST_SAMPLES.
+ */
+typedef struct {
+	uint32_t warmup;
+	uint32_t samples;
+} peer_sizes_t;
+
+static const peer_sizes_t expensive_sizes = { ERX_BENCH_EXPENSIVE_WARMUP, ERX_BENCH_EXPENSIVE_SAMPLES };
+#define EXPENSIVE	.sizes = &expensive_sizes
+#define OWN_SIZES(NAME)	.sizes = &(const peer_sizes_t){ ERX_PEER_##NAME##_WARMUP, ERX_PEER_##NAME##_SAMPLES }
 
 typedef struct {
 	uint64_t batch;
@@ -762,17 +779,17 @@ fast_run(const peer_op_t *op)
 }
 
 static peer_run_t
-expensive_run(const peer_op_t *op)
+expensive_run(const peer_op_t *op, const peer_sizes_t *sizes)
 {
 	peer_run_t run = probe(op);
 	uint64_t ticks;
 
 	if (run.reason != NULL)
 		return (run);
-	for (uint32_t warm = 0; warm < ERX_BENCH_EXPENSIVE_WARMUP; warm++)
+	for (uint32_t warm = 0; warm < sizes->warmup; warm++)
 		if (!batch_run(op, 1, &ticks))
 			return (run_wrong(run));
-	for (; run.taken < ERX_BENCH_EXPENSIVE_SAMPLES; run.taken++) {
+	for (; run.taken < sizes->samples; run.taken++) {
 		if (!batch_run(op, 1, &ticks))
 			return (run_wrong(run));
 		samples[run.taken] = ticks;
@@ -1737,9 +1754,9 @@ static uint8_t part_back[PART_BYTES];
 
 /*
  * One cell: its name, conditions and parameters as the declaration gives them, its
- * profile, whether it times a peer thread beside the main one (whose placement means
- * something only where both are pinned), its operation, and its untimed set-up, end and
- * check after the loop, each optional. The numeric parameters reach the acts through
+ * sizes (NULL for a fast cell), whether it times a peer thread beside the main one (whose
+ * placement means something only where both are pinned), its operation, and its untimed
+ * set-up, end and check after the loop, each optional. The numeric parameters reach the acts through
  * posix (posix_load).
  */
 typedef struct {
@@ -1747,7 +1764,7 @@ typedef struct {
 	const char *placement;
 	const erx_bench_param_t *params;
 	size_t nparams;
-	bool expensive;
+	const peer_sizes_t *sizes;
 	bool peer;
 	peer_op_t op;
 	bool (*begin)(void);
@@ -3406,11 +3423,11 @@ static const posix_cell_t posix_cells[] = {
 	  .end = file_end, .check = write_check },
 	{ "write", "same-cpu", PARAMS(BYTES(65536)), .op = { nothing, pwrite_first, nothing }, .begin = write_begin,
 	  .end = file_end, .check = write_check },
-	{ "read-seq", "same-cpu", PARAMS(BYTES(BIG_BYTES)), .expensive = true, .op = { nothing, read_through, nothing },
+	{ "read-seq", "same-cpu", PARAMS(BYTES(BIG_BYTES)), EXPENSIVE, .op = { nothing, read_through, nothing },
 	  .begin = big_read_begin, .end = file_end },
-	{ "write-seq", "same-cpu", PARAMS(BYTES(BIG_BYTES)), .expensive = true,
+	{ "write-seq", "same-cpu", PARAMS(BYTES(BIG_BYTES)), EXPENSIVE,
 	  .op = { nothing, write_through, nothing }, .begin = big_write_begin, .end = file_end },
-	{ "copy", "same-cpu", PARAMS(BYTES(BIG_BYTES)), .expensive = true, .op = { nothing, copy_through, nothing },
+	{ "copy", "same-cpu", PARAMS(BYTES(BIG_BYTES)), EXPENSIVE, .op = { nothing, copy_through, nothing },
 	  .begin = copy_begin, .check = copy_check },
 	{ "pipe-rtt", "same-cpu", PARAMS(PEER_THREAD, BYTES(1)), .op = { nothing, round_trip, nothing },
 	  .peer = true, .begin = rtt_begin, .end = pipes_end },
@@ -3422,18 +3439,18 @@ static const posix_cell_t posix_cells[] = {
 	  .peer = true, .begin = rtt_begin, .end = pipes_end },
 	{ "poll-rtt", "same-cpu", PARAMS(PEER_THREAD, BYTES(1)), .op = { nothing, round_trip, nothing },
 	  .peer = true, .begin = poll_begin, .end = pipes_end },
-	{ "pipe-stream", "same-cpu", PARAMS(PEER_THREAD, BYTES(STREAM_BYTES)), .expensive = true,
+	{ "pipe-stream", "same-cpu", PARAMS(PEER_THREAD, BYTES(STREAM_BYTES)), EXPENSIVE,
 	  .op = { nothing, stream_one, nothing }, .peer = true, .begin = stream_begin, .end = pipes_end },
 	{ "cond-pingpong", "same-cpu", .op = { nothing, pingpong_turn, nothing },
 	  .peer = true, .begin = pingpong_begin, .end = pingpong_end },
 	{ "poll-rtt", "cross-cpu", PARAMS(PEER_THREAD, BYTES(1)), .op = { nothing, round_trip, nothing },
 	  .peer = true, .begin = poll_begin, .end = pipes_end },
-	{ "pipe-stream", "cross-cpu", PARAMS(PEER_THREAD, BYTES(STREAM_BYTES)), .expensive = true,
+	{ "pipe-stream", "cross-cpu", PARAMS(PEER_THREAD, BYTES(STREAM_BYTES)), EXPENSIVE,
 	  .op = { nothing, stream_one, nothing }, .peer = true, .begin = stream_begin, .end = pipes_end },
 	{ "cond-pingpong", "cross-cpu", .op = { nothing, pingpong_turn, nothing },
 	  .peer = true, .begin = pingpong_begin, .end = pingpong_end },
 	{ "thread-create-join", "same-cpu", .op = { nothing, create_join, nothing } },
-	{ "nanosleep", "same-cpu", PARAMS(NS(1000000)), .expensive = true,
+	{ "nanosleep", "same-cpu", PARAMS(NS(1000000)), EXPENSIVE,
 	  .op = { nothing, sleep_once, nothing } },
 	{ "mmap", "same-cpu", PARAMS(PAGES(1)), .op = { nothing, area_map, area_blank_unmap } },
 	{ "mmap", "same-cpu", PARAMS(PAGES(64)), .op = { nothing, area_map, area_blank_unmap } },
@@ -3441,10 +3458,10 @@ static const posix_cell_t posix_cells[] = {
 	{ "munmap", "same-cpu", PARAMS(PAGES(64)), .op = { area_map, munmap_act, unmapped } },
 	{ "touch", "same-cpu", PARAMS(PAGES(64)), .op = { touch_prepare, touch_page, touch_undo } },
 	{ "map-cycle", "same-cpu", PARAMS(PAGES(64)), .op = { nothing, map_cycle, nothing }, .check = cycle_check },
-	{ "spawn-wait", "same-cpu", PARAMS(PROGRAM("self")), .expensive = true, .op = { nothing, spawn_wait_self, nothing } },
-	{ "create-unlink", "same-cpu", .expensive = true, .op = { nothing, create_unlink, nothing }, .begin = dir_begin,
+	{ "spawn-wait", "same-cpu", PARAMS(PROGRAM("self")), EXPENSIVE, .op = { nothing, spawn_wait_self, nothing } },
+	{ "create-unlink", "same-cpu", EXPENSIVE, .op = { nothing, create_unlink, nothing }, .begin = dir_begin,
 	  .end = dir_end },
-	{ "readdir", "same-cpu", .expensive = true, .op = { nothing, read_dir, nothing }, .begin = listed_begin,
+	{ "readdir", "same-cpu", EXPENSIVE, .op = { nothing, read_dir, nothing }, .begin = listed_begin,
 	  .end = dir_end },
 	{ "ctx-ring", "same-cpu", PARAMS(PROCESSES(2), BYTES(0)), .op = { nothing, ring_round, nothing }, .peer = true,
 	  .begin = ring_begin, .end = ring_end },
@@ -3454,7 +3471,7 @@ static const posix_cell_t posix_cells[] = {
 	  .begin = ring_begin, .end = ring_end },
 	{ "ctx-ring", "same-cpu", PARAMS(PROCESSES(8), BYTES(16384)), .op = { nothing, ring_round, nothing }, .peer = true,
 	  .begin = ring_begin, .end = ring_end },
-	{ "tcp-stream", "same-cpu", PARAMS(BYTES(STREAM_BYTES)), .expensive = true, .op = { nothing, tcp_stream_one, nothing },
+	{ "tcp-stream", "same-cpu", PARAMS(BYTES(STREAM_BYTES)), EXPENSIVE, .op = { nothing, tcp_stream_one, nothing },
 	  .peer = true, .begin = tcp_stream_begin, .end = tcp_stream_end },
 };
 
@@ -3470,7 +3487,7 @@ posix_cell_run(const posix_cell_t *spec)
 
 	cell.params = spec->params;
 	cell.nparams = spec->nparams;
-	cell.raw = spec->expensive ? samples : NULL;
+	cell.raw = spec->sizes != NULL ? samples : NULL;
 	if (unpinned && spec->peer) {
 		cell.status = "unsupported";
 		cell.reason = UNPINNED;
@@ -3488,7 +3505,7 @@ posix_cell_run(const posix_cell_t *spec)
 	if (spec->begin != NULL && !spec->begin())
 		run = probe_refused();
 	else
-		run = spec->expensive ? expensive_run(&spec->op) : fast_run(&spec->op);
+		run = spec->sizes != NULL ? expensive_run(&spec->op, spec->sizes) : fast_run(&spec->op);
 	if (run.reason == NULL && posix.ns != 0)
 		sleep_less(&cell, &run);
 	run_print(cell, run, spec->check);
@@ -3505,12 +3522,12 @@ posix_cell_run(const posix_cell_t *spec)
 #define COMMANDS	{ .name = "commands", .text = "toybox" }
 
 static const posix_cell_t applet_cells[] = {
-	{ "spawn-wait", "same-cpu", PARAMS(PROGRAM("true")), .expensive = true,
+	{ "spawn-wait", "same-cpu", PARAMS(PROGRAM("true")), EXPENSIVE,
 	  .op = APPLET_OP(nothing, spawn_wait_true, nothing), .begin = toybox_begin },
-	{ "pipeline", "same-cpu", PARAMS(COMMANDS), .expensive = true, .op = APPLET_OP(nothing, pipeline_once, nothing),
-	  .begin = toybox_begin },
-	{ "untar", "same-cpu", PARAMS(COMMANDS), .expensive = true, .op = APPLET_OP(untar_prepare, untar_once, untar_undo),
-	  .begin = toybox_begin, .end = APPLET_END(untar_end) },
+	{ "pipeline", "same-cpu", PARAMS(COMMANDS), OWN_SIZES(PIPELINE),
+	  .op = APPLET_OP(nothing, pipeline_once, nothing), .begin = toybox_begin },
+	{ "untar", "same-cpu", PARAMS(COMMANDS), OWN_SIZES(UNTAR),
+	  .op = APPLET_OP(untar_prepare, untar_once, untar_undo), .begin = toybox_begin, .end = APPLET_END(untar_end) },
 };
 
 static void
