@@ -882,6 +882,9 @@ module Erx
       @observed.size == @checkpoints.size
     end
 
+    # The name of the checkpoint the transcript waits for, or nil once it is whole.
+    def pending = @checkpoints[@observed.size]&.fetch(:name)
+
     private
 
     # What one checkpoint types reaches the guest's console at once, ahead of whoever reads
@@ -1125,7 +1128,7 @@ module Erx
         report['link'] = session.value if session
         # A remote boot's log was judged on the remote host's clock, up to its last sample.
         matcher.drain(serial, elapsed: remote_run ? remote_run.guest_seconds.to_i : elapsed(guest_started))
-        raise Error, early_end_message(record.fetch('log')) unless matcher.done?
+        raise Error, early_end_message(record.fetch('log'), pending: matcher.pending) unless matcher.done?
         report['state'] = 'passed'
         report['elapsed_seconds'] = elapsed(started)
         reuse.hold(key: key, serial: serial, report: report) if key
@@ -1224,16 +1227,19 @@ module Erx
       nil
     end
 
-    # Why QEMU ended before the transcript was whole: a signal its log names, or an exit.
-    # Only the signal's and the sender's numbers reach the message. An unreadable log
-    # leaves the exit message, so the transcript failure is still the one reported.
-    def early_end_message(log)
+    # Why QEMU ended before the transcript was whole: a signal its log names, or an exit,
+    # and the checkpoint pending then, which tells a seeded fault that ends the machine in
+    # its own case from any other early end. Only the signal's and the sender's numbers
+    # reach the message. An unreadable log leaves the exit message, so the transcript
+    # failure is still the one reported.
+    def early_end_message(log, pending:)
       stopped = log_tail(log).scan(SIGNAL_STOP_LINE).last
-      return 'QEMU exited before completing its transcript' unless stopped
+      at = ", at checkpoint #{pending}"
+      return "QEMU exited before completing its transcript#{at}" unless stopped
 
       signal, pid = stopped
       sender = pid ? " from pid #{pid}" : ''
-      "QEMU was stopped by signal #{signal}#{sender} before completing its transcript"
+      "QEMU was stopped by signal #{signal}#{sender} before completing its transcript#{at}"
     end
 
     def log_tail(log)

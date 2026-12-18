@@ -601,6 +601,16 @@ class QemuTest < Minitest::Test
     assert_match(/before completing its transcript/, error.message)
   end
 
+  # A seeded fault that ends the machine is told from any other early end by the case it
+  # ended in, so the message names the checkpoint still pending.
+  def test_an_early_end_names_the_checkpoint_still_pending
+    points = [{ name: 'suite-first', pattern: /first\r?\n/n, seconds: 60 },
+              { name: 'suite-second', pattern: /second\r?\n/n, seconds: 60 }].freeze
+    qemu = Erx::Qemu.new(root: @directory, program: fake_guest(output: "first\r\n"))
+    error = assert_raises(Erx::Error) { qemu.run(platform: PLATFORM, accel: 'tcg', image: image, checkpoints: points) }
+    assert_equal 'QEMU exited before completing its transcript, at checkpoint suite-second', error.message
+  end
+  
   # QEMU exits 0 on SIGTERM and gtimeout passes that status on, so only QEMU's own line
   # tells a run stopped from outside from a guest that ended the machine.
   def test_qemu_stopped_by_a_signal_says_so
@@ -610,7 +620,7 @@ class QemuTest < Minitest::Test
                            program: fake_guest(output: boot_transcript(available: RAM, warning: ''), stderr: line))
       error = assert_raises(Erx::Error) { qemu.run(platform: PLATFORM, accel: 'tcg', image: image) }
       signal = line[/signal (\d+)/, 1]
-      assert_equal "QEMU was stopped by signal #{signal}#{sender} before completing its transcript", error.message
+      assert_match(/\AQEMU was stopped by signal #{signal}#{sender} before completing its transcript, at checkpoint \S+\z/, error.message)
     end
   end
 
