@@ -901,6 +901,20 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 			return (step);
 		code_write(42);
 		return (((uint32_t (*)(void))(uintptr_t)ALIAS_RW)() != 0 ? 61 : 62);
+	case MODE_WRITE_DROPPED: {
+		/* Committed read-write and written, then read-only: the second write faults. */
+		volatile uint64_t *const word = (volatile uint64_t *)(uintptr_t)DROPPED;
+		uint64_t reserved;
+
+		if (erx_vm_reserve(ERX_CAP_SELF, DROPPED, PAGE, ERX_VM_FIXED, &reserved) != ERX_OK ||
+		    erx_vm_commit(ERX_CAP_SELF, DROPPED, PAGE) != ERX_OK)
+			return (63);
+		*word = 1;
+		if (erx_space_protect(ERX_CAP_SELF, DROPPED, PAGE, ERX_PROT_R) != ERX_OK || *word != 1)
+			return (64);
+		*word = 2;
+		return (65);
+	}
 	case MODE_NO_JIT: {
 		uint64_t mem;
 

@@ -680,6 +680,8 @@ erx_fiasco_root_main(void)
 	case_ends("write_rx", ERX_SPACE_JIT, MODE_WRITE_RX, ERX_FIASCO_TASK_STATUS_FAULT);
 	say_address(ALIAS_RW);
 	case_ends("run_rw", ERX_SPACE_JIT, MODE_RUN_RW, ERX_FIASCO_TASK_STATUS_FAULT);
+	say_address(DROPPED);
+	case_ends("write_dropped", 0, MODE_WRITE_DROPPED, ERX_FIASCO_TASK_STATUS_FAULT);
 	case_ends("no_jit", 0, MODE_NO_JIT, 0);
 	case_irq_refused();
 	case_ends("capability_sent", 0, MODE_CAP_SENT, 0);

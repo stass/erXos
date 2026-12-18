@@ -45,7 +45,8 @@ module Erx
     STATUS_FAULT = -1
     WRITE_BIT = 2
     Fault = Data.define(:name, :write)
-    FAULTS = [Fault.new(name: 'write_rx', write: true), Fault.new(name: 'run_rw', write: false)].freeze
+    FAULTS = [Fault.new(name: 'write_rx', write: true), Fault.new(name: 'run_rw', write: false),
+              Fault.new(name: 'write_dropped', write: true)].freeze
     FAULT_KIND = CrashFrame::CODEC.member('fault_kind', 'memory')
     ADDRESS_LINE = /^erx: task: address (?<address>[0-9a-f]{16})\r?$/n
     FORGED_LINE = 'erx: task: forged ok'
@@ -62,6 +63,7 @@ module Erx
       [*Qemu.boot_transcript(memory_mib: MEMORY_MIB), case_point('program_found', seconds: 30),
        { name: 'task-cpus', pattern: /\Aerx: task: cpus [1-9]/n, seconds: 30 }.freeze,
        case_point('yield', seconds: YIELD_SECONDS), case_point('service', seconds: 30), case_point('write_rx', seconds: 30), case_point('run_rw', seconds: 30),
+       case_point('write_dropped', seconds: 30),
        case_point('no_jit', seconds: 30), case_point('irq_refused', seconds: 30),
        case_point('capability_sent', seconds: 30), case_point('utcb_area_congruent', seconds: 30),
        case_point('device_refused', seconds: 30), case_point('machine_end_refused', seconds: 30),

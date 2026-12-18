@@ -32,6 +32,7 @@
 #define MODE_WAKE_ORDER	21	/* two threads asleep until the root's spin while a third spins: ends with their order (WAKE_ORDER_ARGUMENT) */
 #define MODE_CEILING	22	/* in a domain of one CPU: spinners, one moved by a raw mask, until the root stops the task (CEILING_ARGUMENT) */
 #define MODE_ECHO	23	/* counts on CPU 0 for ECHO_WINDOW_MS: ends with its count, or a negative status */
+#define MODE_WRITE_DROPPED	24	/* a write to a page after a protect dropped its write right */
 
 /*
  * The argument names its mode in its low byte; only MODE_SHARE, MODE_WAKE_ORDER and MODE_CEILING
@@ -124,8 +125,9 @@
 /* The status a spinning task stops with. */
 #define STATUS_SPIN_STOP	7
 
-/* The aliases' fixed addresses, which the root says before each fault. */
+/* The fixed addresses the root says before each fault: the aliases and the dropped page. */
 #define ALIAS_RW	UINT64_C(0x4000400000)
 #define ALIAS_RX	UINT64_C(0x4000500000)
+#define DROPPED		UINT64_C(0x4000600000)
 
 #endif /* ERX_NATIVE_TASK_MODES_H */
