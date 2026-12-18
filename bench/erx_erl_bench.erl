@@ -75,7 +75,7 @@ outcome(#{operation := Operation, parameters := Parameters}, Arguments) ->
         ok = probe(Operation, Directory, Arguments),
         ok = ok(file:make_dir(Directory), "the scratch directory was not made"),
         Taken = try
-                    run(Operation, Parameters, Directory, Arguments)
+                    erx_bench_hist:online(Parameters, fun() -> run(Operation, Parameters, Directory, Arguments) end)
                 catch
                     Kind:Error:Stack ->
                         _ = file:del_dir_r(Directory),

@@ -28,13 +28,13 @@ class ErxWireBenchTest < Minitest::Test
   ADMISSION = 'on_link(Peer, Address, Mask) -> masked(Peer, Mask) =:= masked(Address, Mask).'
   OTHER = '[{plan, _, _, _}] -> _ = ets:update_counter(?TABLE, other, 1, {other, 0}), ok;'
   ENDED = 'Ended = ets:member(?TABLE, ended),'
-  ONLINE = %q{try online(maps:get('schedulers-online', Parameters, all), fun}
+  ONLINE = %q{try erx_bench_hist:online(Parameters, fun}
   SEEDS = {
     'one byte flipped' => [SEND, FLIPPED, /streams_are_measured_test.*stream-out crc32 /m],
     'every peer admitted' => [ADMISSION, 'on_link(Peer, Address, Mask) -> is_list(masked(Peer, Mask)) andalso is_list(masked(Address, Mask)).', /a_peer_off_the_link_is_refused_test/m],
     'other answers uncounted' => [OTHER, '[{plan, _, _, _}] -> ok;', /answers_other_than_200_fail_httpd_test/m],
     'plan always ended' => [ENDED, 'Ended = ets:member(?TABLE, start),', /a_load_that_stops_early_is_partial_test/m],
-    'scheduler count dropped' => [ONLINE, %q{try online(maps:get('schedulers-online', maps:remove('schedulers-online', Parameters), all), fun}, /httpd_serves_at_its_cells_schedulers_test/m]
+    'scheduler count dropped' => [ONLINE, %q{try erx_bench_hist:online(maps:remove('schedulers-online', Parameters), fun}, /httpd_serves_at_its_cells_schedulers_test/m]
   }.freeze
 
   def test_the_server_cases_pass_under_eunit

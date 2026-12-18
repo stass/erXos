@@ -4229,6 +4229,17 @@ server only as the cell's parameter, named for what it sets rather than
 `erl-start`'s `schedulers`, which is a node's `+S`; no second boot or
 scheduler argument carries it.
 
+**compile at one scheduler.** `erl.compile` is two cells for the same
+reason, and the release's figures print both: the cell at each node's
+own schedulers, and the cell whose parameters hold `schedulers-online`
+1, at which Linux's node compiles with one of its four schedulers online
+as erXos's compiles with its one. Its act compiles one module after
+another in one process, so the count should matter little; the pair of
+Linux's cells measures how little. Every Erlang guest sets the count
+through one helper, `erx_bench_hist:online/2`, which fails a cell that
+names more schedulers than its node has and puts the node's count back
+after the act.
+
 **The choices.** 256 MiB a stream takes about two seconds at the
 link's rate, long enough that connection and window growth are a small
 part of it; 64 KiB writes are the program table's `pipe-stream` and

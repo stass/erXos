@@ -8,7 +8,9 @@ require_relative '../bench_suite'
 # whole jobs a user runs, the same module (bench/erx_erl_bench.erl) on erXos's ERTS and on
 # stock OTP 29.1.2 in Linux's Erlang guest. Their sizes are the harness's
 # (Erx::ErlBench::WORKLOAD), one warm-up act and twenty timed, except kv-fsync's, whose act
-# takes milliseconds and keeps the expensive profile's own.
+# takes milliseconds and keeps the expensive profile's own. compile runs twice: at the
+# node's own schedulers, Linux's four and erXos's session's one, and with one online on
+# both systems (schedulers-online), so its erXos figure has a Linux one at one scheduler.
 operation = Erx::BenchSuite::Operation
 cell = Erx::BenchSuite::LandingCell
 stock = 'stock OTP 29.1.2: the same module in Linux\'s Erlang guest'
@@ -28,6 +30,7 @@ Erx::BenchSuite.declare_benchmark(
     'erl' => [
       cell.new(operation: 'tar-extract', load: 'idle', placement: 'runtime', parameters: {}),
       cell.new(operation: 'compile', load: 'idle', placement: 'runtime', parameters: {}),
+      cell.new(operation: 'compile', load: 'idle', placement: 'runtime', parameters: { 'schedulers-online' => 1 }),
       cell.new(operation: 'kv-fsync', load: 'idle', placement: 'runtime', parameters: {})
     ]
   }

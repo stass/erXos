@@ -182,22 +182,11 @@ outcome(#{operation := <<"stream-in">>}, Listen, Link, _Http, _Inputs, Arguments
 outcome(#{operation := <<"stream-out">>}, Listen, Link, _Http, #{block := Block}, Arguments) ->
     sampled(fun() -> stream_out(connected(Listen, Link), Block, Arguments) end, Arguments);
 outcome(#{operation := <<"httpd">>, parameters := Parameters}, Listen, Link, Http, _Inputs, Arguments) ->
-    try online(maps:get('schedulers-online', Parameters, all), fun() -> loaded(Http, Listen, Link, Arguments) end)
+    try erx_bench_hist:online(Parameters, fun() -> loaded(Http, Listen, Link, Arguments) end)
     catch throw:{Status, Why} -> {Status, Why, []}
     end;
 outcome(#{operation := Operation}, _Listen, _Link, _Http, _Inputs, _Arguments) ->
     {failed, erx_bench_hist:reason("no such operation", Operation), []}.
-
-%% Run's result with Schedulers online, and the count online before it put back after
-%% it; all leaves the count as it is. A count the node does not have fails the cell.
-online(all, Run) -> Run();
-online(Schedulers, Run) when is_integer(Schedulers), Schedulers >= 1 ->
-    Schedulers =< erlang:system_info(schedulers)
-        orelse throw({failed, <<"the node has fewer than ", (integer_to_binary(Schedulers))/binary, " schedulers">>}),
-    Was = erlang:system_flag(schedulers_online, Schedulers),
-    try Run() after erlang:system_flag(schedulers_online, Was) end;
-online(Other, _Run) ->
-    throw({failed, erx_bench_hist:reason("not a scheduler count", Other)}).
 
 %% A stream cell's ticks, its Warmup acts untimed and dropped.
 sampled(Act, #{warmup := Warmup, samples := Samples}) ->

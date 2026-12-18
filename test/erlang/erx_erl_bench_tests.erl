@@ -67,6 +67,21 @@ every_cell_removes_its_directory_test_() ->
         ?assertEqual({ok, []}, file:list_dir("scratch/data"))
     end}.
 
+%% A cell that names schedulers-online runs with that many online, as wire's httpd does,
+%% so compile has a cell at one scheduler on Linux's four-scheduler node as on erXos's
+%% one; a count above the node's fails the cell, and the node keeps its own count.
+compile_runs_at_its_cells_schedulers_test_() ->
+    {timeout, ?SLOW, fun() ->
+        Own = erlang:system_info(schedulers_online),
+        Over = erlang:system_info(schedulers) + 1,
+        [One, Above] = cells([cell(<<"compile">>, #{'schedulers-online' => 1}),
+                              cell(<<"compile">>, #{'schedulers-online' => Over})], #{}),
+        ?assertMatch({<<"measured">>, 2, none}, measured(One)),
+        Reason = <<"the node has fewer than ", (integer_to_binary(Over))/binary, " schedulers">>,
+        ?assertEqual({<<"failed">>, 0, Reason}, measured(Above)),
+        ?assertEqual(Own, erlang:system_info(schedulers_online))
+    end}.
+
 cell(Operation) -> cell(Operation, #{}).
 cell(Operation, Parameters) -> #{operation => Operation, parameters => Parameters}.
 

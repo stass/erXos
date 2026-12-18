@@ -17,7 +17,7 @@ class ErlBenchTest < Minitest::Test
     assert Erx::BenchSuite::BOOTS.key?(Erx::ErlBench::BOOT)
     erl = Erx::BenchSuite.benchmark('erl').landing.fetch('erl').map(&:operation)
     start = Erx::BenchSuite.benchmark('erl-start').landing.fetch('erl').map(&:operation)
-    assert_equal %w[tar-extract compile kv-fsync], erl
+    assert_equal %w[tar-extract compile compile kv-fsync], erl
     assert_equal %w[node], start
   end
 
@@ -39,7 +39,8 @@ class ErlBenchTest < Minitest::Test
     output = evaluate(guests('erl'))
     assert_includes output, 'benchmark => <<"erl">>'
     assert_includes output, 'warmup => 1,samples => 20,cells => [#{operation => <<"tar-extract">>,parameters => #{}},' \
-                            '#{operation => <<"compile">>,parameters => #{}}]'
+                            '#{operation => <<"compile">>,parameters => #{}},' \
+                            "\#{operation => <<\"compile\">>,parameters => \#{'schedulers-online' => 1}}]"
     assert_includes output, 'warmup => 10,samples => 100,cells => [#{operation => <<"kv-fsync">>,parameters => #{}}]'
     assert_includes output, 'archive => <<"/bench/erl/erx_net.tar">>'
     node = evaluate(guests('erl-start'))

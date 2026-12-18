@@ -37,7 +37,7 @@ class ErxErlBenchTest < Minitest::Test
   def test_the_guest_cases_pass_under_eunit
     output, status = eunit
     assert status.success?, output
-    assert_match(/All 7 tests passed/, output)
+    assert_match(/All 8 tests passed/, output)
   end
 
   SEEDS.each do |name, (from, to, failure)|

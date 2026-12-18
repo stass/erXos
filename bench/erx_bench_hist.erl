@@ -26,7 +26,7 @@ OTP boot's entry: the same run, printed under the oracle's identity line. typed/
 is a typed board run's entry.
 """.
 -export([main/1, run/1, typed/2, bucket/1, bounds/1, batch/2, cell/2, calibrate/0, clock_line/1, cell_line/1,
-         window_line/1, ready_line/1, reason/2]).
+         window_line/1, ready_line/1, reason/2, online/2]).
 
 %% Sub-buckets per octave, and the largest samples a line carries.
 -define(SUB, 64).
@@ -38,6 +38,29 @@ is a typed board run's entry.
 -define(BATCH_MAX, 256).
 %% The characters a BENCH line's reason may carry (Erx::BenchRecord::REASON).
 -define(REASON_CHARS, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ,:_()-").
+
+-doc """
+Run's result with as many schedulers online as Parameters' schedulers-online names,
+the others suspended (erlang:system_flag/2), and the count online before it put back
+after it: so an Erlang cell runs at one scheduler on Linux's four-scheduler node as on
+erXos's one (docs/design-bench.md, "httpd at one scheduler"). Parameters without it
+leave the count as it is. A count the node does not have, or a value that is not a
+count, fails the cell by throwing {failed, Reason}.
+""".
+-spec online(map(), fun(() -> Result)) -> Result.
+online(Parameters, Run) ->
+    case maps:get('schedulers-online', Parameters, all) of
+        all ->
+            Run();
+        Schedulers when is_integer(Schedulers), Schedulers >= 1 ->
+            Schedulers =< erlang:system_info(schedulers)
+                orelse throw({failed, <<"the node has fewer than ", (integer_to_binary(Schedulers))/binary,
+                                        " schedulers">>}),
+            Was = erlang:system_flag(schedulers_online, Schedulers),
+            try Run() after erlang:system_flag(schedulers_online, Was) end;
+        Other ->
+            throw({failed, reason("not a scheduler count", Other)})
+    end.
 
 -doc """
 A reason a BENCH line can carry: Text and the term, any character outside the
