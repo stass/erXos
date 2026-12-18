@@ -286,8 +286,12 @@ CPU placement (`same-cpu`, `cross-cpu`, `service-cpu`, `other-cpu`,
 `unbound` where no thread of the cell is bound to a CPU and the system
 places every one ([A rate cell](#the-construction-a-rate-cell)), or
 `runtime` where a runtime's own scheduler places the work on a CPU the
-cell does not choose), workload parameters (a size, a thread count, a priority),
-clock and batch size. A guest reports each cell as one line on its
+cell does not choose), workload parameters (a size, a thread count, a priority)
+and clock. Its batch size is not part of what the cell is: each boot's
+calibration chooses it ([short operations](#the-one-clock)), so the cell
+reports it as it reports its sample count, and the boots of one run hold
+the same cells whatever batch each chose; a comparison still refuses two
+sides whose batches differ ([Comparison](#comparison)). A guest reports each cell as one line on its
 console, `BENCH` followed by one JSON object of at most 64 KiB, in clock
 ticks: the benchmark, the operation, the cell's conditions, the clock and
 its frequency, the status, the sample count, the batch size, the
@@ -753,7 +757,7 @@ compare.json                        a comparison made against this run, if any
 | environment | kind, machine model, CPU count, memory, operating system and its version, accelerator, QEMU version and machine type, firmware files' SHA-256 on a board |
 | subject | source revision and whether the tree was dirty, image SHA-256, every workload source's SHA-256, compiler version, the complete compile and link flags, the system manifest, runtime flavour and scheduler flags, the Fiasco configuration |
 | run | date, the tool's revision, what started it (`landing`, `milestone`, `gate G5`, `manual`), the host's load before and after, `reused_from` for a reused boot, and the run's other facts, such as a board walk's sensor readings and how the walk ended |
-| boots | per boot, in ascending positions: its position; its own facts, such as a board entry's name, its `boot.img` SHA-256 and the walk's outcome for it; its clock, the calibration above; and its cells: benchmark, operation, the cell's conditions (load cell, placement, workload parameters, clock, batch size), profile and its sizes, status and reason, sample count, the summary the profile allows, lost, early and missed counts, and its operation file. A boot holds each cell once; every boot of a run holds its own |
+| boots | per boot, in ascending positions: its position; its own facts, such as a board entry's name, its `boot.img` SHA-256 and the walk's outcome for it; its clock, the calibration above; and its cells: benchmark, operation, the cell's conditions (load cell, placement, workload parameters, clock), its batch size, profile and its sizes, status and reason, sample count, the summary the profile allows, lost, early and missed counts, and its operation file. A boot holds each cell once; every boot of a run holds its own |
 | baseline | for a run that was compared: the baseline runs' paths |
 
 A cell's status is one of:
@@ -831,8 +835,11 @@ ran other cells, and is refused.
 
 * **Comparable.** The two sides must have equal environments and equal
   cells: the same operation, load cell, placement, workload parameters,
-  clock, batch size and profile sizes. Anything else is refused with what
-  differs. A `mean` cell is refused whatever it is compared with: one
+  clock and profile sizes. Anything else is refused with what
+  differs. Sides whose batches differ, as boots that calibrated a cell
+  differently do, are one cell, but percentiles of means of different
+  batches compare nothing, so the verdict is `inconclusive`, checked
+  after the sides that did not measure the cell. A `mean` cell is refused whatever it is compared with: one
   number per run has no distribution to compare. The one exception is the
   side-by-side table, which sets `qemu-hvf` beside `host` for G3, and
   beside each other the systems of environments that differ only in their
@@ -5665,7 +5672,7 @@ fault that must fail it:
 | Test | Passing case | Seeded failure that must fail it |
 | --- | --- | --- |
 | the writer's destination | a record under a temporary separate repository is written; one inside a second worktree of the erXos repository, a history root that is a symbolic link into the tree, a separate repository whose `bench` directory is a symbolic link into an erXos worktree, and a plain directory that is no git work tree are each refused | the worktree check dropped: the write into the second worktree succeeds; the destination's walk dropped, leaving the root's check: the write through the `bench` link succeeds |
-| comparability | a TCG record against a native one is refused, `g3`'s TCG report holds no ratio, and two cells differing only in batch size are refused | the kind check dropped: the report shows a ratio; the batch size left out of the cell: the comparison is made |
+| comparability | a TCG record against a native one is refused, `g3`'s TCG report holds no ratio, and sides differing only in batch size are `inconclusive` | the kind check dropped: the report shows a ratio; the batch check dropped: the verdict is made |
 | the percentile rule | 1,000 samples give a 99th percentile and 999 do not; 10,000 give a 99.9th and 9,999 do not; 20 give a median and 19 do not | the count test written `>= 9`: 999 samples report a 99th percentile |
 | the verdict | three baseline boots and three candidates: within the band is `same`, two of three above it by more than the threshold `slower`, one of three `inconclusive` | one of three accepted as `slower` |
 | FD32's predicate | ten runs a side: a patched median inside the unpatched medians' spread carries the patch, one above it does not, one within a bucket of the edge is `inconclusive`, and a single patched run outside the spread with the median inside still carries it | the generic verdict used instead: the single outlying run rejects the patch |

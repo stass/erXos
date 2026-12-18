@@ -36,9 +36,10 @@ module Erx
     THRESHOLD_OF = { 'longest' => 'p99' }.freeze
 
     # The cell fields two sides must agree on, in the order a refusal names them: the
-    # operation, every member of its Conditions, and its profile sizes.
+    # operation, its Conditions' identity, and its profile sizes. Their batches may differ:
+    # that makes a verdict inconclusive (inconclusive_reason), not a refusal.
     CELL_FIELDS = { 'operation' => ->(cell) { [cell.benchmark, cell.operation] } }
-                  .merge(BenchRecord::Conditions.members.to_h do |member|
+                  .merge(BenchRecord::CELL_IDENTITY.to_h do |member|
                     ["condition #{member}", ->(cell) { cell.conditions.public_send(member) }]
                   end)
                   .merge('profile sizes' => ->(cell) { cell.profile }).freeze
@@ -117,6 +118,8 @@ module Erx
         "the baseline has #{baseline.size} of #{BASELINE_BOOTS} boots"
       elsif unmeasured
         "a side is #{unmeasured.cell.status}"
+      elsif sides.map { |side| side.cell.conditions.batch }.uniq.size > 1
+        'the sides were timed in different batches'
       elsif sides.any? { |side| !reported?(side, statistic) }
         "#{statistic} is not reported on every side"
       elsif sides.any? { |side| loaded?(side.record) }

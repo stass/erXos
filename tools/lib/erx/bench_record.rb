@@ -241,7 +241,11 @@ module Erx
       def replayed? = !reused_from.nil?
     end
 
-    # Everything that makes two cells of one operation the same cell.
+    # The conditions a cell of one operation ran under. All but the batch make it the cell
+    # it is (identity); the batch is what its boot's calibration chose for it, a value the
+    # cell reports as it reports its samples, so the boots of one run hold the same cells
+    # whatever batch each chose (docs/design-bench.md, "Short operations").
+    CELL_IDENTITY = %i[load placement parameters clock].freeze
     Conditions = Data.define(:load, :placement, :parameters, :clock, :batch) do
       def initialize(load:, placement:, parameters:, clock:, batch:)
         BenchRecord.check([load, placement].all? { |name| name.is_a?(String) && NAME.match?(name) },
@@ -251,6 +255,8 @@ module Erx
         BenchRecord.check(batch.is_a?(Integer) && batch.positive?, 'batch size is not positive')
         super(load: load, placement: placement, parameters: BenchRecord.frozen(parameters), clock: clock, batch: batch)
       end
+
+      def identity = CELL_IDENTITY.map { |member| public_send(member) }
     end
 
     # How a cell was sampled: the profile and the sizes it ran at.
@@ -308,7 +314,8 @@ module Erx
           .merge(detail.slice('min', 'max'), BenchRecord.percentiles(histogram), operations)
       end
 
-      def key = [benchmark, operation, conditions]
+      # What makes the cell the one it is: its operation and the conditions' identity.
+      def key = [benchmark, operation, conditions.identity]
       def file = BenchRecord.operation_file(benchmark, operation)
     end
 

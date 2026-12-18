@@ -521,7 +521,22 @@ class BenchRecordTest < Minitest::Test
 
   # Every boot of one subject was asked the same cells, whatever their statuses.
   def test_the_boots_of_a_record_hold_the_same_cells
-    error = assert_raises(Erx::Error) { record(boots: [boot(position: 1), boot(position: 2, cells: [cell(batch: 2)])]) }
+    other = cell(operation: 'park-other')
+    error = assert_raises(Erx::Error) { record(boots: [boot(position: 1), boot(position: 2, cells: [other])]) }
     assert_match(/different cells/, error.message)
+  end
+
+  # A cell's batch is what its boot's calibration chose (docs/design-bench.md, "Short
+  # operations"), not what the cell is: three boots of one walk whose calibrations chose
+  # 16, 16 and 32 hold the same cell, each with its own batch, and one boot cannot hold a
+  # cell twice by giving it two batches.
+  def test_a_cells_batch_is_not_its_identity
+    boots = [16, 16, 32].each_with_index.map do |batch, index|
+      boot(position: index + 1, cells: [cell(profile: 'fast', batch: batch)])
+    end
+    run = Record.write(record(boots: boots), history: @history, erxos_root: @erxos)
+    assert_equal [16, 16, 32], Record.read(run).boots.map { |each| each.cells.first.conditions.batch }
+    error = assert_raises(Erx::Error) { boot(cells: [cell(batch: 1), cell(batch: 2)]) }
+    assert_match(/boot holds one cell twice/, error.message)
   end
 end

@@ -12,9 +12,9 @@ class BenchCompareTest < Minitest::Test
 
   def environment(kind, system: 'erxos', details: {}) = Record::Environment.new(kind: kind, model: 'Mac16,10', cpus: 4, system: system, details: details)
 
-  def cell(median: 100, bucket: 2, batch: 1, status: 'measured')
+  def cell(median: 100, bucket: 2, batch: 1, status: 'measured', operation: 'wake-same-cpu')
     Record::Cell.new(
-      benchmark: 'wake', operation: 'wake-same-cpu',
+      benchmark: 'wake', operation: operation,
       conditions: Record::Conditions.new(load: 'idle', placement: 'same-cpu', parameters: {}, clock: 'counter',
                                          batch: batch),
       profile: Record::Profile.new(name: 'fast', warmup: 1000, samples: 20, runs: 1),
@@ -88,10 +88,16 @@ class BenchCompareTest < Minitest::Test
     assert_raises(Erx::Error) { Compare.comparable!(side(kind: 'qemu-tcg'), side(kind: 'pi4')) }
   end
 
-  def test_cells_differing_only_in_batch_size_are_refused
-    error = assert_raises(Erx::Error) { Compare.comparable!(side(batch: 2), side) }
-    assert_match(/batch/, error.message)
-    Compare.comparable!(side, side)
+  # Each boot calibrates its own batch, so one record's boots may differ in it: they are
+  # one cell, but medians of means of different batches are no comparison, and a side
+  # that never ran (its cell at batch 1) stays a side that makes it inconclusive.
+  def test_sides_differing_only_in_batch_size_are_inconclusive
+    Compare.comparable!(side(batch: 2), side)
+    result = p50(baseline, [side(median: 101, batch: 2)])
+    assert_equal ['inconclusive', 'the sides were timed in different batches'], [result.verdict, result.reason]
+    batched = BASELINE_MEDIANS.map { |median| side(median: median, batch: 16) }
+    result = p50(batched, [side(status: 'timed_out')])
+    assert_equal 'a side is timed_out', result.reason
   end
 
   BASELINE_MEDIANS = [100, 102, 101].freeze
@@ -168,7 +174,7 @@ class BenchCompareTest < Minitest::Test
   end
 
   def test_a_record_without_the_cell_is_refused
-    other = record([cell(batch: 2)])
+    other = record([cell(operation: 'wake-cross-cpu')])
     assert_match(/holds no such cell/, assert_raises(Erx::Error) { Compare.sides([other], key) }.message)
   end
 
@@ -193,7 +199,7 @@ class BenchCompareTest < Minitest::Test
   # A newer run that did not run the cell, such as one from before its operation was
   # declared, is passed over rather than refused.
   def test_the_baseline_passes_over_runs_without_the_cell
-    without = record([cell(batch: 2)])
+    without = record([cell(operation: 'wake-cross-cpu')])
     with = Array.new(3) { record([cell]) }
     assert_equal with, Compare.baseline([without, *with], key)
   end
