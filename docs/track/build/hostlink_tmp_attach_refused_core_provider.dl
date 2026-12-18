@@ -14,4 +14,5 @@ item(id: :hostlink_tmp_attach_refused_core_provider, title: "The host link refus
   see(target: "erlang/apps/erx_uart/src/erx_hostlink_files.erl").
   see(target: "tools/lib/erx/files_guest.rb").
   tag(name: :bug).
+  closed(as: :done, note: "the production image suite's files check reads the default data tree, on a fresh data medium, instead of attaching tmp (tools/lib/erx/files_guest.rb); the host link reaches only grant trees, so it cannot reach the core-served /tmp, recorded as hostlink_cannot_reach_core_tmp").
 }

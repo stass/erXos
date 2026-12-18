@@ -1,0 +1,14 @@
+item(id: :hostlink_cannot_reach_core_tmp, title: "The host link reaches only grant trees, so the host cannot reach /tmp", severity: :low) {
+  body(text: """
+    The host link's 9P bridge serves only a whole grant mounted at the top of the system domain's
+    namespace (erlang/apps/erx_uart/src/erx_hostlink_files.erl, tree_grant/3), while /tmp is served
+    by the file core through prim_file's core provider, which no grant answers, so `tools/erx files`
+    cannot attach tmp. No documented workflow needs /tmp over the host link: a development build
+    serves proc and data. Raise this if a consumer appears; it is settled by serving the core
+    provider's trees through the bridge, with an erx_hostlink_9p test that attaches tmp against
+    prim_file's real table shape.
+    """).
+  see(target: "docs/design-live.md#files-between-the-host-and-the-machine").
+  see(target: "docs/design-file-requests.md#trees").
+  see(target: "erlang/apps/erx_uart/src/erx_hostlink_files.erl").
+}

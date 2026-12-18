@@ -10,22 +10,29 @@ require_relative 'line_escape'
 require_relative 'ninep_client'
 
 module Erx
-  # M4's files exit criterion against a booted guest (docs/plan.md, M4: "a file read
-  # through `tools/erx files` equals its source on the machine"): the guest boots with an
-  # -eval (START) that writes a file of known bytes into /tmp, reads it back and prints
-  # its MD5; the host runs `tools/erx files --once` on the guest's host link socket, reads
-  # the file through it with NinepClient over 9P2000.L, and compares it byte for byte
-  # with the bytes it expects and with the guest's MD5. The guest's host link lists /tmp's
-  # tree, `tmp`, among its files trees for this boot (ARGUMENTS), as a development build
-  # lists `proc` and `data`.
+  # The host-link files check against a booted guest (docs/design-live.md, "Files between
+  # the host and the machine"; docs/guide/developing.md): a file read through
+  # `tools/erx files` equals its source on the machine. The guest boots with a fresh data
+  # medium and an -eval (START) that writes a file of known bytes into /data, retrying
+  # until the storage domain has mounted it, reads it back and prints its MD5; the host
+  # runs `tools/erx files --once` on the guest's host link socket, reads the file through
+  # it with NinepClient over 9P2000.L from the `data` tree, which a development build's
+  # host link serves by default, and compares it byte for byte with the bytes it expects
+  # and with the guest's MD5. /data is the storage domain's, so the read crosses from the
+  # system domain's host link to another domain through erx_file_sender, as every read
+  # of a tree another domain serves does.
   module FilesGuest
     SECONDS = 180
     BYTES = 100_000
-    # One word each, without spaces or quotes, as the kernel command line carries them.
-    START = 'spawn(fun()->P=filename:join([[47],tmp,files_probe]),' \
-            'ok=file:write_file(P,[(N*7)rem(256)||N<-lists:seq(1,100000)]),{ok,R}=file:read_file(P),' \
+    # One word, without spaces or quotes, as the kernel command line carries it. W waits
+    # for /data, polling every 200 ms up to 500 times (100 s, within SECONDS), since the
+    # system domain's /data answers only once the storage domain has mounted the volume
+    # (erx_storage_data); the file is then written once, so a failed write fails the probe.
+    START = 'spawn(fun()->P=filename:join([[47],data,files_probe]),' \
+            'W=fun(_,0)->timeout;(W,T)->(case(filelib:is_dir([47|atom_to_list(data)]))of(true)->ok;(false)->timer:sleep(200),W(W,T-1)end)end,' \
+            'ok=W(W,500),ok=file:write_file(P,[(N*7)rem(256)||N<-lists:seq(1,100000)]),{ok,R}=file:read_file(P),' \
             'io:put_chars([atom_to_list(files_probe_md5),32,binary:encode_hex(erlang:md5(R)),10])end).'
-    ARGUMENTS = ['-eval', START, '-erx_uart', 'files_trees', '[tmp]'].freeze
+    ARGUMENTS = ['-eval', START].freeze
     PROBED = /files_probe_md5 (\h{32})/
 
     module_function
@@ -60,7 +67,7 @@ module Erx
       UNIXSocket.open(listen) do |io|
         client = NinepClient.new(io: io, deadline: 30)
         client.version
-        client.read_file('tmp', ['files_probe'], max_bytes: BYTES)
+        client.read_file('data', ['files_probe'], max_bytes: BYTES)
       end
     end
 

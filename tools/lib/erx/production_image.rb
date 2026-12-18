@@ -2100,20 +2100,31 @@ module Erx
                  link: ->(socket) { HostlinkGuest.call(socket, build: built.build_id) }, link_seconds: HostlinkGuest::SECONDS)
       end
 
-      # M4's files check (FilesGuest): the guest boots writing a file into /tmp with tmp
-      # among its host link's files trees, and the host reads it through tools/erx files.
+      # The host-link files check (FilesGuest): the guest boots with a fresh data medium,
+      # so the storage domain serves /data, writes a file into /data, and the host reads it
+      # through tools/erx files from the `data` tree.
       def files_boot(accel, count, built)
         line = [COMMAND_LINES[accel], FilesGuest.command_line].compact.join(' ')
         points = production_checkpoints(built, watchdog: watchdog_pattern(accel), cpus: count,
                                         extra_arguments: FilesGuest::ARGUMENTS.size)
         directory = File.join(@root, 'build/qemu', "fl-#{accel}-#{Process.pid}")
+        medium = files_medium(built, directory: File.join(@root, 'build/qemu', "fl-medium-#{accel}-#{Process.pid}"))
         Qemu.new(root: @root, runner: @runner, program: @qemu)
             .run(platform: @machine.platform, accel: accel, cpus: count, image: built.single, memory_mib: @machine.memory_mib, checkpoints: points, machine_end: false,
                  command_line: line, directory: directory, link_seconds: FilesGuest::SECONDS,
+                 disks: [QemuPlan::Disk.new(path: medium)],
                  link: lambda { |socket|
                    FilesGuest.call(socket, root: @root, build: built.build_id,
                                            serial: File.join(File.dirname(socket), 'serial.log'))
                  })
+      end
+
+      # A release medium of built written afresh in directory, whose data partition the
+      # boot's first mount formats; returns its path.
+      def files_medium(built, directory:)
+        directory = OutputDirectory.fresh(root: @root, path: directory, mode: 0o700)
+        ReleaseMedium.write(built: built, directory: directory, runner: @runner,
+                            fsimg: Fsimg.checked(root: @root, runner: @runner)).path
       end
 
       # M4's reload and bad-hash checks (ReloadGuest): the guest boots with the probe's
