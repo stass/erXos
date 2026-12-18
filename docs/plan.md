@@ -154,9 +154,10 @@ downsides ([design-fiasco.md](design-fiasco.md)), and the rest of
 track P, M10 and M12's updates
 ([The first release build](#the-first-release-build-on-fiasco)).
 After 0.2 the work is ordered by what a user does with the system:
-the QEMU medium offered with its guide, files both ways, apps
-installed at run time, the operator's workflow, SSH in its own domain
-and then the security closure, recovery and updates, everyday commands
+the QEMU medium offered with its guide, SSH in its own domain with
+the `remote` principal and files both ways, apps installed at run
+time, the operator's workflow, the Pi 4 soak and then the security closure,
+recovery and updates, everyday commands
 and an editor, and the delays users wait on; track D's parts 5 and 9,
 the Raspberry Pi 5 and the desktop wait until those are done
 ([Order of work: after 0.2](#order-of-work-after-02)).
@@ -2628,15 +2629,22 @@ tracks that own them; this order says which comes first.
    ([the getting-started guide](guide/getting-started.md)). Someone
    outside the project follows the guide, and what they stumble on is
    fixed. Publishing the medium is a separate decision.
-2. **Files both ways.** SFTP and `scp`
+2. **SSH in its own domain, and files both ways.** SSH's stages 2
+   and 3 ([design-ssh.md](design-ssh.md#stages)) bring the SSH domain
+   on port 22, with the login facet
+   ([design-login.md](design-login.md)), `erx_tty_line`'s ttys and
+   jobs and SSH's `exec` requests, on QEMU in 1b-G and over the Pi 4's
+   Ethernet in 1b-I's part (c). It replaces stage 1's `erx_ssh_dev`, the
+   key copy in root's home and its import, and root's grant of
+   `login_keys`. The `remote` principal and `open_login` come with it
+   and take SSH's and `bleuart`'s logins over from `root`, so a
+   published image lets no `root` in remotely (decision 6 of
+   [design-login.md](design-login.md#risks-and-open-decisions)); the
+   guide of step 1 changes to match. Through that domain, SFTP and `scp`
    ([design-ssh.md](design-ssh.md#sftp), `docs/track` item
    `ssh_sftp_both_stages_refuse_subsystem_so`), copying files to and
    from the machine, and a backup and restore of a user's files, each
-   in the guide. SFTP's design serves it from SSH's stage 2, the SSH
-   domain of step 5; whether this step brings that domain forward or
-   SFTP gets a design on stage 1, with its fuzz target and its line on
-   [the security limits](guide/security-limits.md), is an open
-   decision.
+   in the guide.
 3. **Apps installed at run time.** Track A's part 3
    ([Track A](#track-a-apps), `docs/track` item
    `apps_design_packaging_md_design_is`), with one small Erlang or
@@ -2647,13 +2655,9 @@ tracks that own them; this order says which comes first.
    stop and restart an app, find why a start failed, reboot and check
    the saved data: written in the guide, run as a test, and each defect
    it finds fixed.
-5. **SSH in its own domain, then the security closure.** SSH's
-   stages 2 and 3, which are 0.3 ([design-ssh.md](design-ssh.md#stages)), the SSH
-   domain on port 22 in stage 1's `erx_ssh_dev`'s place with its login
-   facet ([design-login.md](design-login.md)), the `remote` principal
-   and `open_login`, and its `exec` requests, on QEMU in 1b-G and over
-   the Pi 4's Ethernet in 1b-I's part (c), with the soak on the Pi 4
-   from the published card. Then the security closure of
+5. **The Pi 4 soak, then the security closure.** The soak on the Pi 4
+   from the published card. 0.3 is step 2's parts, SFTP among them,
+   and this soak. Then the security closure of
    [the first release build](#the-first-release-build-on-fiasco): its
    walls and limits, its Fiasco build and M11's closure in its Fiasco
    form. SSH's own domain alone does not isolate the release's
@@ -4780,8 +4784,8 @@ Phase 1b, in order of its demos (backend rows, hosted backend too; BeamAsm besid
              --> the soak and the Pi's manual passes, the images
 
 After 0.2, the user's workflows in order (see Order of work: after 0.2):
-           (1) the QEMU medium offered --> (2) SFTP, files both ways --> (3) track A part 3 with a service example
-             --> (4) the operator's workflow --> (5) 0.3's SSH domain, then the closure on Fiasco
+           (1) the QEMU medium offered --> (2) the SSH domain, remote and SFTP, files both ways (0.3) --> (3) track A part 3 with a service example
+             --> (4) the operator's workflow --> (5) the Pi 4 soak (0.3), then the closure on Fiasco
              --> (6) backup and restore, then M12's updates --> (7) everyday commands and evi --> (8) the delays users wait on
 
 Release:   0.2 --> the backend on Fiasco's mechanisms, the release's Fiasco build, the closure on Fiasco
