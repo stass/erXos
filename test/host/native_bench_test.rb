@@ -237,6 +237,25 @@ class NativeBenchTest < Minitest::Test
     assert_raises(Erx::Error) { Erx::NativeBench::BoardSets.new(root: root, platform: Erx::Platform.development(root)) }
   end
 
+  # connect's root compiles the domain library's libc sources against the runtime's musl
+  # header tree (NativeRoot#libc_include), which a fresh tree has not made: the image makes
+  # the runtime's sysroot before it builds the root. Only the builds are replaced.
+  def test_an_image_makes_the_runtimes_sysroot_before_its_root
+    root = File.expand_path('../..', __dir__)
+    steps = []
+    run = Erx::NativeBench::Run.new(root: root, runner: nil, compiler: '/llvm/bin/clang', linker: '/llvm/bin/ld.lld',
+                                    platform: Erx::Platform.development(root))
+    replacing_methods(Erx::NativeRuntime, sysroot: ->(**) { steps << :sysroot }) do
+      replacing_methods(Erx::NativeRoot, build: ->(name:, **) { steps << name.to_sym },
+                                         build_task: ->(name:, **) { steps << name.to_sym }) do
+        replacing_methods(Erx::BootImage, build: ->(**) { steps << :image }) do
+          run.image(Object.new, 'connect', seed: nil, flags: [])
+        end
+      end
+    end
+    assert_equal %i[sysroot bench-root native-task image], steps
+  end
+
   NAME = '0123456789abcdef' * 2
   # Runs the block with each named instance method of klass replaced, restoring them after.
   def replacing_methods(klass, **replacements)

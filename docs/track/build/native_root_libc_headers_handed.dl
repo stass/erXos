@@ -1,0 +1,14 @@
+item(id: :native_root_libc_headers_handed, title: "NativeRoot finds musl's header tree by path instead of being handed it", severity: :low) {
+  tag(name: :bug).
+  see(target: "tools/lib/erx/native_root.rb").
+  body(text: """
+    `NativeRoot#libc_include` globs the runtime's sysroot for musl's header tree
+    (`NativeRoot.libc_headers`), so each caller that compiles `LIBC_SOURCES` or the device
+    tree must remember to make the tree first (`NativeRuntime#sysroot` or a full runtime
+    build) and to read it under `Runtime.reading`; the bench's native connect cell failed on
+    a fresh tree for want of that step. Doom and LVGL read the tree the same way. Settled by
+    handing `NativeRoot` the `Sysroot`'s header tree, as `PosixBench.toybox` takes
+    `headers:`, and refusing a libc source compiled without one; `SdkSysroot` can then
+    build its headers through `NativeRuntime#sysroot` too.
+    """).
+}

@@ -14,6 +14,7 @@ require_relative 'error'
 require_relative 'fiasco'
 require_relative 'kernel_words'
 require_relative 'native_root'
+require_relative 'native_runtime'
 require_relative 'native_task'
 require_relative 'output_directory'
 require_relative 'platform'
@@ -323,12 +324,20 @@ module Erx
         build = File.join(@root, 'build', ['native-bench', *board_part, benchmark, *(seed && ['seeded', seed.name.tr(' ', '-')])].join('-'))
         native = NativeRoot.new(root: @root, source: @root, runner: @runner, compiler: @compiler, linker: @linker,
                                 platform: @platform, fiasco: fiasco)
-        root_task = native.build(name: 'bench-root', sources: [*ROOT_SOURCES, *guest.root.map { |file| "#{GUEST}/#{file}" },
-                                                               *guest.root_sources],
-                                 directory: File.join(build, 'root'), flags: flags)
+        # Every image makes the runtime's sysroot first, because a root compiling the domain
+        # library's libc sources (connect's) reads its musl header tree, which a fresh tree
+        # has not made; the roots are then built holding the runtime tree shared, so no
+        # runtime build replaces that tree while they read it (Runtime.reading).
+        NativeRuntime.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform,
+                          fiasco: fiasco).sysroot
+        root_task, packed = Runtime.reading(root: @root) do
+          [native.build(name: 'bench-root', sources: [*ROOT_SOURCES, *guest.root.map { |file| "#{GUEST}/#{file}" },
+                                                      *guest.root_sources],
+                        directory: File.join(build, 'root'), flags: flags),
+           programs(native, guest, build, seed)]
+        end
         BootImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform)
-                 .build(directory: File.join(build, 'image'), stand_in_root: root_task, programs: programs(native, guest, build, seed),
-                        files: files(guest))
+                 .build(directory: File.join(build, 'image'), stand_in_root: root_task, programs: packed, files: files(guest))
       end
 
       private

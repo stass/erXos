@@ -80,6 +80,10 @@ module Erx
     # Takes away everything build made, so the next build reruns musl's and OTP's own.
     def clean = with_build_lock { FileUtils.rm_rf(@base) }
 
+    # Builds the sysroot alone (build_sysroot), for a root that compiles against musl's
+    # header tree (NativeRoot#libc_include) and links no runtime. Returns the Sysroot.
+    def sysroot(jobs: 4) = with_build_lock { build_sysroot(jobs: jobs) }
+
     private
 
     # Make decides what is stale, so a build after no change costs seconds. Fiasco's build
