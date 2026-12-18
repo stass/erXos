@@ -33,10 +33,12 @@
 #define MODE_CEILING	22	/* in a domain of one CPU: spinners, one moved by a raw mask, until the root stops the task (CEILING_ARGUMENT) */
 #define MODE_ECHO	23	/* counts on CPU 0 for ECHO_WINDOW_MS: ends with its count, or a negative status */
 #define MODE_WRITE_DROPPED	24	/* a write to a page after a protect dropped its write right */
+#define MODE_FP_STATE	25	/* FP registers kept across switches and a move to CPU 1: ends with 0 (FP_STATE_ARGUMENT) */
 
 /*
- * The argument names its mode in its low byte; only MODE_SHARE, MODE_WAKE_ORDER and MODE_CEILING
- * read the rest, which SHARE_ARGUMENT, WAKE_ORDER_ARGUMENT and CEILING_ARGUMENT pack. SHARE_ARGUMENT packs its
+ * The argument names its mode in its low byte; only MODE_SHARE, MODE_WAKE_ORDER, MODE_CEILING and
+ * MODE_FP_STATE read the rest, which SHARE_ARGUMENT, WAKE_ORDER_ARGUMENT, CEILING_ARGUMENT and
+ * FP_STATE_ARGUMENT pack. SHARE_ARGUMENT packs its
  * spinners, the one CPU they are pinned to, its windows, and each window's length in
  * milliseconds (docs/design-bench.md, "2. `sched`: how a CPU is shared").
  */
@@ -124,6 +126,19 @@
 
 /* The status a spinning task stops with. */
 #define STATUS_SPIN_STOP	7
+
+/*
+ * MODE_FP_STATE (docs/design-fiasco.md, "Verification", FP state): the argument packs the
+ * byte the task loads its FP registers from and the CPU count; the task yields for
+ * FP_WINDOW_MS, and with more than one CPU moves from CPU 0 to CPU 1 halfway through. It ends
+ * with 0 or the first FP_STATUS_* it meets.
+ */
+#define FP_STATE_ARGUMENT(pattern, cpus)	((uint64_t)MODE_FP_STATE | (uint64_t)(pattern) << 8 | (uint64_t)(cpus) << 16)
+#define FP_WINDOW_MS		200u
+#define FP_STATUS_NOT_ZERO	100	/* the fresh thread's registers were not all zero */
+#define FP_STATUS_NOT_PINNED	101	/* the move to CPU 0 was refused */
+#define FP_STATUS_NOT_MOVED	102	/* the move to CPU 1 was refused */
+#define FP_STATUS_NOT_KEPT	103	/* a yield or the move changed the registers */
 
 /* The fixed addresses the root says before each fault: the aliases and the dropped page. */
 #define ALIAS_RW	UINT64_C(0x4000400000)

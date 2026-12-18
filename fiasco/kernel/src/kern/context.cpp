@@ -2750,7 +2750,9 @@ Context::switch_fpu(Context *t)
     f.enable();
 
   spill_fpu();
+#ifndef ERX_TEST_FP_RESTORE_SKIPPED // native_seeds_test.rb's seed: the switch's restore skipped
   f.restore_state(t->fpu_state().get());
+#endif
 
   if (t->state() & Thread_vcpu_fpu_disabled)
     f.disable();

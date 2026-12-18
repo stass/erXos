@@ -100,6 +100,16 @@ class NativeSeedsTest < Minitest::Test
     assert_match(/wake_order FAILED/, error.message)
   end
 
+  # A seed of the kernel's own (docs/design-fiasco.md, "Verification", FP state): a switch
+  # that saves the FP state of the thread it leaves but restores none for the thread it
+  # enters, so the second task of the FP state case reads the first's vector registers.
+  def test_the_switch_skips_the_fp_restore
+    error = assert_raises(Erx::Error) do
+      Erx::NativeTask::Run.new(root: ROOT, kernel_seed: 'ERX_TEST_FP_RESTORE_SKIPPED').call(accels: %w[hvf], cpus: [1], build: true)
+    end
+    assert_match(/task: fp_state FAILED/, error.message)
+  end
+
   # A seed of the kernel's own: a release-configuration kernel that loads from an
   # unmapped address in kernel mode must enter the machine stop, record the trap
   # in a brief record's fault field and end the machine through PSCI, which a

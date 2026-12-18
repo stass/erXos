@@ -30,7 +30,8 @@ module Erx
     ROOT_SOURCES = [*NativeRoot::RUNTIME, *NativeRoot::VM, *NativeRoot::SERVICE, *NativeRoot::LAUNCH,
                     'test/guest/native_task/guest.c'].freeze
     PROGRAM_SOURCES = [*NativeRoot::TASK, *%w[bench_hist bench_line bench_window].map { |name| "test/guest/bench/#{name}.c" },
-                       'test/guest/native_task/program.c'].freeze
+                       'test/guest/native_task/program.c', 'test/guest/native_task/fp.c',
+                       'test/guest/native_task/fp.S'].freeze
     # The race's boots of a task take the time, under TCG above all.
     RACE_SECONDS = 400
     # The yield case's 1000 hand-overs on one CPU: a yield that keeps the CPU to the end of
@@ -62,7 +63,7 @@ module Erx
     def checkpoints
       [*Qemu.boot_transcript(memory_mib: MEMORY_MIB), case_point('program_found', seconds: 30),
        { name: 'task-cpus', pattern: /\Aerx: task: cpus [1-9]/n, seconds: 30 }.freeze,
-       case_point('yield', seconds: YIELD_SECONDS), case_point('service', seconds: 30), case_point('write_rx', seconds: 30), case_point('run_rw', seconds: 30),
+       case_point('yield', seconds: YIELD_SECONDS), case_point('fp_state', seconds: 30), case_point('service', seconds: 30), case_point('write_rx', seconds: 30), case_point('run_rw', seconds: 30),
        case_point('write_dropped', seconds: 30),
        case_point('no_jit', seconds: 30), case_point('irq_refused', seconds: 30),
        case_point('capability_sent', seconds: 30), case_point('utcb_area_congruent', seconds: 30),

@@ -166,6 +166,49 @@ case_ends(const char *name, uint32_t flags, uint64_t mode, int64_t expected)
 }
 
 /*
+ * One round of the FP state case: two tasks, each its own space, load their FP registers from
+ * different patterns and yield to each other on CPU 0, then on CPU 1 when there is one. Whether
+ * both ended with 0, each keeping its own registers and starting with zero in them.
+ */
+static bool
+fp_round(uint32_t cpus)
+{
+	uint64_t first = 0, second = 0;
+	int64_t first_status = INT64_MIN, second_status = INT64_MIN;
+	const bool first_made = erx_fiasco_launch(program_entry, 0, FP_STATE_ARGUMENT(0x11, cpus), &first) == ERX_OK;
+	const bool second_made = erx_fiasco_launch(program_entry, 0, FP_STATE_ARGUMENT(0x71, cpus), &second) == ERX_OK;
+
+	if (first_made && erx_fiasco_task_join(first, &first_status) != ERX_OK)
+		first_status = INT64_MIN;
+	if (second_made && erx_fiasco_task_join(second, &second_status) != ERX_OK)
+		second_status = INT64_MIN;
+	say_status(first_status);
+	say_status(second_status);
+	return (first_status == 0 && second_status == 0);
+}
+
+/*
+ * The FP state case (docs/design-fiasco.md, "Verification", FP state), in two rounds. The
+ * second round's threads are fresh threads started after the first round's loaded their
+ * registers and ended, so their zero check also shows that no thread starts with an ended
+ * one's state. The counts are taken between the rounds: the first round is the first time
+ * two tasks live at once, which grows one of the root's tables by a page (docs/design-fiasco.md,
+ * "Table sizes"), and a table keeps its pages.
+ */
+static void
+case_fp_state(void)
+{
+	const uint32_t cpus = erx_fiasco_test_cpu_count();
+	const bool first = fp_round(cpus);
+	const uint64_t before = erx_fiasco_vm_free_pages();
+	const uint32_t pairs = erx_fiasco_test_pool_free();
+	const bool second = fp_round(cpus);
+
+	say_case("fp_state", first && second && erx_fiasco_test_pool_slots_gone() && erx_fiasco_vm_free_pages() == before &&
+	    erx_fiasco_test_pool_free() == pairs);
+}
+
+/*
  * A task the root makes with erx_space_create, as the domain library makes a domain's,
  * not through the launcher: it is no test task, so its raw write is refused. Its fault
  * gate, which every such create names, is made before the counts are read and goes
@@ -675,6 +718,7 @@ erx_fiasco_root_main(void)
 	say("\n");
 
 	case_ends("yield", 0, MODE_YIELD, 0);
+	case_fp_state();
 	case_ends("service", ERX_SPACE_JIT, MODE_SERVICE, 0);
 	say_address(ALIAS_RX);
 	case_ends("write_rx", ERX_SPACE_JIT, MODE_WRITE_RX, ERX_FIASCO_TASK_STATUS_FAULT);

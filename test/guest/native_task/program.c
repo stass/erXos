@@ -37,6 +37,7 @@
 #include "liberx/generated/calls.h"
 #include "test/guest/bench/bench_line.h"
 #include "test/guest/bench/bench_window.h"
+#include "test/guest/native_task/fp.h"
 #include "test/guest/native_task/modes.h"
 
 #define PAGE		((uint64_t)ERX_PAGE_SIZE)
@@ -196,6 +197,41 @@ yield_helper(uint64_t rounds)
 		atomic_store_explicit(&posted, 2 * round, memory_order_release);
 	}
 	erx_thread_exit();
+}
+
+/*
+ * The FP state case (docs/design-fiasco.md, "Verification", FP state): a fresh thread reads its
+ * FP registers as zero, loads its pattern and finds it kept after every yield to the other task
+ * on its CPU for FP_WINDOW_MS, which overlaps the other task's window, and after its move from
+ * CPU 0 to CPU 1 halfway through when there is one. Its statuses are FP_STATUS_*.
+ */
+static int64_t
+mode_fp_state(uint64_t argument)
+{
+	const uint8_t pattern = (uint8_t)(argument >> 8);
+	const uint32_t cpus = (uint32_t)(argument >> 16) & 0xff;
+	const uint64_t self = erx_fiasco_thread_handle(erx_fiasco_thread_self()->index);
+	const uint64_t window_ns = FP_WINDOW_MS * UINT64_C(1000000);
+	bool move_pending = cpus > 1;
+	uint64_t start;
+
+	if (!fp_zero())
+		return (FP_STATUS_NOT_ZERO);
+	if (erx_thread_set_affinity(self, UINT64_C(1)) != ERX_OK)
+		return (FP_STATUS_NOT_PINNED);
+	fp_fill(pattern);
+	start = erx_fiasco_clock_ns();
+	for (uint64_t now = start; now - start < window_ns; now = erx_fiasco_clock_ns()) {
+		if (move_pending && now - start >= window_ns / 2) {
+			if (erx_thread_set_affinity(self, UINT64_C(2)) != ERX_OK)
+				return (FP_STATUS_NOT_MOVED);
+			move_pending = false;
+		}
+		erx_yield();
+		if (!fp_holds(pattern))
+			return (FP_STATUS_NOT_KEPT);
+	}
+	return (0);
 }
 
 /*
@@ -880,9 +916,9 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 	const uint64_t argument = args[0];
 	int64_t step;
 
-	/* Only MODE_SHARE, MODE_WAKE_ORDER and MODE_CEILING take parameters above their mode byte. */
+	/* Only MODE_SHARE, MODE_WAKE_ORDER, MODE_CEILING and MODE_FP_STATE take parameters above their mode byte. */
 	if ((argument & MODE_BITS) != MODE_SHARE && (argument & MODE_BITS) != MODE_WAKE_ORDER &&
-	    (argument & MODE_BITS) != MODE_CEILING && argument > MODE_BITS)
+	    (argument & MODE_BITS) != MODE_CEILING && (argument & MODE_BITS) != MODE_FP_STATE && argument > MODE_BITS)
 		return (90);
 	switch (argument & MODE_BITS) {
 	case MODE_SHARE:
@@ -922,6 +958,8 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 	}
 	case MODE_SPIN_STOP:
 		return (mode_spin_stop());
+	case MODE_FP_STATE:
+		return (mode_fp_state(argument));
 	case MODE_SPIN:
 		return (mode_spin());
 	case MODE_CEILING:
