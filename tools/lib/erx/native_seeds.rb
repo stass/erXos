@@ -32,6 +32,7 @@ module Erx
     LOCK = 'liberx/backend/fiasco/lock.h'
     BAND = 'liberx/backend/fiasco/band.c'
     POOL = 'liberx/backend/fiasco/page_pool.c'
+    VM_TABLE = 'liberx/backend/core/vm_table.c'
     LOCK_DOWN = "\t(void)erx_fiasco_semaphore_down(lock->semaphore, ERX_FIASCO_UMTX_FOREVER);\n"
     REAP_CALL = "\tif (erx_fiasco_service_call(ERX_FIASCO_CALL_THREAD_REAP, &request, sizeof(request), &reply) != ERX_OK)\n" \
                 "\t\treaper_refused(\"erx: reaper: the service refused a deletion\\n\");\n"
@@ -83,7 +84,7 @@ module Erx
                                                     suite: :watchdog, cpus: 1, expected: /UNCAUGHT/),
       'a missed pet powers off' => seed(Plant[END_PATH, 'machine_end(ERX_FIASCO_END_PET, end->cause);', 'machine_end(ERX_FIASCO_END_ASKED_OFF, end->cause);'],
                                         suite: :watchdog, cpus: 1, expected: /did not end by a reset/),
-      'the read-write alias mapped read-execute' => seed(Plant['liberx/backend/core/vm_table.c', 'addr + done, prot) != 0', 'addr + done, ERX_PROT_RX) != 0'],
+      'the read-write alias mapped read-execute' => seed(Plant[VM_TABLE, 'addr + done, prot) != 0', 'addr + done, ERX_PROT_RX) != 0'],
                                                          suite: :task, cpus: 1, expected: /service FAILED/),
       # The first half of the teardown's step 1: the task's threads, which the second half's
       # deletion of their semaphores and gate would otherwise find still running. The first case
@@ -468,7 +469,32 @@ module Erx
       # crash frame written, so the first faulting case's frame is not valid.
       "the root fault's frame write removed" =>
         seed(Plant[END_PATH, "\t\terx_crash_frame_write(end_record, ERX_CRASH_END_FAULT);\n", ''],
-             suite: :crash, cpus: 1, expected: /decommitted: crash frame: absent/)
+             suite: :crash, cpus: 1, expected: /decommitted: crash frame: absent/),
+      # Protection's seed (the same, "Protection"): a protect from read-write to read
+      # unmaps no write right, so write_dropped's second write succeeds.
+      'the drop step skipped' =>
+        seed(Plant[VM_TABLE, "\t\t[ERX_BACKEND_PAGE_R] = { .drop = VM_RIGHT_W, .after = ERX_BACKEND_PAGE_R },\n", "\t\t[ERX_BACKEND_PAGE_R] = { .after = ERX_BACKEND_PAGE_R },\n"],
+             suite: :task, cpus: 1, expected: /task: write_dropped FAILED/),
+      # Its second seed: giving an uncommitted page read access commits nothing, so
+      # every_protection_change's read of that page faults and ends the machine.
+      'commit on access change removed' =>
+        seed(Plant[VM_TABLE, "\t\t[ERX_BACKEND_PAGE_R] = { .take = true, .map = ERX_PROT_R, .after = ERX_BACKEND_PAGE_R },\n",
+                   "\t\t[ERX_BACKEND_PAGE_R] = { .after = ERX_BACKEND_PAGE_UNCOMMITTED },\n"],
+             suite: :memory, cpus: 1, expected: /exited before completing its transcript/),
+      # Native boot's seed (the same, "Native boot"): the root never powers off, so
+      # erx: end off never follows the root's line; the watchdog's later reset would
+      # end QEMU as the clean run's power-off does.
+      'the shutdown removed' =>
+        seed(Plant['liberx/backend/fiasco/root_no_program.c', "\t(void)erx_machine_end(0, ERX_END_OFF);\n",
+                   "\terx_fiasco_sleep_forever();\n"],
+             suite: :boot, cpus: 1, expected: /checkpoint timed out: end-off/),
+      # musl's seed (the same, "musl"): a protect to the protection a page already has
+      # unmaps it and maps it again, as a protect that commits first would, so the
+      # thread running on that page in mprotect_same_runs faults and ends the machine.
+      'a protect to its own protection unmapping the page' =>
+        seed(Plant[VM_TABLE, "\t\t[ERX_BACKEND_PAGE_RX] = { .after = ERX_BACKEND_PAGE_RX },\n",
+                   "\t\t[ERX_BACKEND_PAGE_RX] = { .drop = VM_RIGHTS_ALL, .map = ERX_PROT_RX, .after = ERX_BACKEND_PAGE_RX },\n"],
+             suite: :musl, cpus: 4, expected: /exited before completing its transcript/)
     }.freeze
 
     # The system-call fuzz campaign's memory check's plants (docs/design-fiasco.md, "The

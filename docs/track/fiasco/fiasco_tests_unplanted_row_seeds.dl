@@ -1,0 +1,16 @@
+item(id: :fiasco_tests_unplanted_row_seeds, title: "Seeds the memory, protection and musl rows name that nothing plants", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  tag(name: :bug).
+  body(text: """
+    design-fiasco.md's verification table names seeds that Erx::NativeSeeds does not plant:
+    Memory's wrong window page, a protect that takes a fresh page and the pool check removed;
+    musl's `FUTEX_REQUEUE` restored and `__unmapself` not releasing; and no seed shows that a
+    refused protect changes nothing (Protection), which the plan applied page by page would
+    break. The memory and musl seeds that are planted expect only "QEMU exited before
+    completing its transcript", which any early crash also gives: the early-end message
+    should name the checkpoint still pending (Erx::Qemu's early_end_message), so each seed
+    can expect its own case.
+    """).
+  see(target: "docs/design-fiasco.md#verification").
+  see(target: "tools/lib/erx/native_seeds.rb").
+}

@@ -7,6 +7,7 @@ require 'minitest/autorun'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/bench_suite'
 require_relative '../../tools/lib/erx/function_api'
+require_relative '../../tools/lib/erx/native_boot'
 require_relative '../../tools/lib/erx/native_console_ring'
 require_relative '../../tools/lib/erx/native_crash'
 require_relative '../../tools/lib/erx/native_domain'
@@ -14,6 +15,7 @@ require_relative '../../tools/lib/erx/native_irq'
 require_relative '../../tools/lib/erx/native_kernel_trap'
 require_relative '../../tools/lib/erx/native_lock'
 require_relative '../../tools/lib/erx/native_memory'
+require_relative '../../tools/lib/erx/native_musl'
 require_relative '../../tools/lib/erx/native_seeds'
 require_relative '../../tools/lib/erx/native_semaphore_race'
 require_relative '../../tools/lib/erx/native_space'
@@ -23,8 +25,8 @@ require_relative '../../tools/lib/erx/native_task'
 require_relative '../../tools/lib/erx/native_watchdog'
 require_relative '../fixtures/generated_tree'
 
-# The threads, watchdog, task, interrupt, lock, space, domain, function-API, memory and
-# crash suites' seeded failures (docs/design-fiasco.md, "Verification"): each seed breaks
+# The threads, watchdog, task, interrupt, lock, space, domain, function-API, memory, crash,
+# boot and musl suites' seeded failures (docs/design-fiasco.md, "Verification"): each seed breaks
 # one thing in a copy of the sources, and the suite's run under HVF must say so,
 # naming the case. A seed that makes no difference means its case does not run the code
 # it claims to. The native bench guests' seeded builds
@@ -36,9 +38,10 @@ require_relative '../fixtures/generated_tree'
 class NativeSeedsTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   # What the seeded suites compile, at the same paths as in the tree: the interrupt
-  # root takes erx_device's C from ERTS's NIF directory, and every program the
-  # generated tree's sources and headers.
-  COPIED = %w[include kernel liberx test otp/erts/emulator/nifs/erxos build/gen].freeze
+  # root takes erx_device's C from ERTS's NIF directory, the musl root's CPU feature
+  # code musl's aarch64 hwcap header, and every program the generated tree's sources
+  # and headers.
+  COPIED = %w[include kernel liberx test otp/erts/emulator/nifs/erxos build/gen musl/arch/aarch64/bits].freeze
   # The seeded fuzz campaign's budget. A gate send that writes past the root's message
   # registers is about one in 2,000 (an even word count of 62, a zero last register, two or
   # more items), and the campaign makes some 800 gate sends a second.
@@ -56,6 +59,8 @@ class NativeSeedsTest < Minitest::Test
     when :function_api then Erx::FunctionApi::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     when :memory then Erx::NativeMemory::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     when :crash then Erx::NativeCrash::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
+    when :boot then Erx::NativeBoot::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
+    when :musl then Erx::NativeMusl::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     end
   end
 
