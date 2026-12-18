@@ -1,0 +1,18 @@
+item(id: :fiasco_tests_machine_end_judged_once, title: "Erx::Qemu judges a boot's last end line, not each suite", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  tag(name: :bug).
+  body(text: """
+    A guest whose power-off the kernel ignores is reset by Fiasco's watchdog some 60 seconds
+    later, and QEMU, run with -no-reboot, exits cleanly, which `machine_end: true` takes as
+    the end. NativeBoot.check_end (wants erx: end off) and NativeBench.check_end (wants
+    erx: end reset) each judge the last end line after Erx::Qemu#run returns, with different
+    patterns and messages; native_domain, native_irq, native_crash, function_api and the debug
+    log probe judge none, so a kernel that ignores their power-off may still pass. Erx::Qemu#run
+    should take the expected end (off or reset), judge the last end line once after the drain
+    and before the reuse store holds the boot as passed, and both check_end functions go.
+    Settled by a seed that makes the kernel ignore a power-off and fails every suite above.
+    """).
+  see(target: "tools/lib/erx/qemu.rb").
+  see(target: "tools/lib/erx/native_boot.rb").
+  see(target: "tools/lib/erx/native_bench.rb").
+}

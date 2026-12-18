@@ -15,7 +15,8 @@ class NativeBootTest < Minitest::Test
   BUILT = Struct.new(:build_id, :index_hash).new('b0a36f6eb31731fa', 'dc9c' * 16)
   GOOD = "erx: root task: build b0a36f6eb31731fa index #{'dc9c' * 16} entries 6\r\n".b
 
-  def verifier = M.checkpoints(BUILT).last.fetch(:verify)
+  def point(name) = M.checkpoints(BUILT).to_h { |each| [each.fetch(:name), each] }.fetch(name)
+  def verifier = point('root-task').fetch(:verify)
 
   def test_the_root_line_of_this_image_passes
     assert_match M.root_line(BUILT), GOOD
@@ -33,17 +34,30 @@ class NativeBootTest < Minitest::Test
   end
 
   # A root that refused still opens its line the same way, so the refusal's
-  # reason reaches the report instead of a deadline.
+  # reason reaches the report at the root's checkpoint, before the run waits for
+  # a power-off that a refusal does not owe.
   def test_a_refusal_fails_at_once_and_names_its_reason
     refusal = "erx: root task refused the boot: record_extent\r\n".b
-    assert_match M.checkpoints(BUILT).last.fetch(:pattern), refusal
+    assert_match point('root-task').fetch(:pattern), refusal
     error = assert_raises(Erx::Error) { verifier.call(refusal) }
     assert_includes error.message, 'record_extent'
   end
 
-  def test_the_root_line_comes_after_the_banner
-    assert_equal %w[bootstrap-memory erxos-art erxos-banner development-warning root-task],
+  def test_the_root_line_comes_after_the_banner_and_the_power_off_last
+    assert_equal %w[bootstrap-memory erxos-art erxos-banner development-warning root-task end-off],
                  M.checkpoints(BUILT).map { |point| point.fetch(:name) }
+  end
+
+  # The transcript ends at the root's power-off; a machine the watchdog reset after
+  # it, or one that never ended, fails.
+  def test_only_a_machine_powered_off_passes_its_end
+    assert_match point('end-off').fetch(:pattern), "erx: end off\r\n".b
+    refute_match point('end-off').fetch(:pattern), "erx: end reset\r\n".b
+    assert_nil M.check_end("erx: root task: build b0a36f6eb31731fa\r\nerx: end off\r\n".b)
+    error = assert_raises(Erx::Error) { M.check_end("erx: kernel stop: the root task's end: watchdog\r\nerx: end reset\r\n".b) }
+    assert_match(/end reset.*not by a power-off/, error.message)
+    assert_raises(Erx::Error) { M.check_end("erx: end off\r\nerx: end reset\r\n".b) }
+    assert_raises(Erx::Error) { M.check_end("erx: root task: build b0a36f6eb31731fa\r\n".b) }
   end
 
   def test_a_root_needs_both_tools_named
