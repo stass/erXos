@@ -1,0 +1,17 @@
+item(id: :hostlink_tmp_attach_refused_core_provider, title: "The host link refuses attach to tmp with enoent, so the production image suite's files check fails", severity: :high) {
+  body(text: """
+    On branch doom-evidence 5e89b24f5f (master a8cef22b9 with the QEMU record at 1 GiB), the production
+    image suite's hvf 1-CPU files check (files_boot in tools/lib/erx/production_image.rb, through
+    FilesGuest.read_through) fails with "attach: enoent", while the guest's own probe wrote and read
+    /tmp/files_probe. The host link's tree lookup (erlang/apps/erx_uart/src/erx_hostlink_files.erl,
+    which matches provider := {grant, Pid, Tree}) finds no grant for tmp, since prim_file's table
+    (otp/erts/preloaded/src/prim_file.erl) mounts /tmp with provider core after 5287b5a00e moved /tmp
+    into the file core; erx_hostlink_9p.erl then refuses the attach. Read from the logs and code, not
+    yet reproduced on master. Settled when the host link serves tmp from the core provider (or the
+    suite stops reading /tmp through it), with an erx_hostlink_9p test that attaches tmp against
+    prim_file's real table shape, and docs/design-files.md and docs/design-tmp.md agree.
+    """).
+  see(target: "erlang/apps/erx_uart/src/erx_hostlink_files.erl").
+  see(target: "tools/lib/erx/files_guest.rb").
+  tag(name: :bug).
+}
