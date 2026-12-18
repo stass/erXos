@@ -1042,10 +1042,10 @@ class DomPlannerTest < Minitest::Test
 
   # A framebuffer row (docs/design-device-tree.md, "Facts into records"): /chosen and
   # simple-framebuffer, no kind a runtime drives and no line, as the Raspberry Pi 4's
-  # record has it, here at 4 MiB clear of QEMU virt's register windows. Its holder's record
-  # is the root's framebuffer record over the framebuffer's pages, which the give windows
-  # once the root places the framebuffer, so the view admits a configured holder and the
-  # library plans the row.
+  # record has it, here as a 4 MiB window just past QEMU virt's RAM (framebuffer_window).
+  # Its holder's record is the root's framebuffer record over the framebuffer's pages, which
+  # the give windows once the root places the framebuffer, so the view admits a configured
+  # holder and the library plans the row.
   def test_a_configured_row_holding_a_framebuffer_is_admitted
     assert_equal 1, admit(framebuffer_held).report.fetch('child_plan_instances')
   end
@@ -1056,25 +1056,31 @@ class DomPlannerTest < Minitest::Test
   # into the window leaves its three whole pages as the one range, never the window; placing
   # the first again takes that range back.
   def test_only_a_placed_framebuffer_leaves_a_range_and_only_its_own_pages
+    base = framebuffer_window
     lines = view_lines(admit(framebuffer_held).bytes, 'framebuffer-ranges', 'framebuffer')
     row = lines.first[/\Aframebuffer (\d+) /, 1]
     assert_equal ["framebuffer #{row} built ranges=", "framebuffer #{row} outside placed=0 ranges=",
-                  "framebuffer #{row} inside placed=1 ranges=0x7e000000+0x3000 offset=0x400 size=0x2000",
+                  "framebuffer #{row} inside placed=1 ranges=0x#{base.to_s(16)}+0x3000 offset=0x400 size=0x2000",
                   "framebuffer #{row} again placed=0 ranges="], lines
   end
 
   # The development manifest with the Raspberry Pi 4's framebuffer unit added to QEMU virt's
-  # platform, at 4 MiB clear of its register windows, and held by alpha.
+  # platform, at framebuffer_window, and held by alpha.
   def framebuffer_held
     platform = JSON.parse(JSON.generate(@context.platform.record))
     pi = JSON.parse(File.read(File.join(ROOT, 'config/platforms/raspi4b.json')))
     framebuffer = pi.fetch('units').find { |unit| unit.fetch('key') == 'framebuffer' }
-    framebuffer.fetch('devices').first.merge!('base' => 0x7e00_0000, 'size' => 0x40_0000)
+    framebuffer.fetch('devices').first.merge!('base' => framebuffer_window, 'size' => 0x40_0000)
     platform.fetch('units') << framebuffer
     @context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: platform))
     ManifestContextFixture.substitute(@source, /^unit net\n  placement "net"\n  holder system\n/,
                                       "\\0unit framebuffer\n  placement \"framebuffer\"\n  holder @domain.alpha\n")
   end
+
+  # The base of the test's framebuffer window: the first byte past QEMU virt's RAM as its
+  # platform record states it, so the window meets neither RAM, which the manifest check
+  # refuses, nor a register window, all of which lie below RAM or far above it.
+  def framebuffer_window = Erx::RamRanges.finish(@context.platform.ram_ranges.last)
 
   # A driven device's path is the PATH of the record its holder's creation writes, so the
   # view refuses one that is not a node path the record holds, and no creation fails for
