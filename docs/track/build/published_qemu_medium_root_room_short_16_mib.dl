@@ -21,4 +21,5 @@ item(id: :published_qemu_medium_root_room_short_16_mib, title: "make pack PLATFO
   see(target: "tools/lib/erx/root_startup.rb").
   see(target: "docs/guide/getting-started.md").
   tag(name: :bug).
+  closed(as: :done, note: "config/platforms/qemu-virt.json raises the record to 1 GiB, with fiasco_reserve 62 MiB by Fiasco's rule. The suite did not stop the growth because the landing gate's trees fetch no Doom example, which the suite's published step needs, and the suite ran for neither change. test_the_published_qemu_medium_fits_on_the_records_machine now refuses a grown root_memory at every make check; archive growth stays with published_archive_growth_unchecked_at_landing").
 }

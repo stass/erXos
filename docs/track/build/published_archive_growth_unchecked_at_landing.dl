@@ -1,0 +1,16 @@
+item(id: :published_archive_growth_unchecked_at_landing, title: "The published QEMU medium's archive growth is checked by no landing gate", severity: :medium) {
+  body(text: """
+    test_the_published_qemu_medium_fits_on_the_records_machine (test/host/production_image_test.rb)
+    admits the checked-in qemu-virt manifest on its record at every `make check` with the published
+    archive's size as measured (112,656,384 bytes, Doom included), so a root_memory that grows past
+    the room fails at landing. The archive's own growth is checked only by a pack of the published
+    medium: `make pack`, check-reproducible, and the production image suite's published step, which
+    refuses a tree without the Doom example, as the landing gate's trees are (their fetch names no
+    example), and runs only when a landing names the suite. Settled when a landing check packs the
+    published medium's real contents: the gate's fetch takes `--example doom` and the suite runs at
+    each landing, or the published step packs a stand-in of Doom's recorded size.
+    """).
+  see(target: "tools/lib/erx/production_image.rb").
+  see(target: "test/host/production_image_test.rb").
+  tag(name: :bug).
+}

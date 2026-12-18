@@ -1698,9 +1698,9 @@ class ManifestCheckTest < Minitest::Test
 
   # A framebuffer row (docs/design-device-tree.md, "The framebuffer record"): /chosen and
   # simple-framebuffer, with no line or flags, its window whole pages clear of every
-  # register window: 0x7e000000, 4 MiB, above QEMU virt's devices.
+  # register window: 0x80000000, 4 MiB, just past QEMU virt's RAM.
   FRAMEBUFFER = { role: 'framebuffer', path: '/chosen', compatible: 'simple-framebuffer', line: 0, flags: 0,
-                  base: 0x7e00_0000, size: 0x40_0000 }.freeze
+                  base: 0x8000_0000, size: 0x40_0000 }.freeze
 
   def test_a_framebuffer_window_clear_of_every_register_window_is_accepted
     admit(*with_extra_device(**FRAMEBUFFER))
@@ -1716,11 +1716,11 @@ class ManifestCheckTest < Minitest::Test
 
     source, = with_extra_device(**FRAMEBUFFER)
     framebuffer = with_extra_device_platform(**FRAMEBUFFER)
-    unplaced = console.merge('path' => '/unplaced@7e3ff000', 'base' => 0x7e3f_f000, 'size' => 0x10,
+    unplaced = console.merge('path' => '/unplaced@803ff000', 'base' => 0x803f_f000, 'size' => 0x10,
                              'placement_key' => 'unplaced')
     framebuffer.fetch('units') << { 'key' => 'unplaced', 'devices' => [unplaced] }
     refused(Erx::Manifest::Invalid, 'devices.base', source, context(platform: framebuffer),
-            message: %r{meets /unplaced@7e3ff000's})
+            message: %r{meets /unplaced@803ff000's})
 
     # The console's selector written as the codec's number is the same device-tree row.
     numbered = with_extra_device_platform(**FRAMEBUFFER, base: console.fetch('base') & ~0xfff, size: 0x1000)
@@ -1729,7 +1729,7 @@ class ManifestCheckTest < Minitest::Test
 
     # A device starting at the window's end does not meet it.
     after = with_extra_device_platform(**FRAMEBUFFER)
-    after.fetch('units') << { 'key' => 'after', 'devices' => [unplaced.merge('path' => '/after@7e400000', 'base' => 0x7e40_0000,
+    after.fetch('units') << { 'key' => 'after', 'devices' => [unplaced.merge('path' => '/after@80400000', 'base' => 0x8040_0000,
                                                                              'placement_key' => 'after')] }
     admit(source, context(platform: after))
   end
@@ -1749,7 +1749,7 @@ class ManifestCheckTest < Minitest::Test
 
   def test_a_framebuffer_row_of_another_shape_is_refused
     [{ path: '/framebuffer@0' }, { compatible: 'virtio,mmio' }, { line: 40 }, { flags: 1 },
-     { size: 0x40_0800 }, { base: 0x7e00_0800 }, { dma: 'unconfined', dma_memory: 4096 }].each do |change|
+     { size: 0x40_0800 }, { base: 0x8000_0800 }, { dma: 'unconfined', dma_memory: 4096 }].each do |change|
       refused(Erx::Manifest::Invalid, 'context.platform.devices', *with_extra_device(**FRAMEBUFFER, **change),
               message: /framebuffer/)
     end

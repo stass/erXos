@@ -13,8 +13,8 @@ item(id: :board_root_memory_declared_by_hand, title: "board manifests: root_memo
     the development manifest needs no edit of a board file. Settled by a change after which
     adding a facet to `config/manifest/development.txt` needs no root_memory edit. The same
     figure is also bounded from above by a test: suite_manifests_test admits the posix_bench
-    suite's manifest against QEMU virt's 768 MiB record, though the suite boots with GROWTH_MIB
-    more (PosixBench.machine), so it held QEMU virt's apps row to 148 MiB rather than 150.
+    suite's manifest against PosixBench.machine's record, QEMU virt's RAM and GROWTH_MIB
+    more; against the bare record it held QEMU virt's apps row to 148 MiB rather than 150.
     """).
   see(target: "docs/design-system.md#the-manifest").
   see(target: "docs/track/build/packer_reports_least_root_memory.dl").

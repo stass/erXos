@@ -151,7 +151,7 @@ class InteractiveBootTest < Minitest::Test
     assert_equal '3072', argv[argv.index('-m') + 1]
     [512, 4097].each do |memory_mib|
       error = assert_raises(Erx::Error) { Erx::InteractiveBoot.machine(platform: PLATFORM, without_web: false, memory_mib: memory_mib) }
-      assert_match(/#{memory_mib} MiB is outside 768 MiB, the board's, to 4096 MiB/, error.message)
+      assert_match(/#{memory_mib} MiB is outside 1024 MiB, the board's, to 4096 MiB/, error.message)
     end
   end
 

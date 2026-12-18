@@ -69,7 +69,7 @@ machine refuses a walk that names `..` with `EINVAL`, as it does for
 its own clients, which resolve `..` themselves, so a host client that
 sends `..` instead sees that error.
 
-The development image boots on 768 MiB, and its apps share about 150 MiB, so
+The development image boots on 1 GiB, and its apps share about 150 MiB, so
 one app of the default 64 MiB runs at a time.
 An app that declares more `memory` than that is refused at install. To run
 one, give the machine more RAM:
@@ -79,10 +79,10 @@ tools/erx boot --memory-mib 3072
 ```
 
 The image is then packed for, and QEMU boots, a machine of that RAM, and
-everything it adds beyond 768 MiB, less the part Fiasco keeps, goes to the
-`apps` row and to `root_memory`. 3072 MiB gives apps about 2.2 GiB, enough
+everything it adds beyond 1 GiB, less the part Fiasco keeps, goes to the
+`apps` row and to `root_memory`. 3072 MiB gives apps about 2 GiB, enough
 for one app that declares 2 GiB. Every other budget stays as the board's
-manifest states it. The value runs from 768 to 4096, and `--memory-mib`
+manifest states it. The value runs from 1024 to 4096, and `--memory-mib`
 does not go with `--medium` or `--without-web`, whose images keep their
 own machine. An image packed this way boots only on its machine: booted
 with less RAM, the root refuses its `root_memory`.

@@ -1186,6 +1186,31 @@ end
     assert_same source, board.with_apps_growth(source)
   end
 
+  # The published QEMU medium (MediumKind.published: what `make pack PLATFORM=qemu-virt`
+  # writes and docs/guide/getting-started.md boots) is the board's own manifest on the
+  # record's machine, with an archive that carries the Doom example. The suite's published
+  # step packs it, but only in a tree whose Doom example is fetched. Here the checked-in
+  # manifest and record meet the published archive as measured, Doom included, at every
+  # landing: check_archive raises if root_memory leaves the archive no room on the record's
+  # RAM. The archive's own growth is checked only by the pack. The figures are a pack of the
+  # published medium with Doom fetched (history record doom/2026-12-17-qemu): the archive's
+  # size, and the kernel's and sigma0's extents, whole pages.
+  PUBLISHED_ARCHIVE_BYTES = 112_656_384
+  PUBLISHED_LOADED_BYTES = 2_740_224
+
+  def test_the_published_qemu_medium_fits_on_the_records_machine
+    virt = Erx::Platform.load(root: ROOT, name: 'qemu-virt')
+    machine = Erx::ProductionImage::Machine.development(virt)
+    codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
+    arguments = ManifestContextFixture.arguments(codec).merge(platform: machine.record, build_kind: 'development')
+    report = Erx::Manifest.admit(source: virt.manifest_source(ROOT), codec: codec, context: Erx::Manifest::Context.new(**arguments),
+                                 planner: ManifestContextFixture.accepting_planner).report
+    room = Erx::Manifest::RootStartup.check_archive(archive_bytes: PUBLISHED_ARCHIVE_BYTES, root_memory: report.fetch('root_memory'),
+                                                    dma_memory: report.fetch('dma_memory'), loaded_bytes: PUBLISHED_LOADED_BYTES,
+                                                    **Erx::Manifest::RootStartup.archive_machine(machine.board))
+    assert_operator room.archive_max_bytes, :>=, PUBLISHED_ARCHIVE_BYTES
+  end
+
   # A QEMU virt machine with more RAM than its record (Machine.of_ram, `tools/erx boot
   # --memory-mib`) gives the room it adds, RAM less fiasco_reserve, to the apps row and
   # root_memory alone: 3 GiB holds the unkernel example's app, which declares 2 GiB, and its

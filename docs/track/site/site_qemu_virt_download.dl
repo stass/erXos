@@ -12,8 +12,8 @@ item(id: :site_qemu_virt_download, title: "site, the QEMU virt download", severi
     beside the medium, or a loader on the medium; without it the boot value is `unknown` and no `system` tree, so no
     kiosk and no `/bin/doom`, is served. A published tree is QEMU's own dump for one machine (its RAM, CPU count and,
     unverified, the accelerator and QEMU version it was dumped under), so the command must pin those, and the pack
-    would run QEMU, which it does not yet. The published medium carries Doom and is packed for 768 MiB
-    (`ProductionImage::Machine.development`), so its command takes `-m 768`, a display and the virtio keyboard,
+    would run QEMU, which it does not yet. The published medium carries Doom and is packed for 1 GiB
+    (`ProductionImage::Machine.development`), so its command takes `-m 1024`, a display and the virtio keyboard,
     as `tools/erx boot --medium --print` gives them.
     """).
   see(target: "site/README.md").

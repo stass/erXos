@@ -28,7 +28,7 @@ class PlatformTest < Minitest::Test
   def test_the_development_record_states_virts_ram
     assert_equal 'qemu-virt', VIRT.name
     assert_equal 0x4000_0000, VIRT.ram_first
-    assert_equal [768, 48 << 20], [VIRT.memory_mib, VIRT.record.fetch('fiasco_reserve')]
+    assert_equal [1024, 62 << 20], [VIRT.memory_mib, VIRT.record.fetch('fiasco_reserve')]
     assert_equal 'config/manifest/qemu-virt-development.txt', VIRT.manifest_path
     assert File.file?(File.join(ROOT, VIRT.manifest_path))
     assert_equal %w[web display usb pcie media], VIRT.record.fetch('site_leaves_out')
@@ -98,19 +98,19 @@ end
   end
 
   # Fiasco keeps 6% of RAM, at most 3328 MiB, rounded up to its 2 MiB superpage: on
-  # virt's 768 MiB 46.08 MiB rounds up to 48, on 948 MiB, the first of the 4 GB Pi 4's ranges, 56.88 to 58,
+  # virt's 768 MiB 46.08 MiB rounds up to 48, on its record's 1024 MiB 61.44 to 62, on 948 MiB, the first of the 4 GB Pi 4's ranges, 56.88 to 58,
   # on 2 GiB 122.88 to 124, and past about 55 GiB the cap holds.
   def test_fiasco_keeps_six_per_cent_of_ram_on_superpages
-    { 112 => 8, 256 => 16, 512 => 32, 640 => 40, 704 => 44, 768 => 48, 896 => 54, 948 => 58, 2048 => 124, 65_536 => 3328 }.each do |ram_mib, reserve_mib|
+    { 112 => 8, 256 => 16, 512 => 32, 640 => 40, 704 => 44, 768 => 48, 896 => 54, 948 => 58, 1024 => 62, 2048 => 124, 65_536 => 3328 }.each do |ram_mib, reserve_mib|
       assert_equal reserve_mib << 20, Erx::Platform.fiasco_reserve(ram_mib << 20), "#{ram_mib} MiB"
     end
   end
 
   # A record whose fiasco_reserve is not Fiasco's rule on its RAM is refused, by name.
   def test_a_reserve_other_than_fiascos_rule_is_refused
-    [46, 50].each do |mib|
+    [60, 64].each do |mib|
       error = assert_raises(Erx::Error) { Erx::Platform.new(name: 'qemu-virt', record: record(fiasco_reserve: mib << 20)) }
-      assert_equal "config/platforms/qemu-virt.json: fiasco_reserve must be Fiasco's kernel memory on its RAM, 48 MiB",
+      assert_equal "config/platforms/qemu-virt.json: fiasco_reserve must be Fiasco's kernel memory on its RAM, 62 MiB",
                    error.message
     end
   end
@@ -119,8 +119,8 @@ end
   # 4 GB Pi 4's two, below the VideoCore's memory and below the peripherals. RAM's first
   # address and size follow from them, and Fiasco's reserve from the size.
   def test_ram_is_the_records_ranges_and_its_first_address_and_size_follow
-    assert_equal [[0x4000_0000, 768 << 20]], VIRT.ram_ranges
-    assert_equal [0x4000_0000, 768 << 20], [VIRT.ram_first, VIRT.ram_bytes]
+    assert_equal [[0x4000_0000, 1024 << 20]], VIRT.ram_ranges
+    assert_equal [0x4000_0000, 1024 << 20], [VIRT.ram_first, VIRT.ram_bytes]
     pi = Erx::Platform.load(root: ROOT, name: 'raspi4b')
     assert_equal [[0, 0x3b40_0000], [0x4000_0000, 0xbc00_0000]], pi.ram_ranges
     assert_equal [0, 3956 << 20, 238 << 20], [pi.ram_first, pi.ram_bytes, pi.record.fetch('fiasco_reserve')]
@@ -182,7 +182,7 @@ end
   # Raspberry Pi 4's, places the development root 64 MiB from 0.
   def test_the_roots_place_counts_from_the_records_ram
     assert_equal 0x4000_0000 + (64 << 20), Erx::ProductionImage::Machine.development(VIRT).root_address
-    low = Erx::Platform.new(name: 'qemu-virt', record: record(ram: [[0, 768 << 20]]))
+    low = Erx::Platform.new(name: 'qemu-virt', record: record(ram: [[0, 1024 << 20]]))
     assert_equal 64 << 20, Erx::ProductionImage::Machine.development(low).root_address
     assert_equal Erx::NativeRoot.development_place(low), Erx::ProductionImage::Machine.development(low).root_address
   end
@@ -225,9 +225,10 @@ end
     assert_equal pi.ram_ranges, machine.(pi, pi.memory_mib).ram_ranges
     assert_match(/raspi4b's RAM is its record's 3956 MiB, not 4096/,
                  assert_raises(Erx::Error) { machine.(pi, 4096).ram_ranges }.message)
-    assert_equal [[0x4000_0000, 896 << 20]], machine.(VIRT, 896).ram_ranges
+    grown = VIRT.memory_mib + 128
+    assert_equal [[0x4000_0000, grown << 20]], machine.(VIRT, grown).ram_ranges
     assert_raises(Erx::Error) { Erx::RamRanges.grown(VIRT.ram_ranges, 512 << 20) }
-    assert_raises(Erx::Error) { Erx::RamRanges.cut(VIRT.ram_ranges, 1024 << 20) }
+    assert_raises(Erx::Error) { Erx::RamRanges.cut(VIRT.ram_ranges, 1280 << 20) }
   end
 
   # The rules check an image against the record's board alone, a 4 GB Pi 4 with Fiasco's
@@ -252,6 +253,6 @@ end
   # first range and the first GiB of the second; virt's -m holds all of the record's.
   def test_a_models_memory_is_what_it_has_of_the_records_ram
     assert_equal 948 + 1024, Erx::QemuPlan.memory_of(Erx::Platform.load(root: ROOT, name: 'raspi4b'))
-    assert_equal 768, Erx::QemuPlan.memory_of(VIRT)
+    assert_equal 1024, Erx::QemuPlan.memory_of(VIRT)
   end
 end

@@ -647,8 +647,9 @@ class QemuTest < Minitest::Test
 
   def test_boot_summary_must_match_guest_ram
     qemu = Erx::Qemu.new(root: @directory, program: fake_guest(output: boot_transcript(available: RAM)))
-    error = assert_raises(Erx::Error) { qemu.run(platform: PLATFORM, accel: 'tcg', image: image, memory_mib: 1024) }
-    assert_match(/expected '.*Kernel: 1024\.0 MiB'/, error.message)
+    smaller = PLATFORM.memory_mib - 256
+    error = assert_raises(Erx::Error) { qemu.run(platform: PLATFORM, accel: 'tcg', image: image, memory_mib: smaller) }
+    assert_match(/expected '.*Kernel: #{smaller}\.0 MiB'/, error.message)
   end
 
   def test_boot_reporting_more_available_than_total_memory_fails

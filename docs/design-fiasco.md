@@ -2495,8 +2495,8 @@ RAM, which `tools/erx boot` also gives QEMU as `-m`, so its image and its boot c
 image booted with less RAM is refused by the root, whose `root_memory` the pool cannot hold. QEMU's `raspi4b` model is such a machine with less RAM
 (`Machine.qemu_model`, [design-platforms.md](design-platforms.md#bring-up-under-qemu), "The model's
 image"); on QEMU `virt`, whose `-m` grows the record's one RAM range, `tools/erx boot --memory-mib N`
-(768 to 4096) packs and boots the development image on one with more, so an app that declares more `memory` than
-the development `apps` row holds is admitted: 3072 MiB gives the row about 2.2 GiB. A board's RAM ends
+(1024 to 4096) packs and boots the development image on one with more, so an app that declares more `memory` than
+the development `apps` row holds is admitted: 3072 MiB gives the row about 2 GiB. A board's RAM ends
 where its hardware's does, so a board machine with more RAM than its record is refused.
 
 | Archive entry | Kind | What it is |

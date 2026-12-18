@@ -58,7 +58,7 @@ module Erx
     # check proves the real figures (Manifest::RootStartup.check_archive).
     BOOT_ROOM = 128 << 20
     # The machine of a medium boot on platform's board: a machine with room for the medium
-    # manifest's two domains (manifest). RAM is 768 MiB, QEMU virt's own, or, where one of
+    # manifest's two domains (manifest). RAM is 768 MiB, less than QEMU virt's record, or, where one of
     # manifests (the sources the suite packs) needs more, the least that holds its
     # root_memory and BOOT_ROOM beside Fiasco's part (Machine#holding), so the rows a
     # suite adds, which grow root_memory (Manifest::Edit.rooted), grow the RAM with it.
