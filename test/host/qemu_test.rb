@@ -610,7 +610,7 @@ class QemuTest < Minitest::Test
     error = assert_raises(Erx::Error) { qemu.run(platform: PLATFORM, accel: 'tcg', image: image, checkpoints: points) }
     assert_equal 'QEMU exited before completing its transcript, at checkpoint suite-second', error.message
   end
-  
+
   # QEMU exits 0 on SIGTERM and gtimeout passes that status on, so only QEMU's own line
   # tells a run stopped from outside from a guest that ended the machine.
   def test_qemu_stopped_by_a_signal_says_so

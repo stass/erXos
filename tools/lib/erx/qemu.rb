@@ -883,7 +883,7 @@ module Erx
     end
 
     # The name of the checkpoint the transcript waits for, or nil once it is whole.
-    def pending = @checkpoints[@observed.size]&.fetch(:name)
+    def pending_checkpoint = @checkpoints[@observed.size]&.fetch(:name)
 
     private
 
@@ -1128,7 +1128,7 @@ module Erx
         report['link'] = session.value if session
         # A remote boot's log was judged on the remote host's clock, up to its last sample.
         matcher.drain(serial, elapsed: remote_run ? remote_run.guest_seconds.to_i : elapsed(guest_started))
-        raise Error, early_end_message(record.fetch('log'), pending: matcher.pending) unless matcher.done?
+        raise Error, early_end_message(record.fetch('log'), pending: matcher.pending_checkpoint) unless matcher.done?
         report['state'] = 'passed'
         report['elapsed_seconds'] = elapsed(started)
         reuse.hold(key: key, serial: serial, report: report) if key

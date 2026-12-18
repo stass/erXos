@@ -38,10 +38,9 @@ require_relative '../fixtures/generated_tree'
 class NativeSeedsTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   # What the seeded suites compile, at the same paths as in the tree: the interrupt
-  # root takes erx_device's C from ERTS's NIF directory, the musl root's CPU feature
-  # code musl's aarch64 hwcap header, and every program the generated tree's sources
-  # and headers.
-  COPIED = %w[include kernel liberx test otp/erts/emulator/nifs/erxos build/gen musl/arch/aarch64/bits].freeze
+  # root takes erx_device's C from ERTS's NIF directory, the musl suite its C library,
+  # and every program the generated tree's sources and headers.
+  COPIED = %w[include kernel liberx test otp/erts/emulator/nifs/erxos build/gen musl].freeze
   # The seeded fuzz campaign's budget. A gate send that writes past the root's message
   # registers is about one in 2,000 (an even word count of 62, a zero last register, two or
   # more items), and the campaign makes some 800 gate sends a second.

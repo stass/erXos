@@ -13,4 +13,5 @@ item(id: :fiasco_tests_unplanted_row_seeds, title: "Seeds the memory, protection
     """).
   see(target: "docs/design-fiasco.md#verification").
   see(target: "tools/lib/erx/native_seeds.rb").
+  closed(as: :done, note: "Erx::Qemu names the checkpoint pending at an early end, and Erx::NativeSeeds plants the wrong window page, a protect that takes a fresh page, the pool check removed, the plan applied page by page (Protection: a refused protect changes nothing), FUTEX_REQUEUE restored and __unmapself not releasing, the musl seeds in a C library built from the seeded tree; each failed its own case in one HVF run of test/integration/native_seeds_test.rb").
 }

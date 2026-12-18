@@ -39,10 +39,13 @@ module Erx
       end
     end
 
-    def initialize(root:, runner:, compiler:)
+    # source is the tree musl's sources come from, which a test may seed with a fault
+    # (Erx::NativeSeeds); the rest of the build comes from root.
+    def initialize(root:, runner:, compiler:, source: root)
       raise Error, 'set ERX_CLANG to the installed LLVM clang' if compiler.to_s.empty?
 
       @root = File.expand_path(root)
+      @source = File.expand_path(source)
       @runner = runner
       @compiler = compiler
     end
@@ -114,7 +117,7 @@ module Erx
 
     private
 
-    def source = File.join(@root, 'musl')
+    def source = File.join(@source, 'musl')
 
     # Runs musl's Makefile for the erxos arch on target, building in directory.
     def make(target, directory:, jobs:, name:, deadline:)

@@ -33,6 +33,7 @@ module Erx
     BAND = 'liberx/backend/fiasco/band.c'
     POOL = 'liberx/backend/fiasco/page_pool.c'
     VM_TABLE = 'liberx/backend/core/vm_table.c'
+    POOL_CHECK = "\tif (plan.pages_needed > effects->free_pages())\n\t\treturn (ERX_ENOMEM);\n"
     LOCK_DOWN = "\t(void)erx_fiasco_semaphore_down(lock->semaphore, ERX_FIASCO_UMTX_FOREVER);\n"
     REAP_CALL = "\tif (erx_fiasco_service_call(ERX_FIASCO_CALL_THREAD_REAP, &request, sizeof(request), &reply) != ERX_OK)\n" \
                 "\t\treaper_refused(\"erx: reaper: the service refused a deletion\\n\");\n"
@@ -99,7 +100,7 @@ module Erx
                                         "\ttask_delete(erx_fiasco_task_cap(task));\n"],
                                         suite: :task, cpus: 1, expected: /yield FAILED/),
       'the pets ignored' => seed(Plant[WATCHDOG, "\t\tif (pet != last_pet) {", "\t\tif (false && pet != last_pet) {"],
-                                 suite: :watchdog, cpus: 1, expected: /exited before completing its transcript/),
+                                 suite: :watchdog, cpus: 1, expected: /exited before completing its transcript, at checkpoint watchdog-pets\z/),
       # The ack is the holder's own unmask (docs/design-fiasco.md, "Handles"); this one keeps the
       # closed copy's refusal, which the capability's validity answers in the unmask's place,
       # and unmasks nothing. The line stays masked after its first delivery, so the next
@@ -459,12 +460,41 @@ module Erx
       'the task fault ending the machine' =>
         seed(Plant[TASK, "\terx_fiasco_task_crash_write(fault);\n\ttask_stop_tree(task, task, ERX_FIASCO_TASK_STATUS_FAULT);\n",
                    "\terx_fiasco_end(ERX_FIASCO_END_FAULT, fault);\n"],
-             suite: :task, cpus: 1, expected: /exited before completing its transcript/),
+             suite: :task, cpus: 1, expected: /exited before completing its transcript, at checkpoint task-write_rx\z/),
       # Memory's seed (the same, "Memory"): the pool hands out a page without zeroing it, so a
       # decommitted page committed again reads its old contents.
       'the pool page not zeroed' =>
         seed(Plant[POOL, "\tbzero((void *)page, ERX_PAGE_SIZE);\n\treturn (page);\n", "\treturn (page);\n"],
              suite: :memory, cpus: 1, expected: /memory: decommit_recommit_reads_zeros FAILED/),
+      # Its other seeds. The wrong window page: a fresh map maps the window page beside the
+      # one it took, a page the root may not hold, so the first case's touch of its pages either
+      # reads a neighbour's contents or faults and ends the machine in that case.
+      'the wrong window page' =>
+        seed(Plant[VM_TABLE, "\tif (effects->map(table->label, window, addr, steps.map) != 0) {\n",
+                   "\tif (effects->map(table->label, window ^ ERX_PAGE_SIZE, addr, steps.map) != 0) {\n"],
+             suite: :memory, cpus: 1,
+             expected: /memory: decommit_recommit_reads_zeros FAILED|at checkpoint memory-decommit_recommit_reads_zeros\z/),
+      # A protect from no access takes a fresh page in place of the one the page keeps, so
+      # the page given read-write again reads zeros.
+      'a protect that takes a fresh page' =>
+        seed(Plant[VM_TABLE, "\tif (before == ERX_BACKEND_PAGE_UNCOMMITTED)\n\t\treturn (VM_FRESH_COMMITTED);\n",
+                   "\tif (before == ERX_BACKEND_PAGE_UNCOMMITTED || before == ERX_BACKEND_PAGE_NONE)\n\t\treturn (VM_FRESH_COMMITTED);\n"],
+             suite: :memory, cpus: 1, expected: /memory: no_access_and_back_keeps_contents FAILED/),
+      # The pool check removed: the protect the pool cannot cover takes every page the pool
+      # holds, maps nothing for its last page, and is not refused.
+      'the pool check removed' =>
+        seed(Plant[VM_TABLE, POOL_CHECK, ''],
+             suite: :memory, cpus: 1, expected: /memory: refused_protect_changes_nothing FAILED/),
+      # Protection's refused protect (the same, "Protection"): the plan applied page by page,
+      # each page taking its pool page as it goes and a refusal keeping the pages before it,
+      # so the protect is refused but leaves the pool empty.
+      'the plan applied page by page' =>
+        seed(Plant[VM_TABLE, POOL_CHECK, ''],
+             Plant[VM_TABLE, "\tif (fresh == VM_FRESH_COMMITTED)\n\t\twindow = effects->take(addr);\n",
+                   "\tif (fresh == VM_FRESH_COMMITTED)\n\t\twindow = effects->take(addr);\n\tif (window == 0)\n\t\treturn (false);\n"],
+             Plant[VM_TABLE, "\t\t\t(void)pages_walk(table, effects, start, refused, target, page_unmap_fresh);\n",
+                   "\t\t\t(void)page_unmap_fresh;\n"],
+             suite: :memory, cpus: 1, expected: /memory: refused_protect_changes_nothing FAILED/),
       # The end path's seed (the same, "End path"): the root's fault ends the machine with no
       # crash frame written, so the first faulting case's frame is not valid.
       "the root fault's frame write removed" =>
@@ -480,7 +510,7 @@ module Erx
       'commit on access change removed' =>
         seed(Plant[VM_TABLE, "\t\t[ERX_BACKEND_PAGE_R] = { .take = true, .map = ERX_PROT_R, .after = ERX_BACKEND_PAGE_R },\n",
                    "\t\t[ERX_BACKEND_PAGE_R] = { .after = ERX_BACKEND_PAGE_UNCOMMITTED },\n"],
-             suite: :memory, cpus: 1, expected: /exited before completing its transcript/),
+             suite: :memory, cpus: 1, expected: /exited before completing its transcript, at checkpoint memory-every_protection_change\z/),
       # Native boot's seed (the same, "Native boot"): the root never powers off, so
       # erx: end off never follows the root's line; the watchdog's later reset would
       # end QEMU as the clean run's power-off does.
@@ -494,7 +524,21 @@ module Erx
       'a protect to its own protection unmapping the page' =>
         seed(Plant[VM_TABLE, "\t\t[ERX_BACKEND_PAGE_RX] = { .after = ERX_BACKEND_PAGE_RX },\n",
                    "\t\t[ERX_BACKEND_PAGE_RX] = { .drop = VM_RIGHTS_ALL, .map = ERX_PROT_RX, .after = ERX_BACKEND_PAGE_RX },\n"],
-             suite: :musl, cpus: 4, expected: /exited before completing its transcript/)
+             suite: :musl, cpus: 4, expected: /exited before completing its transcript, at checkpoint musl-mprotect_same_runs\z/),
+      # Its other seeds. FUTEX_REQUEUE restored, as upstream's unlock_requeue does it: the
+      # umtx has no requeue, so the next waiter on a condition variable is never woken, and a
+      # broadcast stalls.
+      'FUTEX_REQUEUE restored' =>
+        seed(Plant['musl/src/thread/pthread_cond_timedwait.c', "\t\tunlock_next(&node.prev->barrier);\n",
+                   "\t\ta_store(&node.prev->barrier, 0);\n" \
+                   "\t\t__syscall(SYS_futex, &node.prev->barrier, FUTEX_REQUEUE|FUTEX_PRIVATE, 0, 1, &m->_m_lock) != -ENOSYS\n" \
+                   "\t\t\t|| __syscall(SYS_futex, &node.prev->barrier, FUTEX_REQUEUE, 0, 1, &m->_m_lock);\n"],
+             suite: :musl, cpus: 1, expected: /QEMU checkpoint timed out: musl-cond_broadcast\b/),
+      # A detached thread's __unmapself releases no range, so the pool's count stays down.
+      '__unmapself not releasing' =>
+        seed(Plant['musl/src/thread/erxos/__unmapself.c', "\terx_thread_exit_release((uint64_t)(uintptr_t)base, size);\n",
+                   "\t(void)size;\n\terx_thread_exit_release((uint64_t)(uintptr_t)base, 0);\n"],
+             suite: :musl, cpus: 1, expected: /musl: detached_loop failed/)
     }.freeze
 
     # The system-call fuzz campaign's memory check's plants (docs/design-fiasco.md, "The

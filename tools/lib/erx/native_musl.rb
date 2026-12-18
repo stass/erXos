@@ -82,8 +82,10 @@ module Erx
       private
 
       def image(fiasco, jobs:)
-        musl = Musl.new(root: @root, runner: @runner, compiler: @compiler)
-        directory = File.join(@build, 'musl')
+        musl = Musl.new(root: @root, source: @source, runner: @runner, compiler: @compiler)
+        # In the source's own tree: make judges staleness by time, so a seeded library built
+        # beside the unseeded one, or beside another seed's, could keep the wrong objects.
+        directory = File.join(@source, 'build/native-musl/musl')
         libc = musl.build(directory: directory, jobs: jobs)
         guest = compile_guest(musl.include_directories(directory: directory))
         root_task = NativeRoot.new(root: @root, source: @source, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform, fiasco: fiasco)
