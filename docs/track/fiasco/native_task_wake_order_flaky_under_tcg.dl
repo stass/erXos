@@ -1,0 +1,16 @@
+item(id: :native_task_wake_order_flaky_under_tcg, title: "native_task's wake_order read the wake-to-front order once under 4-CPU TCG", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  tag(name: :bug).
+  body(text: """
+    In a landing gate's remote 4-CPU TCG cell, an unseeded kernel's wake_order case ended
+    with status 321, the order the ERX_TEST_WAKE_TO_FRONT seed gives, instead of 123. The
+    same image read 123 under HVF at 1 CPU, and a rerun of both cells read 123; every other
+    serial log on record reads 123. The mechanism is not explained: either the case's 1 ms
+    gap between B's and C's wakes is too short for a loaded TCG host (a test bug), or the
+    patched kernel can put a woken thread at the front unseeded (a kernel bug). Settled by
+    about 20 4-CPU TCG boots of the unchanged image under host load, counting results other
+    than 123, and by tracing CPU 0's timer interrupt latency against that 1 ms gap.
+    """).
+  see(target: "test/guest/native_task/program.c").
+  see(target: "tools/lib/erx/native_task.rb").
+}
