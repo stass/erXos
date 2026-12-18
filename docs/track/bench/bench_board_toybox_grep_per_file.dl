@@ -1,0 +1,11 @@
+item(id: :bench_board_toybox_grep_per_file, title: "on the Pi 4 toybox grep takes about 1.85 ms a small file", severity: :medium) {
+  improves(criterion: "bench").
+  body(text: """
+    On the Pi 4 toybox `grep -l` over the posix corpus's 1,000 files of about 2.8 KB takes
+    about 1.85 s, about 1.85 ms a file, while the board's `open` is 18.7 us and `close`
+    11.4 us, so the time is not those calls. It is most of `posix.pipeline`'s 2.25 s at rc.
+    Settled by counting and timing grep's per-file calls on the board (open, read sizes,
+    close), one call kind at a time. The record is ~/erxos-history/bench/2026-12-18-pipeline-probe/README.md.
+    """).
+  see(target: "docs/track/bench/bench_board_posix_pipeline_slow.dl").
+}

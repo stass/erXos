@@ -1,0 +1,11 @@
+item(id: :bench_peer_alarm_end_unobserved, title: "whether erx_peer_bench ends at its own 300 s alarm on erXos is unknown", severity: :low) {
+  improves(criterion: "bench").
+  body(text: """
+    In a `posix` run typed over ssh the session did not end at the program's 300 s
+    `SIGALRM` (`ERX_PEER_RUN_DEADLINE_S`); it was still open at 390 s, when the host's
+    deadline killed it, and by 435 s no program remained. Whether the alarm ended the
+    program on time is unknown. Settled by a hand run with a short
+    `ERX_PEER_RUN_DEADLINE_S` that records when the program and the session end. The
+    record is ~/erxos-history/bench/2026-12-18-pipeline-probe/README.md.
+    """).
+}

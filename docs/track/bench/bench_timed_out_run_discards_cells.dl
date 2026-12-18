@@ -1,0 +1,21 @@
+item(id: :bench_timed_out_run_discards_cells, title: "a typed board run that reaches its deadline keeps none of the cells it finished", severity: :medium) {
+  improves(criterion: "bench").
+  body(text: """
+    A typed run that reaches the walk's deadline loses every cell's figure, including those
+    whose BENCH lines came: 41 finished cells in each of three erXos `posix` boots of
+    ~/erxos-history/bench/2026-12-18-board-rows/README.md.
+    Judging the lines that came before the deadline is more than a rule in `BoardLog.typed`:
+    `erx_peer_bench` prints its CLOCK line, which carries the run's arguments and the clock's
+    calibration, after its last cell, so a run cut short has none, and the host judges a run
+    with arguments only through that line (docs/design-bench.md, "A benchmark"; the program
+    ends a stalled run "with no CLOCK line, so the host rejects the run rather than read part
+    of it"). The walk also keeps no mark of where in the log its deadline passed, so a late
+    reply cannot be told from a line read in time. Settled by choosing one of: the CLOCK line
+    printed before the cells plus the walk recording, per timed-out entry, how many of its
+    naming lines it read before the deadline (walk.json); or a per-cell deadline in the
+    program that reports the stuck cell `timed_out` and goes on to its CLOCK line, which
+    keeps runs judged whole.
+    """).
+  see(target: "docs/design-bench.md#the-program-rows-on-the-board").
+  see(target: "docs/track/bench/bench_board_posix_pipeline_slow.dl").
+}

@@ -1,0 +1,14 @@
+item(id: :bench_board_untar_slow, title: "on the Pi 4 toybox tar extracts the posix corpus in 8.4 s, Linux 131 ms", severity: :high) {
+  improves(criterion: "bench").
+  body(text: """
+    On the Pi 4 `toybox tar xf` of the posix corpus (1,000 files, 2.8 MB) into `/tmp`,
+    typed at root's rc, takes 8.4 s, against Linux's `posix.untar` of 131.1 ms (64 times):
+    about 8.4 ms a member, against 0.23 ms for a create and unlink pair on the same board.
+    The cost is in what tar does per member beyond the create (its writes, mode, owner and
+    time calls into `/tmp`), not split. Settled by timing tar's per-member calls on the
+    board one kind at a time (open with create, writes, chmod, chown, utimensat, close)
+    against the posix set's figures. The record is ~/erxos-history/bench/2026-12-18-pipeline-probe/README.md.
+    """).
+  tag(name: :bug).
+  see(target: "docs/track/liberx/toybox_untar_cost.dl").
+}

@@ -9,7 +9,8 @@ item(id: :bench_walk_ssh_reboot, title: "every board walk's ssh reboot fails and
     request or the test image, not the address or port. It recurs in the two kv-fsync walks of
     ~/erxos-history/bench/2026-12-15-kv-fsync-f2fs-sd/README.md (erxos-history commit 5140a5e8) and in the
     high-speed walk of ~/erxos-history/bench/2026-12-15-sd-high-speed/README.md (erxos-history commit 4bddb32f),
-    where it failed twice and the walk typed `reboot` on the console.
+    where it failed twice and the walk typed `reboot` on the console. It recurred in the erXos
+    `posix` walk of ~/erxos-history/bench/2026-12-18-board-rows/README.md.
     """).
   tag(name: :bug).
   see(target: "docs/track/build/benchmarks_typed_walk_console_reboot.dl").

@@ -1,0 +1,15 @@
+item(id: :bench_board_posix_pipeline_stall, title: "on the Pi 4 erXos's posix run never finishes its pipeline cell within the run's deadline", severity: :high) {
+  serves(criterion: "bench").
+  body(text: """
+    On the Pi 4 erXos's `posix` run reaches `pipeline` (toybox find | xargs grep -l | wc -l)
+    after every same-CPU cell and is still in it when the run's 300 s deadline passes, in 3 of
+    3 boots; `untar` and `mutex-handoff` are never reached. Whether `pipeline` stalls or is
+    only slow is unknown: the board prints nothing within a cell. Linux runs the same cell
+    in 73.4 ms. Settled by a one-cell board probe of `pipeline`, then `untar`, that prints each
+    act's time, or by a QEMU raspi4b or HVF run of the same typed set that times the cell. The
+    record is ~/erxos-history/bench/2026-12-18-board-rows/README.md (not yet committed to erxos-history).
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+  see(target: "docs/track/bench/bench_posix_workloads_board.dl").
+}

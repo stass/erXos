@@ -1,0 +1,9 @@
+item(id: :bench_peer_one_cell, title: "erx_peer_bench cannot run one cell", severity: :low) {
+  improves(criterion: "bench").
+  body(text: """
+    `erx_peer_bench` has no way to run one cell (`main`, bench/peer/erx_peer_bench.c), so a
+    probe of one slow cell runs the whole set and infers per-operation times, as the
+    pipeline probe of ~/erxos-history/bench/2026-12-18-pipeline-probe/README.md did from `ps`. Settled by deciding in design-bench.md whether
+    a diagnostic run may name its cells.
+    """).
+}
