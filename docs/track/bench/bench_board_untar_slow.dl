@@ -21,7 +21,7 @@ item(id: :bench_board_untar_slow, title: "on the Pi 4 toybox tar extracts the po
     buffer; T3, a cache of the parent `dirflush` resolves, waits for a re-measure after track
     G (`toybox_tar_parent_cache`). Track G, the gate: the unbuilt part of
     `file_gate_first_program_calls` (the working directory and relative paths, the path calls
-    by name, directory opens on the core, then deleting the handler's own core decision). The
+    by name, directory opens on the core). The
     programs suite's `untar` case counts the handler's requests a member at each step. Settled
     by the bench on the board after both tracks, against the plan's estimate of 0.15 to
     0.25 s.

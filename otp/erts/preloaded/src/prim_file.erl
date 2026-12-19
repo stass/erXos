@@ -45,7 +45,7 @@
 %% program's listing, and the walk of each provider, erx_path's walk callback, and the
 %% attributes of the file a walk found, for the resolve of a program's image
 %% (erx_prog_handler_core:resolve_image/3).
--export([erx_table/0, erx_mounts/0, erx_tmp_limit/0, erx_open_at/5, erx_open_at/6, erx_dirents/1, erx_call_at/3, erx_core_call_at/3,
+-export([erx_table/0, erx_mounts/0, erx_tmp_limit/0, erx_open_at/5, erx_open_at/6, erx_dirents/1, erx_call_at/3,
          erx_open_call/2, erx_walk/2, erx_walked_info/2]).
 
 -export([read_link/1, read_link_all/1,
@@ -837,26 +837,6 @@ erx_release_dirent(Names, Name) ->
 %% {cwd, Text}, the place it reached, as erx_cwd/1 gives it. readlink answers a link's
 %% text, its last link not followed, and einval for anything else, as
 %% kern_readlinkat does. renameat resolves its destination from its own place, ToCwd.
-%%
-%% erx_core_call_at/3 runs the same call only where it lands wholly on the core: every
-%% entry it stands on, each path's, each link's and each `..`'s, has the provider
-%% `core`, so it waits on no server and the handler may run it in its own process
-%% (design-file-requests.md, "The handler's places"). Its first step onto any other
-%% entry answers `elsewhere` before that entry's provider is asked anything, and it has
-%% then changed nothing, since an operation runs only once each of its paths has reached
-%% its place. The table's root and its empty root have no provider and answer as
-%% erx_call_at/3 answers them. Two rules keep it so: each dispatch on an entry's provider
-%% (erx_on/2, erx_walk/2, and erx_link_text/2, whose clause is a guard, since a walk there
-%% throws first) throws on `elsewhere`, and each operation of erx_call_at/3 places every
-%% path it names (erx_where/1) before it runs anything.
-erx_core_call_at(Call, Table, Cwd) ->
-    try erx_call_at(Call, [erx_core_only(Entry) || Entry <- Table], Cwd)
-    catch throw:erx_elsewhere -> elsewhere
-    end.
-
-erx_core_only(#{provider := core} = Entry) -> Entry;
-erx_core_only(Entry) -> Entry#{provider := elsewhere}.
-
 erx_call_at({mkdir, Path, Mode}, Table, Cwd) ->
     erx_at(Path, create, #{follow => false, willbedir => true},
            #{release => fun make_dir_nif/1,
@@ -1190,8 +1170,7 @@ erx_on(#{provider := release}, {parent, Names, Last}) -> {release, Names ++ [Las
 erx_on(#{provider := {grant, _, _}} = Entry, Where) -> {grant, erx_grant(Entry), Where};
 erx_on(#{provider := core} = Entry, Where) -> {core, Entry, Where};
 erx_on(#{provider := {erofs, _}} = Entry, Where) -> {image, Entry, Where};
-erx_on(#{provider := ended}, _) -> ended;
-erx_on(#{provider := elsewhere}, _) -> throw(erx_elsewhere).
+erx_on(#{provider := ended}, _) -> ended.
 
 %% The record grant of a grant's entry, as erx_file_remote takes it: the owner, the
 %% grant's number among its rows and the entry's rights.
@@ -1240,8 +1219,7 @@ erx_walk(#{provider := release}, Names) -> release_walk_nif(Names);
 erx_walk(#{provider := {grant, _, _}} = Entry, Names) -> erx_file_remote:walk(erx_grant(Entry), Names);
 erx_walk(#{provider := {erofs, Fs}}, Names) -> erx_erofs:walk(Fs, Names);
 erx_walk(#{provider := core}, Names) -> erx_core_file:walk(Names);
-erx_walk(#{provider := ended}, _Names) -> {[], {error, eio}};
-erx_walk(#{provider := elsewhere}, _Names) -> throw(erx_elsewhere).
+erx_walk(#{provider := ended}, _Names) -> {[], {error, eio}}.
 
 %% The #file_info{} of the file at Names on Entry, which a walk has already passed, read
 %% from the entry's provider without following a last link. A walk the provider's
@@ -1256,8 +1234,6 @@ erx_link_text(#{provider := {erofs, Fs}}, Names) ->
     erx_erofs:read_link(Fs, Names);
 erx_link_text(#{provider := core}, Names) ->
     erx_core_file:link_text(Names);
-erx_link_text(#{provider := elsewhere}, _Names) ->
-    throw(erx_elsewhere);
 erx_link_text(_Entry, _Names) ->
     {error, eio}.
 

@@ -82,7 +82,6 @@ fun an_end_behind_a_closed_port_keeps_its_status/1,
       fun a_handlers_end_ends_its_path_calls/1,
       fun one_process_takes_a_programs_path_calls_in_turn/1,
       fun a_path_call_behind_a_held_one_takes_a_process_of_its_own/1,
-      fun a_path_call_on_the_core_runs_in_the_handler/1,
       fun a_path_calls_reply_is_encoded_only_by_the_send/1]}.
 
 setup() ->
@@ -787,29 +786,6 @@ drained(Acc) ->
         Message when element(1, Message) =:= trace -> drained([Message | Acc])
     after 0 -> lists:reverse(Acc)
     end.
-
-%% Case with the stand-in withholding every path call's answer.
-%% A path call that lands wholly on the core waits on no server, so the handler runs it
-%% itself: with every server withholding its answer, a mkdir the core answers reaches its
-%% slot at once, run in the handler and in no process of its own.
-a_path_call_on_the_core_runs_in_the_handler(_) ->
-    withheld(fun() ->
-                     persistent_term:put({erx_prim_file_stand_in, core}, ok),
-                     persistent_term:put(erx_win, self()),
-                     try
-                         {H, Port, []} = started([]),
-                         erlang:trace(H, true, [procs, {tracer, self()}]),
-                         H ! {erx_channel, Port, {erx_prog, 1, 4, {file, mkdir, cwd, <<"/tmp/d">>, 8#755}}},
-                         Made = fake(send),
-                         Ran = receive {erx_win, {core_path_call, {mkdir, _, _}, Runner}} -> Runner after ?WAIT -> none end,
-                         erlang:trace(H, false, [procs]),
-                         [?_assertEqual({send, Port, {erx_prog, 1, 4, ok}}, Made),
-                          ?_assertEqual(H, Ran),
-                          ?_assertEqual([], traced(H, spawn))]
-                     after
-                         [persistent_term:erase(Key) || Key <- [{erx_prim_file_stand_in, core}, erx_win]]
-                     end
-             end).
 
 withheld(Case) ->
     persistent_term:put({erx_prim_file_stand_in, hold}, self()),

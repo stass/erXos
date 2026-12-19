@@ -23,7 +23,7 @@ item(id: :file_gate_first_program_calls, title: "files, a program's directory op
     for the Erlang: unlink's `EPERM`
     for a directory and a last `.`, rename's `EINVAL` for a directory's `EISDIR`, and mkdir's
     mask to `0777`; they must agree until the Erlang's calls by names reach the same C
-    functions, or a differential host test runs `erx_core_call_at/3` and the gate over one
+    functions, or a differential host test runs `erx_call_at/3` and the gate over one
     table and tree. `access`'s rule is the rights function's in the core and an older one in the
     Erlang (item `erlang_x_ok_rights_function`). A `rename` or a `link` answers as the
     design orders it (docs/design-file-requests.md, "The handler's places"), each path's own
@@ -47,18 +47,9 @@ item(id: :file_gate_first_program_calls, title: "files, a program's directory op
     `openat` and `fchdir` from them. liberx has no exec or
     fork; when it has, they pass a core open as a spawn does.
     
-    The remainder lands in two steps, each one reviewed commit; the half of the `place`
-    control for a directory open of the core comes with G3. G3:
-    directory opens on `/tmp` are core descriptions that hold their place, for `openat`,
-    `fchdir` and `getdents` from them. G4: the handler's own decision of "lands wholly on
-    the core", below, is deleted.
-    
-    Meanwhile a path call that reaches the handler and lands wholly on `/tmp` runs in the
-    handler (`prim_file:erx_core_call_at/3`), a second decision of "lands wholly on the
-    core" beside the gate's, counting `core` entries only; once the gate takes path calls,
-    the handler sees only calls the gate answered `elsewhere`, and that run, a third
-    resolution for a `/tmp` link that leads off `/tmp`, is deleted. No host test runs it on
-    a real core (the host has no core NIF): the programs cell covers it.
+    The remainder lands as G3, one reviewed commit, with the half of the `place` control
+    for a directory open of the core: directory opens on `/tmp` are core descriptions that
+    hold their place, for `openat`, `fchdir` and `getdents` from them.
     
     The step answers the `open` record by an absolute path (`open_path`,
     liberx/erx_file_desc.c), creating through the resolver's parent action, its rights the

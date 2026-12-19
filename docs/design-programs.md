@@ -695,11 +695,12 @@ program's own table; its file calls are the session's file core's
   server; a process that answers while one is already kept ends. A
   program whose path calls come one at a time is served by one process
   for its life, and a hung server holds only the process waiting on it.
-  A path call that lands wholly on `/tmp`, every entry it stands on of
-  the provider `core`, waits on no server, and the handler runs it
-  itself through the core's NIF instead
-  (`erx_file_description:core_path_call/3`, which answers `elsewhere`
-  for any other, having changed nothing).
+  A path call that lands wholly on `/tmp` never reaches the handler:
+  the core answers it in the gate, and the call has one resolver
+  ([design-file-requests.md](design-file-requests.md#one-resolver)).
+  Every path call the handler gets goes to a path call's process,
+  which reaches an entry of the core through `prim_file`'s `core`
+  provider as it reaches any other.
   With each call the handler gives the process the program's narrowed
   namespace, as the entries `erx_facets:program_table/1` makes of the
   program's table at that call, and the working directory; the process
@@ -4413,13 +4414,11 @@ servers"), which experiment E-P2 below weighs for file-heavy programs.
 The same read costs an Erlang process of the session one round trip, 3
 to 10 us, and three copies.
 
-A path call that lands wholly on `/tmp` costs the handler no message
-and no process: it runs in the handler, one resolution over the
-program's table with the core's steps
-(`a_path_call_on_the_core_runs_in_the_handler`). Any other path call, a
-`stat` of a path among them, costs the handler that resolution up to
-its first entry off the core, then two messages to and from its kept
-path call's process and no process start
+A path call that lands wholly on `/tmp` costs the handler nothing: the
+core answers it in the gate, counted by the programs suite's
+`namecalls` case. Any other path call, a `stat` of a path
+among them, costs the handler two messages to and from its kept path
+call's process and no process start
 ([The handler](#the-handler)): a handler starts one such process for the
 path calls its program makes one at a time, counted by
 `erx_prog_handler_tests`' `one_process_takes_a_programs_path_calls_in_turn`.

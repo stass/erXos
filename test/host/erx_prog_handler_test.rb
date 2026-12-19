@@ -268,11 +268,6 @@ class ErxProgHandlerTest < Minitest::Test
       Mutant.new(file: HANDLER, original: "Caller, Slot, Call, Table, Cwd),\n    H#h{path_caller = none}.",
                  replacement: "Caller, Slot, Call, Table, Cwd),\n    H#h{path_caller = Caller}.",
                  caught_by: 'a_path_call_behind_a_held_one_takes_a_process_of_its_own'),
-    'a path call on the core given to a path call\'s process, where it waits behind a server' =>
-      Mutant.new(file: HANDLER,
-                 original: "elsewhere -> path_call(Slot, Call, Table, Cwd, H);\n        Answer -> {event, {file_done, Slot, Answer}, H}",
-                 replacement: "_ -> path_call(Slot, Call, Table, Cwd, H)",
-                 caught_by: 'a_path_call_on_the_core_runs_in_the_handler'),
     # Any entry at /dev, a windowed parent's own /dev among them, giving draw up: a
     # windowed program's child would open a second window.
     'a first draw that takes any entry at /dev for the shared /dev, which opens a window on its grant' =>
@@ -372,7 +367,6 @@ class ErxProgHandlerTest < Minitest::Test
     'an_open_walks_no_display' => 'handler_test_',
     'a_withheld_path_call_leaves_the_other_slots_served' => 'handler_test_',
     'a_path_call_behind_a_held_one_takes_a_process_of_its_own' => 'handler_test_',
-    'a_path_call_on_the_core_runs_in_the_handler' => 'handler_test_',
     'a_path_call_walks_no_display' => 'handler_test_',
     'a_path_call_walks_the_export_as_it_stands' => 'handler_test_',
     'a_start_naming_a_core_label_is_refused' => 'handler_test_'
