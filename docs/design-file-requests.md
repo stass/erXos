@@ -2554,10 +2554,10 @@ has one name on both sides:
   ([Fixed trees](#fixed-trees));
 * `grant`, an owner's grant by its pid and number, whose records the
   core hands to the owner;
-* `row`, a row of the facet map by its number: a facet's,
-  `{facet, Name}`, the `/svc` directory's, `{facets, svc}`, and one
-  for each tree of the session's export, on which the join puts the
-  export's names
+* `row`, a row of the facet map by its key, the provider itself: a
+  facet's, `{facet, Name}`, the `/svc` directory's, `{facets, svc}`,
+  and one for each tree of the session's export, on which the join puts
+  the export's names
   ([design-files.md](design-files.md#narrowing-for-a-program));
 * `ended`, an entry whose provider has gone, which the step answers
   `EIO` itself, as `prim_file` answers it;
@@ -2616,8 +2616,9 @@ comes or goes or an export tree starts, held as a table is. Its rows
 are the plain entries `erx_facets:table/1` makes of each symbolic
 provider at that moment, each a grant with its rights, its point below
 the row and the two marks its interface gives, `windows` and
-`links none`: one entry for a facet's row, or none when the registry
-holds no grant for the name; one for each export tree's; and for the
+`links none`: one entry for the row of each facet the registry holds,
+or none when that facet's grant serves no tree; one for each export
+tree's; and for the
 `/svc` row the view's entry on the session's `erx_procfs` and one for
 each tree or described file of a facet of the `svc` interface
 ([design-service-namespace.md](design-service-namespace.md#the-directory-svcname)).
@@ -2626,18 +2627,50 @@ each export tree and one for `/svc`, so it is bounded by the registry,
 and the `/svc` row by the `svc` facets and the files the schema
 declares for each.
 
+**A row is found by its key, never by a number.** A row's key is its
+provider, `{facet, Name}`, `{facets, svc}` or an export tree's, as
+`erx_facets:row_key/1` writes it in the external term format; the
+handler writes a `row` entry's key into the table with that function
+and `erx_facets` writes each row's with it, so a key has one encoding
+on both sides, and its bytes are table memory, charged as the table
+is. The map is sorted by key, and the core finds a row by comparing
+keys as bytes, a binary search of the map for each `row` entry a
+resolution reads, and never interprets one. A key needs no assignment, so the map and the tables are made
+apart, in any order, and no replacement of the map can move, reuse or
+retire what a table holds: a table that outlives any number of
+replacements still names the provider it named, and reaches whatever
+the registry holds for it at the next resolution. A key the map holds
+no row for is a provider the registry or the export holds nothing for,
+a facet not installed yet or lost or an export tree unmounted, and the
+entry is `ended`, as `erx_facets`
+answers it; so a facet the registry does not hold needs no row, and the
+bound above holds.
+
 **One rule reads a row.** At each resolution, an entry of the kind
-`row` stands for its row's entries, narrowed to the entry's root as a
-program's narrowing narrows an entry: a row's entry whose point leads
-to the root covers the root, its own root moved down by the rest; one
-whose point lies below the root stands that much below the entry's
-point; any other is not there
-([design-files.md](design-files.md#narrowing-for-a-program)). Each takes
-the lower of its rights and the entry's, bit by bit. A row's entry at
-or below the point of another entry of the table is left out, so a
-mount below `/svc` takes its name from the `/svc` row, as
-`erx_facets:table/1` leaves it. A row with no entry makes the entry
-`ended`. A row's entry marked `links none` follows no link
+`row` stands for what its row places beneath the entry's root, as a
+program's narrowing narrows an entry
+([design-files.md](design-files.md#narrowing-for-a-program)): at the
+entry's point, the row's deepest entry whose point leads to the root,
+its own root moved down by the rest, which is the entry a resolution of
+the root within the row reaches; below it, each row entry whose point
+lies below the root, that much below the entry's point; no other.
+So two of a row's entries never stand at one point: an entry narrowed
+to an app's `/svc/NAME` stands for the app's tree, never also for the
+view's directory above it, and one narrowed to a described service's
+`/svc/NAME` stands for the view there with the service's files below
+it. Each takes the lower of its rights and the entry's, bit by bit.
+The entries a row stands for then take their places among the table's
+own as any entry does: the longest mount point decides
+([design-files.md](design-files.md#resolving-a-path)), and a row's
+entry that would stand at exactly the point of another entry of the
+table is left out, that entry being the one there, as
+`erx_facets:table/1` leaves the `/svc` expansion at a point its table
+holds. So an entry at `/` takes nothing from a row, a mount at
+`/svc/NAME` stands for that name in place of the row's entry there,
+and a row's entry below another entry's point wins below it, as a
+deeper mount does. A row whose entries place nothing at or below the
+root, or a key the map holds no row for, makes the entry `ended`. A
+row's entry marked `links none` follows no link
 ([design-files.md](design-files.md#resolving-a-path)), the mark read
 from the row at each resolution, never from the table; and a program's
 resolution leaves out a row's entry marked `windows`, as if its table
@@ -2819,10 +2852,13 @@ changes nothing of the call. `liberx` then sends on the channel:
   the program has a window, the one it opens then or one it already
   had, or with the refusal it decides before opening anything
   ([design-programs.md](design-programs.md#the-handler)), and on `ok`
-  `liberx` makes the open again through the gate, where the table now
-  places `/dev` on the window's tree: an ordinary open of the tree's
-  `draw`, a description of the program's image on the export's grant
-  for that tree, read and write as the tree's `draw` opens. `liberx`
+  `liberx` opens `/dev/draw` through the gate with the call's flags,
+  where the table now places `/dev` on the window's tree: an ordinary
+  open of the tree's `draw`, a description of the program's image on
+  the export's grant for that tree, read and write as the tree's `draw`
+  opens. It opens that name, never the call's path again, which another
+  thread may have changed since the step answered: the step's answer
+  was the name, and the name is what the program asked to open. `liberx`
   repeats an open once: a second `elsewhere` for the same call, which
   only a fault of the table can give, answers `EIO`.
 
@@ -3034,7 +3070,7 @@ these figures.
 | `open` of `/dev/tty`, and of `/tmp/l`, a link to it; `stat` of each | | gate calls; channel requests; port controls | 1; 1; 0 for each open; 1; 0; 0 for each `stat` |
 | `open` of `/dev/draw` in a program with no window, then a second `open` of it | the display grants the window | gate calls; channel requests; port controls | 2 and 1; 1 and 0; 0 |
 | `getdents` of `/bin` twice, and `stat` of `/bin/NAME` | after the session's start | merges of the commands list | 0 |
-| a spawn of `/bin/NAME`, and an exec of `/rel/bin/NAME`, the release slice bound at `/rel` on an `rx` entry | the code cache holding the program's object | port controls; opens the filler makes; channel requests; objects filled | 1 and 2; 0 and 1; 1 each; 0 |
+| a spawn of `/bin/NAME`, and an exec of `/rel/bin/NAME`, the release slice bound at `/rel` on an `rx` entry | the code cache holding the program's object from an earlier `PROT_EXEC` map of it (a spawn of `/bin/NAME` makes none) | port controls; opens the filler makes; channel requests; objects filled | 1 and 2; 0 and 1; 1 each; 0 |
 | `ns` of a program | | port controls; resolutions in Erlang | 1; 0 |
 
 **Tests of the boundary.**
@@ -3042,7 +3078,8 @@ these figures.
 | Test | Passing case | Seeded fault |
 | --- | --- | --- |
 | One table (programs suite) | `stat("/bin/ls")`, `open("/dev/null", O_RDWR)` and `getdents` of `/` and of `/dev` answer as `joined/3`'s table makes them, with no channel request | the handler sets the narrowed table in the core in place of the whole table: `stat("/bin/ls")` answers `ENOENT` |
-| The step's rules are `erx_facets`'s (Erlang, over the core's host build) | for generated narrowed tables, registries and paths, the step's answer over the whole table and the facet map `erx_facets` makes agrees with `erx_path`'s over `erx_facets:program_table/1` of the same table and registry, and the domain's with `erx_facets:table/1`'s: a display's facet, a lost facet, a facet granted read-only under an `rw` mount, a facet installed after the start, one replaced under its name by another interface's, `/svc` with a described service and an app's tree, a program narrowed to `/svc/NAME`, a mount below `/svc` at a facet's name and an entry marked `links none` among them | seeded apart: the step reads a row when the table is set, not at each resolution: a display installed after the start is reached; the step keeps a row's entry below another entry's point: the mount below `/svc` loses its name to the facet; the step takes `links none` from the table: a link in a service tree reached through `/svc` is followed |
+| The step's rules are `erx_facets`'s (Erlang, over the core's host build) | for generated narrowed tables, registries and paths, the step's answer over the whole table and the facet map `erx_facets` makes agrees with `erx_path`'s over `erx_facets:program_table/1` of the same table and registry, and the domain's with `erx_facets:table/1`'s: a display's facet, a lost facet, a facet granted read-only under an `rw` mount, a facet installed after the start, one replaced under its name by another interface's, `/svc` with a described service and an app's tree, programs narrowed to each one's `/svc/NAME`, a table with an entry at `/` beside `/svc`, `/dev` and a facet's mount, a mount below `/svc` at a facet's name and an entry marked `links none` among them | seeded apart: the step reads a row when the table is set, not at each resolution: a display installed after the start is reached; the step keeps a row's entry at another entry's point: the mount below `/svc` loses its name to the facet; the step leaves out a row's entry below any other entry's point: under the entry at `/`, `ls /svc` lists nothing and the facet's mount reaches `/`'s tree; the narrowing takes the row's shallowest covering entry: the program narrowed to the app's `/svc/NAME` lists the view's records in place of the app's tree; the step takes `links none` from the table: a link in a service tree reached through `/svc` is followed |
+| A row by its key (host, the core with a program driver's controls) | a program's table names facets `b` and `d`; the map is replaced by one that adds `a` and `c` and drops `d`, then by one that holds `d` again on another grant: after the first, `b`'s mount reaches `b`'s grant and `d`'s answers `EIO`; after the second, `d`'s reaches the new grant, with the table never replaced | the core finds a row by its position in the map: after the first replacement `b`'s mount reaches `a`'s grant |
 | Names no entry places (programs suite) | in a program narrowed to `/tmp`, `stat("/")` answers a read-only directory, `getdents` of `/` lists `dev` and `tmp`, and `stat("/x")` answers `ENOENT`, none on the channel | the step answers the empty root `ENOENT`: `stat("/")` answers `ENOENT` |
 | The release slice in the core (programs suite) | `find /bench/tree` and `grep` over it print what the same commands print on the host's copy of the tree, with no channel request | the release tree's listing ends one name early: `find`'s output lacks a file |
 | One mode for a release file (host, the core and `prim_file`'s NIF over one table) | `stat` of a file, a program entry and a directory answers 0444, 0555 and 0555 from both | the core sets its own mode for a program entry: the two disagree |
@@ -3053,6 +3090,7 @@ these figures.
 | A handler's name through a link (programs suite) | with `/tmp/l` a link to `/dev/tty`, `open("/tmp/l", O_RDWR)` opens the terminal; `stat("/tmp/l")`, `symlink("x", "/dev/tty")` and `rename("/tmp/a", "/dev/tty")` answer the export's `tty`, `EEXIST` and `EXDEV`, with no channel request | seeded apart: the step answers an entry `handler` `ENOENT`: the open fails; the step sees an entry `handler` for every call: the `stat` goes on the channel |
 | The gate's answer is final (programs suite) | one thread opens `/tmp/l` in a loop while another makes `/tmp/l` a link to `/dev/tty` and then to `/tmp/f`, in turn: each open opens the terminal or `/tmp/f`, none fails | `liberx` sends the program's path on the channel in place of the name the step answered: the handler answers `EINVAL` |
 | A window's `draw` is its tree's (programs suite, a stand-in display) | a program with no window opens `/dev/draw` twice from two threads at once: one window, and two core opens whose `fstat` and `write` take the gate and no channel request; its child, spawned keeping `/dev`, opens `/dev/draw` on the same window with no channel request; a program whose `/dev` is a grant mounted by its handle opens that grant's `draw` and gets no window | seeded apart: `joined/3` puts the entry `handler` at `/dev/draw` under every `/dev`: the program on the mounted grant gets a window; the handler answers `window` `EINVAL` once its table holds no entry there: the second thread's open fails |
+| The window's open is of `/dev/draw` (programs suite, a stand-in display that holds its answer to a window until the test lets it go) | with `/tmp/l` a link to `/dev/draw`, a program with no window opens `/tmp/l`; while the stand-in holds the window, another thread makes `/tmp/l` a link to `/tmp/f`; the open returns a descriptor whose `fstat` is the window tree's `draw` | `liberx` opens the call's path again after `ok`: the open returns `/tmp/f` |
 | A start's open is its own answer (programs suite) | in a home the manifest marks `exec`, one thread spawns `/h/a` in a loop while another renames `/h/b` over `/h/a` and makes `/h/b` again: each spawn starts `a`'s program or `b`'s, none fails | the handler answers `EIO` when the file the `open` control opened is not the one `place` answered: spawns fail |
 | One count of links (programs suite) | a chain of 32 links alternating between `/tmp` and `/data`, starting at `/tmp/l0`, ends at a file: `open("/tmp/l0", O_RDONLY)` reads it; a chain of 33 answers `ELOOP` | the resolver starts its count again at each reply from an owner: the chain of 33 opens |
 | A trailing `/` from a link's text (programs suite) | with `/tmp/l` a link to `/data/f/` and `/data/f` a file, `stat("/tmp/l")` answers `ENOTDIR`; with `/tmp/k` a link to `/data/d/` and `/data/d` a directory, `stat("/tmp/k")` answers the directory | the resolver lets the last link's text set no `TRAILINGSLASH`: `stat("/tmp/l")` answers the file |
@@ -3064,7 +3102,7 @@ these figures.
 | The ways never cross (programs suite) | a program holds a core open and a handler open whose numbers agree in their low 16 bits, and `fstat` of each answers its own file | `liberx` sends the handler's number through the gate: the core answers `EBADF` |
 | A provider crosses as its kind (Erlang, `erx_program`'s start text) | a whole table with an entry of each provider crosses `core` for `/tmp`, the release slice and `/bin`, `grant` for a grant, `row` for a facet, for `/svc` and for an export tree, `ended` for an ended entry and `handler` for the handler's two names; `{own, ...}` and an entry of any other shape fail the start with `function_clause` | a catch-all clause: the unknown shape crosses as `handler` |
 | A table's bound (host, the core with a program driver's controls) | `joined/3` over a narrowed table of 64 entries with grants at `/dev` and `/etc` and an entry at `/` makes 73 entries, and the start takes them; a table of 74, and one whose count is one more than its entries, are refused `EINVAL` with nothing made | the core's bound is `ERX_NS_MOUNTS_MAX`: the start of 73 is refused |
-| A fixed tree's key (programs suite) | after a spawn of `/bin/NAME`, a `PROT_EXEC` map of `/rel/bin/NAME`, the release slice bound at `/rel` on an `rx` entry, fills no object, and one of `/rel/bin/OTHER` fills one | a file of `/bin` keyed by `/bin`'s inode: the map of `/rel/bin/NAME` fills a second object |
+| A fixed tree's key (programs suite) | a `PROT_EXEC` map of `/bin/NAME`, a release program, fills one object, since a spawn of it maps its image from the boot image and makes none ([design-programs.md](design-programs.md#what-a-program-can-start)); after it, a `PROT_EXEC` map of `/rel/bin/NAME`, the release slice bound at `/rel` on an `rx` entry, fills no object, and one of `/rel/bin/OTHER` fills one | a file of `/bin` keyed by `/bin`'s inode: the map of `/rel/bin/NAME` fills a second object |
 | `ns` shows the core's table (shell) | `ns` of a program shows a facet granted read-only under an entry that asked `rw` as `ro`, a lost facet as `ended`, and `/bin` and `/dev` as the join placed them | `ns` renders the handler's narrowed table: `/bin` is missing |
 
 ### What a server keeps
@@ -5079,7 +5117,7 @@ thread's are not charged to the client (FD31).
 | a server's record lane, at the client's core | a server's positions, sequence words and payload slots, with replies of retired generations, of entries not in flight and of oversized counts | no read outside the positions or the payload area; a reply completes only its own entry in flight, once |
 | the serving core's step | records from three clients through their lanes, with fills, change reports and drops of resident nodes between them | the owner's answer for the same state; no answer above a grant's root or beyond its rights; no answer from a state the owner never had |
 | the step | sequences of records from two images, with images ending and indexes given out again between them | `erx_ramfs_core` and the description's rules; no reply that names another image's state; no record stepped under a label whose generation ended |
-| the resolver | a table up to its bound, with entries of every kind, a facet map with rows of every form, a working directory and a path | the Erlang resolver's actions over `erx_facets`'s tables of the same values |
+| the resolver | a table up to its bound, with entries of every kind, a facet map with rows of every form and without rows some keys name, a working directory and a path | the Erlang resolver's actions over `erx_facets`'s tables of the same values |
 | the reply check | owners' replies to a core's records: tags of another owner's entries, duplicates, retired generations, other operations, oversized counts | every accepted reply is within its request and completes a record sent to that owner, once |
 | an owner's tables | sequences of records from three client domains, one holding two grants on the tree with different roots and rights, with grants made, taken back and made again, numbers sent by the wrong domain, replies refused by a connection, and domains ending between them | a flat model of the tree and its grants; no open of one domain reaches another's; no record passes above its grant's root or beyond its grant's rights; a grant's end ends its own opens only |
 | the bridge's fids and tags | an edge's 9P2000.L messages: `walk`, clones, `lopen`, `lcreate`, I/O, `rename`, `remove`, `clunk`, `flush`, `version` and the edge's end, with renames and unlinks of walked files between them, over a stand-in owner | a model of 9P2000.L's fid and tag rules; every walked fid names its file, not its path; no reply after its `Rflush`; nothing held after `version` or the edge's end |
@@ -5500,6 +5538,14 @@ recorded number must state.
   in the step is a second implementation of a rule Erlang already
   makes once; reading the export's grant from the facet map gives the
   live part with no join in C.
+* **A row named by a number the session's Erlang assigns.** A number is
+  a position or an allocation, and a table outlives many replacements
+  of the map, so each number would need a rule that keeps it on its
+  provider: given when a table first names the provider, kept while
+  any held table names it, never reused, with the map made before any
+  table naming a new number and holding rows for providers the
+  registry does not hold. The provider as the key needs none of these,
+  for a binary search over a map bounded by the registry.
 * **`prim_file`'s release provider moved onto the core's tree.** It
   would leave one reader of the release in each runtime, but the
   runtime's Erlang reads the slice from its boot's first read on, and
@@ -5687,8 +5733,8 @@ core:
      step only for an open that ends there; the step answers that open
      `elsewhere` with the name, and the handler resolves nothing.
      `liberx` sends the `tty` open by name, a handler open, and for
-     `draw` the request `window`, after whose `ok` it makes the open
-     again through the gate, on the window's tree. Every other call at
+     `draw` the request `window`, after whose `ok` it opens `/dev/draw`
+     through the gate, on the window's tree. Every other call at
      the two names is the export's. Every `draw` descriptor is then a
      core open of the window's tree, the first included; the channel
      loses every path request but those two; `link` and `symlink`
@@ -5756,7 +5802,7 @@ core:
 | [design-files.md](design-files.md#serving-the-erx_fs-behaviour): serving, who a grant is for, bounds, waiting requests, shared mappings | an owner is one process for a tree; a grant, an open and a record are rows, a grant by a number the owner never reuses, in the owner at rung 3 and in its runtime's core once records arrive over lanes, the grant rows written by the owner alone; F1 and F4 are stated on rows; a keeper is the owner answering later; a lock that must wait, and a read or a write a keeper holds, is held on one of its client domain's wait entries, at most `file_records` for each client domain, in place of a grant's 64 held requests, and past them a lock that must wait answers `enolck` and a held read waits in its domain, while the share of 256 locks stays; a flush of a held read reaches its keeper as a `cancel`, and a close answers the reads held on its open `eio`; `file_records` is the one bound on records, so a grant's `in_flight` and `msize` and a tree service's facet quantities go, but for `files_max_frame_min`; a grant's opens are at most 4,096, past which an `open` answers `emfile`, in place of the pool of fids ([Admission](#admission)); `MAP_SHARED` of a file that can change answers `ENODEV`, and the mapper, its object, its write-back and the session's table of open files go, with F7 and F8 restated ([Mapped files](#mapped-files)) |
 | [design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote), [design-files.md](design-files.md#native-clients-liberxs-file-client), [design-files.md](design-files.md#resolving-a-path) | both clients are callers of the runtime's core; a namespace entry names an owner's pid and a grant's number; the resolver is the core's |
 | [design-programs.md](design-programs.md): the handler, the channel, the program protocol, descriptors and files, file objects, performance | the handler has no part in a file call but the two opens it makes; the `file` and `local` path cases leave the channel, which keeps an open of `tty` by name and the request `window` ([The handler's places](#the-handlers-places)); a description is a row of the core; `MAP_SHARED` of a file that can change answers `ENODEV`, no shared mapping of a file is made with `WRITE`, and the mapper, the mapping open and the mapping quota go, with P14 restated; "Interrupted calls" gains a blocking lock, `F_SETLKW` and `lockf`'s `F_LOCK`: `EINTR` after a handler without `SA_RESTART`, restarted after one with it, its wait woken as every wait is and its cancel sent by the waiting thread; an `exec`'s quiesce wakes every other worker at its start, so a lock's wait is cancelled and the worker waits at the region's entry ([Waiting](#waiting)); the startup message, a spawn's, an exec's and a fork's request and a `{dir, Open}` start name a core open as `{core, Index, Generation}`, the startup message adding its access, an identifier and no capability, beside a handler's 16-bit open ([The handler's places](#the-handlers-places)) |
-| [design-files.md](design-files.md#narrowing-for-a-program), [design-authority-ux.md](design-authority-ux.md#one-function-for-each-surface), [design-programs.md](design-programs.md#file-objects) | a program's whole table, the narrowed table joined once by the handler, is the one table the core resolves by, at most `ERX_NS_MOUNTS_MAX` and `ns_join_max` entries, every symbolic provider a `row` of the facet map read at each resolution, and the handler resolves nothing; its two names are entries the step sees only for an open, `/dev/draw`'s only where an open of it gives a window; the release slice and the session's commands at `/bin` are fixed trees of the core, and the export serves `/dev`, `/etc` and EROFS images; `ns` renders a program's rows from the core's `table` control; the rights function is the core's C function, which `erx_file_remote:allows/3` calls; the filler opens through the `open` control, with the image check in the step ([The handler's places](#the-handlers-places), [Fixed trees](#fixed-trees)) |
+| [design-files.md](design-files.md#narrowing-for-a-program), [design-authority-ux.md](design-authority-ux.md#one-function-for-each-surface), [design-programs.md](design-programs.md#file-objects), [design-app-model.md](design-app-model.md#invariants) | a program's whole table, the narrowed table joined once by the handler, is the one table the core resolves by, at most `ERX_NS_MOUNTS_MAX` and `ns_join_max` entries, every symbolic provider a `row` of the facet map, found by its key and read at each resolution, and the handler resolves nothing; its two names are entries the step sees only for an open, `/dev/draw`'s only where an open of it gives a window; the release slice and the session's commands at `/bin` are fixed trees of the core, and the export serves `/dev`, `/etc` and EROFS images; `ns` renders a program's rows from the core's `table` control; the rights function is the core's C function, which `erx_file_remote:allows/3` calls; the filler opens through the `open` control, with the image check in the step, so AM2, F6 and the start's resolve step name the core's check, not the handler's ([The handler's places](#the-handlers-places), [Fixed trees](#fixed-trees)) |
 | [design-tmp.md](design-tmp.md) | the tree is the core's; `erx_ramfs` is the owner process for a grant on it and calls the core; T1 and T6 go; T3's holds are an open's handle, let go only by its `clunk`, and a walk's for one record ([Trees](#trees)) |
 | [design-f2fs.md](design-f2fs.md#the-interface), [design-f2fs.md](design-f2fs.md#one-process-owns-a-volume) | the volume is its tree's owner and serves records, and fills its runtime's core and reports each change to it; `erx_f2fs`'s callback module and its call for each callback go |
 | [design-storage.md](design-storage.md#the-metadata-cache), [design-drives.md](design-drives.md) | the data share, stated there with this design; a block the cache trims while a filled page refers to it counted in the core's share alone; each tree's fill share in the open decision on shares; the FAT volume as an owner, its fills and its change reports, the core's row of a FAT node as one open of the server's table and every other open the volume's own, with its handle, EROFS's fills, and the media and raw trees filling nothing |

@@ -316,10 +316,12 @@ test runs against each kind of tree, and that test is what holds the
 view to the checks.
 
 **A file's `exec` is the image check.** A start or a code mapping
-passes the handler's image check, and then the filler opens the file
-with `lopen` for reading, on every request
-([design-programs.md](design-programs.md#starting-a-program), the
-filler's step 1), which the tree refuses without the `r` bit. So
+passes the image check that the session's file core makes in the
+image's `open` control, on the file that control then opens for
+reading, on every request
+([design-file-requests.md](design-file-requests.md#the-handlers-places);
+[design-programs.md](design-programs.md#file-objects), the filler's
+step 1), and the tree refuses that read without the `r` bit. So
 `exec` needs the entry's `exec`, the owner's `x` and the owner's `r`,
 and the image check asks `allows/3`'s `exec` of the file the path
 finally reaches and nothing else: the resolve follows a link, as
@@ -328,7 +330,7 @@ so a link to a regular file starts as that file does, through the entry
 the target lies on. A directory, a device or any other file that is
 not regular has no `exec`, so its start is `EACCES`, as FreeBSD answers
 a start of a directory. A file of mode `0100` is then
-refused by the image check rather than at the filler's open, with the
+refused by the image check rather than by the tree at the read, with the
 same `EACCES`, and the listing's `x` and a start's check are one
 predicate, not two that a test must keep together. The bit that
 counts is the owner's ([design-app-model.md](design-app-model.md#the-execute-bit)),
@@ -355,7 +357,7 @@ takes its part of that one value:
 | `#file_info.access` of a path | `read` and `write`, written as OTP's `read_write`, `read`, `write` or `none` |
 | `access`, `faccessat`, `test -r`, `-w` and `-x` | each right `Amode` asks; a `write` the entry lacks is `EROFS` before anything else is read, and any other missing right `EACCES` ([Refusals](#refusals)) |
 | `ls -l` | all three, from `prim_file:erx_link_info/1` |
-| the handler's image check | `exec`, of a regular file |
+| the image check, in the session's file core's `open` control | `exec`, of a regular file |
 
 A file's provider (the release, an EROFS image or a server's grant)
 reports the mode and decides no right: for a path, `prim_file`
