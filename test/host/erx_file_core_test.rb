@@ -186,8 +186,19 @@ class ErxFileCoreTest < Minitest::Test
     "a rename's source taken through a read-only entry" =>
       ["\tif (rights != ERX_FILE_RW)\n\t\treturn (EROFS);\n\tif (from.len == 0)\n\t\treturn (EBUSY);\n\tif ((error = look_up(",
        "\tif (from.len == 0)\n\t\treturn (EBUSY);\n\tif ((error = look_up(", 'names', DESC],
-    "a link held to its new name's entry alone" =>
-      ['from_rights == ERX_FILE_RW ? to_rights : ERX_FILE_RO', 'to_rights', 'names', DESC],
+    "a link between entries of other rights performed" =>
+      ['to_rights == ERX_FILE_RW && from_rights != to_rights', 'to_rights == ERX_FILE_RW && false', 'names', DESC],
+    "a link's EEXIST answered as EXDEV" =>
+      ["\t\tif (error == 0)\n\t\t\terror = EEXIST;\n\t\telse if (error == ENOENT)", "\t\tif (error == 0 || error == ENOENT)",
+       'names', DESC],
+    "a link's directory left for the tree to refuse" =>
+      ["\tif (error == 0 && t->attr.kind == ERX_TMP_DIRECTORY)\n\t\terror = EPERM;\n", '', 'names', DESC],
+    "X_OK of a file without the owner's read bit" =>
+      ['(directory ? S_IXUSR : S_IXUSR | S_IRUSR)', 'S_IXUSR', 'names', DESC],
+    "X_OK of a file without the owner's execute bit" =>
+      ['(directory ? S_IXUSR : S_IXUSR | S_IRUSR)', '(directory ? S_IXUSR : S_IRUSR)', 'names', DESC],
+    "X_OK of a file through an entry that allows no execution" =>
+      ['(attr->kind != ERX_TMP_FILE || rights != ERX_FILE_RX)', '(attr->kind != ERX_TMP_FILE)', 'names', DESC],
     "a link's existing path followed past its own link" =>
       ['ERX_RESOLVE_LOOKUP, link_flags(h.place.u.cwd.f1), &from', 'ERX_RESOLVE_LOOKUP, ERX_RESOLVE_FOLLOW, &from', 'names', DESC],
     "a link's new name made through a link" =>

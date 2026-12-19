@@ -1,0 +1,19 @@
+item(id: :erlang_x_ok_rights_function, title: "files, prim_file's X_OK and a start's image check take any execute bit and no read bit", severity: :medium) {
+  body(text: """
+    The rights function (docs/design-authority-ux.md, "The rights function") gives a regular
+    file `exec` only through an entry that allows execution and only with the owner's `x`
+    bit, `8#100`, and the owner's `r` bit. The core's `access` answers by it
+    (`access_answer`, liberx/erx_file_desc.c), so a program's `access(X_OK)` on `/tmp` refuses
+    modes `0011`, `0100` and `0400`. The Erlang's predicate is older:
+    `erx_file_remote:executable/1` takes any of the three execute bits and no read bit, and
+    `runs/2`, which `prim_file:erx_access/3` and a start's image check ask, inherits it, so
+    `access(X_OK)` from the session's Erlang, and from a program on a path the handler
+    resolves, passes `0011` and `0100`, and a start runs a file its owner cannot read. Both
+    should reach the one rights function; the core-namespace design makes it one C
+    function both sides call, and the Erlang's copy is then deleted rather than corrected
+    beside it.
+    """).
+  see(target: "docs/design-authority-ux.md").
+  see(target: "liberx/erx_file_desc.c").
+  tag(name: :bug).
+}

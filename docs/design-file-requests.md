@@ -2648,9 +2648,14 @@ handler serves.
   which side serves them or from the way of a descriptor. The core
   answers a `rename` or a `link` only when both its paths land on its
   own entries, and then by the rule of
-  [design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote): two paths on
-  one tree through entries of the same rights are performed, and two
-  of other rights answer `EXDEV`. When either path reaches anything
+  [design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote),
+  each path's own lookup first, as FreeBSD's `kern_renameat` and
+  `kern_linkat` take them: a name the call removes or makes through an
+  entry that takes no write answers `EROFS`, a `rename`'s two names and
+  a `link`'s new one; then two paths on one tree through entries of the
+  same rights are performed, and two of other rights answer `EXDEV`. So
+  a `link` from a read-only entry to an `rw` one answers `EXDEV`, and
+  one into a read-only entry `EROFS`. When either path reaches anything
   else the whole call is `elsewhere`, and the handler resolves both
   paths and applies the same rule to where they ended: `/tmp/a`
   renamed to `/h/b` answers `EXDEV`, and `/tmp/a` renamed to

@@ -1685,26 +1685,27 @@ resolve_span(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, 
 
 /*
  * access(2)'s answer for a node of /tmp's tree with attributes attr, found
- * through an entry with rights, as prim_file:erx_access/3 answers it for the
- * tree's one owner: a write asked through an entry that takes no write is
- * EROFS before any bit is read; an execution of anything but a directory
- * needs an entry that allows it, rx, and an execute bit, as a start's
- * image check does; then each of read, write and a directory's search
- * needs the owner's bit, EACCES otherwise.  mode asks none of them for
- * F_OK, which the look-up has answered.
+ * through an entry with rights, for the tree's one owner, by the rights
+ * function (docs/design-authority-ux.md, "The rights function"): a write
+ * asked through an entry that takes no write is EROFS before any bit is
+ * read; an execution of anything but a directory needs a regular file
+ * through an entry that allows it, rx, as a start's image check does; then
+ * read needs the owner's r bit, write its w bit, a directory's search its x
+ * bit and a file's execution both its x and r bits, EACCES otherwise.  mode
+ * asks none of them for F_OK, which the look-up has answered.
  */
 static int
 access_answer(uint32_t mode, erx_file_rights_t rights, const erx_tmp_attr_t *attr)
 {
 	const bool directory = attr->kind == ERX_TMP_DIRECTORY;
+	const bool exec = (mode & ERX_FILE_ACCESS_MODE_EXEC) != 0;
 	const uint32_t owner = ((mode & ERX_FILE_ACCESS_MODE_READ) != 0 ? S_IRUSR : 0) |
 	    ((mode & ERX_FILE_ACCESS_MODE_WRITE) != 0 ? S_IWUSR : 0) |
-	    ((mode & ERX_FILE_ACCESS_MODE_EXEC) != 0 && directory ? S_IXUSR : 0);
+	    (exec ? (directory ? S_IXUSR : S_IXUSR | S_IRUSR) : 0);
 
 	if ((mode & ERX_FILE_ACCESS_MODE_WRITE) != 0 && rights != ERX_FILE_RW)
 		return (EROFS);
-	if ((mode & ERX_FILE_ACCESS_MODE_EXEC) != 0 && !directory &&
-	    (rights != ERX_FILE_RX || (attr->mode & (S_IXUSR | S_IXGRP | S_IXOTH)) == 0))
+	if (exec && !directory && (attr->kind != ERX_TMP_FILE || rights != ERX_FILE_RX))
 		return (EACCES);
 	return ((attr->mode & owner) == owner ? 0 : EACCES);
 }
@@ -1716,11 +1717,13 @@ access_answer(uint32_t mode, erx_file_rights_t rights, const erx_tmp_attr_t *att
  * through an entry that takes no write before the destination is
  * resolved; then the destination for a rename, a missing last name
  * written with "/" allowed only for a directory, whose EISDIR is EINVAL
- * as prim_file answers it.  Both lie on /tmp's one tree, so the rule of
- * two entries on one tree holds: both rw, or EROFS
- * (docs/design-file-requests.md, "The handler's places").  The source's
- * last name is copied out of c->names before the second resolution
- * reuses it.
+ * as prim_file answers it, and EROFS through an entry that takes no
+ * write.  Each path's own look-up thus answers first, as kern_renameat
+ * takes them, and since only rw takes a write, two names that pass both
+ * look-ups lie on /tmp's one tree through entries of the same rights, so
+ * no rename here is EXDEV (docs/design-file-requests.md, "The handler's
+ * places").  The source's last name is copied out of c->names before
+ * the second resolution reuses it.
  */
 static int
 rename_paths(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, int64_t now, erx_tmp_reply_t *t,
@@ -1760,31 +1763,49 @@ rename_paths(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, 
 }
 
 /*
- * A link of two paths, each from "/" or the working directory, resolved
- * one after the other as prim_file:make_link/2 resolves them: the existing
- * path for a look-up, its last link followed only when the record asks
- * (linkat's AT_SYMLINK_FOLLOW), and looked up before the new name is
- * resolved, as kern_linkat does; then the new name for a create, no link
- * followed, so a link at the new name is EEXIST and never made through.
- * Both entries must be rw, as erx_core_file:make_link/2 holds them.
+ * A link of two paths, each from "/" or the working directory, each path's
+ * own look-up first, as FreeBSD's kern_linkat and kern_linkat_vp take them
+ * (docs/design-file-requests.md, "The handler's places"): the existing path
+ * for a look-up, its last link followed only when the record asks (linkat's
+ * AT_SYMLINK_FOLLOW), and a directory there EPERM before the new name is
+ * resolved; then the new name for a create, no link followed, so a link at
+ * the new name is EEXIST and never made through, and EROFS through an entry
+ * that takes no write; then a name that is there EEXIST, and two entries of
+ * other rights EXDEV; else the tree makes the link.
  */
 static int
 link_paths(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, int64_t now, erx_tmp_reply_t *t,
     uint32_t *lack)
 {
+	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
 	erx_file_rights_t from_rights, to_rights;
 	erx_file_link_head_t h;
 	erx_ns_names_t from, to;
-	uint64_t target;
+	uint64_t there;
 	int error;
 
 	memcpy(&h, r->head, sizeof(h));
-	if ((error = resolve_span(c, im, r, h.place.number, 0, ERX_RESOLVE_LOOKUP, link_flags(h.place.u.cwd.f1), &from,
-	    &from_rights, lack)) != 0 ||
-	    (error = look_up(c, from.text, from.len, now, &target, lack)) != 0 ||
-	    (error = resolve_span(c, im, r, h.to.number, 1, ERX_RESOLVE_CREATE, 0, &to, &to_rights, lack)) != 0)
+	error = resolve_span(c, im, r, h.place.number, 0, ERX_RESOLVE_LOOKUP, link_flags(h.place.u.cwd.f1), &from,
+	    &from_rights, lack);
+	if (error == 0)
+		error = look_up(c, from.text, from.len, now, &q.u.node.ino, lack);
+	if (error == 0)
+		error = tree_step(c, &q, now, t, lack);
+	if (error == 0 && t->attr.kind == ERX_TMP_DIRECTORY)
+		error = EPERM;
+	if (error == 0)
+		error = resolve_span(c, im, r, h.to.number, 1, ERX_RESOLVE_CREATE, 0, &to, &to_rights, lack);
+	/* Through an rw entry from one of other rights: a name there is EEXIST, as the look-up finds it, else EXDEV. */
+	if (error == 0 && to_rights == ERX_FILE_RW && from_rights != to_rights) {
+		error = look_up(c, to.text, to.len, now, &there, lack);
+		if (error == 0)
+			error = EEXIST;
+		else if (error == ENOENT)
+			error = EXDEV;
+	}
+	if (error != 0)
 		return (error);
-	return (names_link(c, target, to, from_rights == ERX_FILE_RW ? to_rights : ERX_FILE_RO, now, t, lack));
+	return (names_link(c, q.u.node.ino, to, to_rights, now, t, lack));
 }
 
 /*

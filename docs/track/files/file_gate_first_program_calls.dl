@@ -18,20 +18,24 @@ item(id: :file_gate_first_program_calls, title: "files, a program's directory op
     `symlink`, `readlink`, `access`, and a setattr by path (`chmod`, `truncate`, `utimensat`;
     `chown` is a `stat`). The channel has no request for `symlink` and `link`
     (docs/design-programs.md lists them among the file operations), so one the core answers
-    elsewhere, and one from a directory open, is `ENOSYS`, as before. Four decisions now have
+    elsewhere, and one from a directory open, is `ENOSYS`, as before. Three decisions now have
     two implementations, the core's (`liberx/erx_file_desc.c`, `by_name`) and `prim_file`'s
-    for the Erlang: the rule of `access` (`access_answer`, `erx_access/3`), unlink's `EPERM`
+    for the Erlang: unlink's `EPERM`
     for a directory and a last `.`, rename's `EINVAL` for a directory's `EISDIR`, and mkdir's
     mask to `0777`; they must agree until the Erlang's calls by names reach the same C
     functions, or a differential host test runs `erx_core_call_at/3` and the gate over one
-    table and tree. The design says two entries of one tree through other rights answer
-    `EXDEV` (docs/design-file-requests.md, "The handler's places"); the core, as `prim_file`
-    does, answers `EROFS` when either is read-only, as FreeBSD's look-up on a read-only mount
-    does for a rename; which `link` should answer is open. The generated record header gives
+    table and tree. `access`'s rule is the rights function's in the core and an older one in the
+    Erlang (item `erlang_x_ok_rights_function`). A `rename` or a `link` answers as the
+    design orders it (docs/design-file-requests.md, "The handler's places"), each path's own
+    look-up first: a name it removes or makes through a read-only entry is `EROFS`, then
+    other rights are `EXDEV`; the core answers a `link` from a read-only entry to an `rw`
+    one `EXDEV`, but `erx_core_file:make_link/2` still holds both entries to `rw` and
+    answers it `EROFS`. The generated record header gives
     each place and qid an unnamed struct, so `liberx` and the core set them through macros
     and a borrowed reply type (`HEAD_START`, `PLACE_CWD`, `qid_set`): the generator should
     name them. No host test yet runs a call by name with the core's reserve empty to show a
-    short step changes nothing. Still on the channel alone: a path from a directory open. An open the
+    short step changes nothing; the file core's fuzz target checks only that the tree holds the
+    pages it held. Still on the channel alone: a path from a directory open. An open the
     handler makes, of a path from an open, stays a handler's open even
     where it lands on `/tmp`, against the design's "every open that lands on `/tmp` is a
     core open". Directory opens on `/tmp` need the place their description holds, for

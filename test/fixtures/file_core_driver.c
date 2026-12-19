@@ -2722,11 +2722,15 @@ name_readlink(world_t *wd, const char *path, const char *want, uint32_t number)
 
 /*
  * A program's calls by name (docs/design-file-requests.md, "The handler's
- * places"), over a table that narrows /tmp's tree twice: /w, rw, and /r,
- * read-only, both rooted at its directory sub.  Each call that lands wholly
- * on the tree is answered in the step with FreeBSD's answer; a rename or a
- * link whose either path is on the read-only entry is EROFS, whichever
- * side; link names a symbolic link itself unless asked to follow it, and a
+ * places"), over a table that narrows /tmp's tree three times: /w, rw, /r,
+ * read-only, and /e, rx, each rooted at its directory sub.  Each call that
+ * lands wholly on the tree is answered in the step with FreeBSD's answer,
+ * each path's own look-up first, as kern_renameat and kern_linkat take
+ * them: a name a rename or a link removes or makes through an entry that
+ * takes no write is EROFS, then a link between entries of other rights is
+ * EXDEV, and a link of a directory is EPERM before its new name is looked
+ * up; access's X_OK of a file needs rx and the owner's x and r bits (the
+ * rights function); link names a symbolic link itself unless asked to follow it, and a
  * new name that is a dangling link is EEXIST, never made through; ".."
  * past /w's root leaves the entry for the empty root, so it reaches the
  * handler, never the tree's parent of sub; and a call that leaves the
@@ -2744,8 +2748,9 @@ test_names(void)
 	world_t wd;
 
 	tmp_world(&wd);
-	(void)snprintf(text, sizeof(text), "4 1 2 %llu 3 tmp 0  1 2 %llu 1 w 3 sub 1 1 %llu 1 r 3 sub 2 2 0 3 dev 0  ",
-	    (unsigned long long)TMP_DEV, (unsigned long long)TMP_DEV, (unsigned long long)TMP_DEV);
+	(void)snprintf(text, sizeof(text), "5 1 2 %llu 3 tmp 0  1 2 %llu 1 w 3 sub 1 1 %llu 1 r 3 sub 1 3 %llu 1 e 3 sub 2 2 0 3 dev 0  ",
+	    (unsigned long long)TMP_DEV, (unsigned long long)TMP_DEV, (unsigned long long)TMP_DEV,
+	    (unsigned long long)TMP_DEV);
 	CHECK((ns = table_of(text, mem)) != NULL && erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "the table");
 	CHECK(name_mkdir(&wd, 0, "/tmp/sub", ++n) == 0 && stat_mode(&wd, "/w", true, ++n) == S_IFDIR, "the mkdir");
 	CHECK(name_mkdir(&wd, 0, "/w/d/", ++n) == 0 && name_mkdir(&wd, 0, "/w/d", ++n) == EEXIST, "a mkdir of a name made");
@@ -2761,11 +2766,29 @@ test_names(void)
 	    "AT_SYMLINK_FOLLOW not followed");
 	CHECK(name_two(&wd, 0, lnk, "/w/f", "/w/l", false, ++n) == EEXIST && name_symlink(&wd, "/w/l", "y", ++n) == EEXIST &&
 	    stat_mode(&wd, "/tmp/x", false, ++n) == ENOENT, "a new name made through a dangling link");
-	/* Two entries of one tree: rw and rw is performed, either read-only is EROFS. */
+	/* Two entries of one tree: a name removed or made through one that takes no write is EROFS. */
 	CHECK(name_two(&wd, 0, ren, "/w/f", "/r/g", false, ++n) == EROFS && name_two(&wd, 0, ren, "/r/f", "/w/g", false,
 	    ++n) == EROFS, "a rename through a read-only entry");
-	CHECK(name_two(&wd, 0, lnk, "/r/f", "/w/k", false, ++n) == EROFS && name_two(&wd, 0, lnk, "/w/f", "/r/k", false,
-	    ++n) == EROFS, "a link through a read-only entry");
+	CHECK(name_two(&wd, 0, lnk, "/w/f", "/r/k", false, ++n) == EROFS && name_two(&wd, 0, lnk, "/e/f", "/r/k", false,
+	    ++n) == EROFS, "a link into a read-only entry");
+	/* Then other rights are EXDEV, after the new name's own EEXIST, as kern_linkat_vp answers them. */
+	CHECK(name_two(&wd, 0, lnk, "/r/f", "/w/k", false, ++n) == EXDEV && name_two(&wd, 0, lnk, "/e/f", "/w/k", false,
+	    ++n) == EXDEV && stat_mode(&wd, "/w/k", false, ++n) == ENOENT, "a link between entries of other rights");
+	CHECK(name_two(&wd, 0, lnk, "/r/f", "/w/f", false, ++n) == EEXIST, "a link's EXDEV answered before its EEXIST");
+	/* A directory is EPERM before the new name is looked up, whatever that name is. */
+	CHECK(name_two(&wd, 0, lnk, "/w/d", "/w/f", false, ++n) == EPERM && name_two(&wd, 0, lnk, "/w/d", "/w/no/k",
+	    false, ++n) == EPERM && name_two(&wd, 0, lnk, "/w/d", "/r/k", false, ++n) == EPERM, "a link of a directory");
+	/* X_OK of a file: rx, and the owner's x and r bits (docs/design-authority-ux.md, "The rights function"). */
+	CHECK(gate_open(&wd, 0, "/w/p", ERX_FILE_ACCESS_WRITE, ERX_FILE_OPEN_CREATE, true, ++n) > 0 &&
+	    name_chmod(&wd, 0, "/w/p", 0500, ++n) == 0 && name_access(&wd, 0, "/e/p", ex, ++n) == 0, "X_OK of 0500");
+	CHECK(name_access(&wd, 0, "/w/p", ex, ++n) == EACCES && name_access(&wd, 0, "/r/p", ex, ++n) == EACCES,
+	    "X_OK through an entry that allows no execution");
+	CHECK(name_chmod(&wd, 0, "/w/p", 0011, ++n) == 0 && name_access(&wd, 0, "/e/p", ex, ++n) == EACCES, "X_OK of 0011");
+	CHECK(name_chmod(&wd, 0, "/w/p", 0100, ++n) == 0 && name_access(&wd, 0, "/e/p", ex, ++n) == EACCES, "X_OK of 0100");
+	CHECK(name_chmod(&wd, 0, "/w/p", 0400, ++n) == 0 && name_access(&wd, 0, "/e/p", ex, ++n) == EACCES, "X_OK of 0400");
+	CHECK(name_symlink(&wd, "/w/pl", "p", ++n) == 0 && name_chmod(&wd, 0, "/w/p", 0500, ++n) == 0 &&
+	    name_access(&wd, 0, "/e/pl", ex, ++n) == 0 && name_unlink(&wd, 0, "/w/pl", false, ++n) == 0 &&
+	    name_unlink(&wd, 0, "/w/p", false, ++n) == 0, "X_OK of a link to 0500");
 	CHECK(name_two(&wd, 0, ren, "/tmp/sub/f", "/w/g", false, ++n) == 0 && stat_mode(&wd, "/r/g", true, ++n) == S_IFREG &&
 	    stat_mode(&wd, "/w/f", true, ++n) == ENOENT, "a rename between two rw entries of one tree");
 	CHECK(name_two(&wd, 0, ren, "/w/d", "/w/g/", false, ++n) == ENOTDIR, "a directory renamed onto a file");
