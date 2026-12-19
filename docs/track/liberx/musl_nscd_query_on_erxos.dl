@@ -16,6 +16,7 @@ item(id: :musl_nscd_query_on_erxos, title: "a passwd or group lookup of an absen
     makes musl open `/dev/null` instead (one more handler open and close a miss).
     """).
   tag(name: :bug).
-  see(target: "musl/src/passwd/nscd_query.c").
+  see(target: "musl/ORIGIN.md").
   see(target: "toybox/lib/lib.c").
+  closed(as: :done, note: "erXos's musl leaves out its nscd client (musl/ORIGIN.md): getpw_a and getgr_a read /etc/passwd and /etc/group alone, so an absent name or number is no entry at once").
 }
