@@ -21,7 +21,14 @@ over `posix_spawnp`, and `lib/portability.h`, which builds for erXos
 `toys/posix/tar.c`, whose extraction looks each member's owner and group
 up once, not twice, and which reads the archive through a 64 KiB block
 buffer instead of a read for each header and body and three seeks for each
-member's padding. erXos's first
+member's padding, and `lib/lib.c`, whose `bufgetpwnamuid` and `bufgetgrnamgid`
+keep a lookup that found no entry, by name and by number apart, for one
+second by `CLOCK_MONOTONIC`, and keep no lookup that failed. The trade-off: a
+user or group added to `/etc/passwd` or `/etc/group` may go unseen by a
+running program for up to a second; in return `tar` does not read both files
+again for every member whose owner and group they lack. On erXos the two files
+are the session export's, fixed while it runs
+(`erlang/apps/erx_session/src/erx_session_export.erl`). erXos's first
 tier has no `fork`, `vfork` or `exec`, so its build leaves out `xfork`
 (`lib/portability.c`), `xvdaemon`, `xexec` and `xvforkwrap`, and
 `xpopen_setup` refuses the two cases that need a forked child: a callback,
