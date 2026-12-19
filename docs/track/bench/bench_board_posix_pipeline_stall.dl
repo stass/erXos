@@ -10,6 +10,7 @@ item(id: :bench_board_posix_pipeline_stall, title: "on the Pi 4 erXos's posix ru
     record is ~/erxos-history/bench/2026-12-18-board-rows/README.md (not yet committed to erxos-history).
     """).
   tag(name: :bug).
+  closed(as: :done, note: "slow, not stalled: with pipeline and untar at 1 warm-up and 20 samples and the board's 900 s run deadline, both posix runs finished in about 8 minutes with every cell reached and none timed out; pipeline takes 2.2 s an act, as at rc (~/erxos-history/bench/2026-12-18-posix-1x20/README.md). The slowness stays open as bench_board_posix_pipeline_slow").
   see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
   see(target: "docs/track/bench/bench_posix_workloads_board.dl").
 }
