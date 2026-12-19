@@ -31,7 +31,12 @@
  * utimes and futimens as kern_utimensat answers them, setting each time
  * named and leaving an omitted one, and chown, lchown and fchown, which
  * succeed only when they change nothing and answer EPERM otherwise
- * (docs/design-programs.md, "Users and files").  It
+ * (docs/design-programs.md, "Users and files").  With a second argument it
+ * runs steps 39 to 43 alone, below argv[1], a directory it makes: mkdir,
+ * symlink, readlink, link, rename, access, chmod, truncate, utimes, unlink
+ * and rmdir by the paths as given, which the programs suite's namecalls case
+ * counts.  link names a symbolic link itself, as linkat without
+ * AT_SYMLINK_FOLLOW does, and symlink at an existing name is EEXIST.  It
  * removes all it made and ends with 0, or with the number of the first step
  * that does not agree.
  */
@@ -51,6 +56,7 @@ static int mode_is(const struct stat *, mode_t);
 static int attribute_steps(const char *, const char *, const char *);
 static int cwd_steps(const char *, const char *, const char *);
 static int times_owner_steps(const char *, const char *);
+static int name_steps(const char *);
 int main(int, char **);
 
 /* Each path below the directory argv[1] names, by its name's index. */
@@ -193,6 +199,43 @@ times_owner_steps(const char *file, const char *missing)
 	return (0);
 }
 
+/* Whether out holds dir and name joined by '/'. */
+static int
+below(char *out, size_t size, const char *dir, const char *name)
+{
+
+	return (snprintf(out, size, "%s/%s", dir, name) < (int)size);
+}
+
+/*
+ * Steps 39 to 43 below top, which does not exist yet: 0 when each agrees,
+ * or the number of the first that does not.  It removes all it made.
+ */
+static int
+name_steps(const char *top)
+{
+	char a[300], b[300], l[300], h[300], text[16];
+	struct stat st, was;
+
+	if (!below(a, sizeof(a), top, "a") || !below(b, sizeof(b), top, "b") || !below(l, sizeof(l), top, "l") ||
+	    !below(h, sizeof(h), top, "h") || mkdir(top, 0755) != 0 || !made_file(a))
+		return (39);
+	if (symlink("a", l) != 0 || readlink(l, text, sizeof(text)) != 1 || text[0] != 'a' ||
+	    !failed_with(symlink("x", l), EEXIST))
+		return (40);
+	if (link(l, h) != 0 || lstat(h, &st) != 0 || !S_ISLNK(st.st_mode) || lstat(l, &was) != 0 ||
+	    st.st_ino != was.st_ino || st.st_nlink != 2 || !failed_with(link(a, l), EEXIST))
+		return (41);
+	if (rename(a, b) != 0 || !failed_with(access(a, F_OK), ENOENT) || access(b, R_OK | W_OK) != 0 ||
+	    chmod(b, 0600) != 0 || truncate(b, 1) != 0 || utimes(b, NULL) != 0 || stat(b, &st) != 0 ||
+	    !mode_is(&st, 0600) || st.st_size != 1)
+		return (42);
+	if (unlink(h) != 0 || unlink(l) != 0 || unlink(b) != 0 || rmdir(top) != 0 ||
+	    !failed_with(lstat(top, &st), ENOENT))
+		return (43);
+	return (0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -201,10 +244,12 @@ main(int argc, char **argv)
 	size_t i;
 	int step;
 
-	if (argc != 2)
+	if (argc != 2 && argc != 3)
 		return (1);
 	/* The mode step's answer assumes this mask. */
 	umask(022);
+	if (argc == 3)
+		return (name_steps(argv[1]));
 	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
 		if (snprintf(paths[i], sizeof(paths[i]), "%s%s", argv[1], names[i]) >= (int)sizeof(paths[i]))
 			return (2);

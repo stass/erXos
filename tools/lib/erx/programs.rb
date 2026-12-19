@@ -90,6 +90,12 @@ module Erx
 #   a private map holds the file as of the map, MAP_SHARED of the file is ENODEV and PROT_EXEC
 #   ENOTSUP (docs/design-programs.md, "Shared libraries and mappings of files"), and it
 #   ends with 0.
+# * namecalls runs pathcalls' steps 39 to 43 twice, below /tmp/namecalls by absolute paths
+#   and below namecalls by paths relative to the working directory /tmp, and counts every
+#   file request the handler takes: mkdir, symlink, readlink, link, rename, access,
+#   chmod, truncate, utimes, unlink and rmdir that land on /tmp go through the gate, and
+#   the core answers each in its step, so the count is 0 both ways
+#   (docs/design-file-requests.md, "Counting tests" and "The handler's places").
 # * receiver_ended runs test/guest/programs/heldio.c, whose fstat of a descriptor its spec
 #   names is a record carried to its port's owner, under a stand-in owner that takes it
 #   and exits without an answer; the comment at the case says what it proves.
@@ -663,6 +669,35 @@ Case.new(name: 'pathcalls', seconds: 120, answer: '{pathcalls,{exited,0}}', expr
      {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('pathcalls', argv: '[<<"pathcalls">>, <<"/tmp/pathcalls">>]', cwd: '<<"/tmp">>')}),
      Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
      {pathcalls, Status}
+   end)().
+ERLANG
+Case.new(name: 'namecalls', seconds: 120, answer: '{namecalls,{exited,0},0,{exited,0},0}', expression: line(<<~ERLANG)),
+  (fun() ->
+     {module, _} = code:ensure_loaded(erx_prog_handler_core),
+     Kinds = fun Kinds(Acc) ->
+                 receive
+                   {trace, _, call, {_, _, [_, {erx_prog, _, _, Request}]}} when element(1, Request) =:= file -> Kinds([element(2, Request) | Acc]);
+                   {trace, _, call, _} -> Kinds(Acc)
+                 after 0 -> Acc
+                 end
+             end,
+     Run = fun(Argv, Cwd) ->
+             1 = erlang:trace_pattern({erx_prog_handler_core, from_program, 2}, true, [local]),
+             _ = erlang:trace(all, true, [call]),
+             Status = try
+                        {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('pathcalls', argv: 'Argv', cwd: 'Cwd')}),
+                        receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end
+                      after
+                        _ = erlang:trace(all, false, [call]),
+                        _ = erlang:trace_pattern({erx_prog_handler_core, from_program, 2}, false, [local])
+                      end,
+             Delivered = erlang:trace_delivered(all),
+             receive {trace_delivered, all, Delivered} -> ok after #{WAIT_MS} -> ok end,
+             {Status, Kinds([])}
+           end,
+     {AbsStatus, Absolute} = Run([<<"pathcalls">>, <<"/tmp/namecalls">>, <<"names">>], <<"/">>),
+     {RelStatus, Relative} = Run([<<"pathcalls">>, <<"namecalls">>, <<"names">>], <<"/tmp">>),
+     {namecalls, AbsStatus, length(Absolute), RelStatus, length(Relative)}
    end)().
 ERLANG
 # The runtime's own Erlang on /tmp through prim_file's core kind, no program: each check's
