@@ -19,7 +19,9 @@ Each file erXos changes says so in a `Modified by erXos` notice at its top:
 over `posix_spawnp`, and `lib/portability.h`, which builds for erXos
 (`-D__erxos__`) as for Linux, erXos's C library being musl, and
 `toys/posix/tar.c`, whose extraction looks each member's owner and group
-up once, not twice. erXos's first
+up once, not twice, and which reads the archive through a 64 KiB block
+buffer instead of a read for each header and body and three seeks for each
+member's padding. erXos's first
 tier has no `fork`, `vfork` or `exec`, so its build leaves out `xfork`
 (`lib/portability.c`), `xvdaemon`, `xexec` and `xvforkwrap`, and
 `xpopen_setup` refuses the two cases that need a forked child: a callback,

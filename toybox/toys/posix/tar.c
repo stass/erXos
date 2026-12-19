@@ -5,7 +5,9 @@
  * Modified by erXos: extract_to_disk chowns a member to the owner and group
  * unpack_tar looked up, without a second lookup of its own. Each lookup is a
  * stat of /etc/passwd or /etc/group and, for a name it does not find, an open
- * of it.
+ * of it. tar reads the archive through a 64 KiB block buffer (tarfill), so a
+ * member's header, data and padding need no read or seek of their own, and a
+ * base-256 number past LLONG_MAX is a bad header rather than a negative size.
  *
  * For the command, see
  *   http://pubs.opengroup.org/onlinepubs/007908799/xcu/tar.html
@@ -96,6 +98,10 @@ GLOBALS(
     time_t mtime;
     dev_t device;
   } hdr;
+
+  // The archive's block buffer (tarfill).
+  char *inbuf;
+  int inat, inlen;
 )
 
 // The on-disk 512 byte record structure.
@@ -130,12 +136,14 @@ static unsigned long long otoi(char *str, unsigned len)
   // When tar value too big or octal, use binary encoding with high bit set
   if (128&*str) while (--len) {
     if (val<<8 < val) error_exit("bad header");
-    val = (val<<8)+*++str;
+    val = (val<<8)+(unsigned char)*++str;
   } else {
     while (len && *str == ' ') str++;
     while (len && *str>='0' && *str<='7') val = val*8+*str++-'0', len--;
     if (len && *str && *str != ' ') error_exit("bad header");
   }
+  // A size or offset past LLONG_MAX would be negative where tar keeps it.
+  if (val > LLONG_MAX) error_exit("bad header");
 
   return val;
 }
@@ -226,12 +234,85 @@ static struct double_list *filter(struct double_list *lst, char *name)
   return 0;
 }
 
-static void skippy(long long len)
+// The archive is read through a block buffer of TARBUF bytes, TT.inbuf, so
+// its headers, data and padding take a read for each TARBUF of it and no
+// seek. Bytes TT.inat to TT.inlen of the buffer are read but not yet used.
+#define TARBUF 65536
+
+// Refill the used-up buffer from the archive: its new length, 0 at the end.
+static int tarfill(void)
 {
-  if (lskip(TT.fd, len)) perror_exit("EOF");
+  if (!TT.inbuf) TT.inbuf = xmalloc(TARBUF);
+  TT.inat = 0;
+
+  return TT.inlen = xread(TT.fd, TT.inbuf, TARBUF);
 }
 
-// allocate and read data from TT.fd
+// Use up to len bytes of the buffer, refilling it once it is used up: where
+// they are, and their count in *got, which is 0 only at the archive's end.
+static char *tartake(long long len, int *got)
+{
+  if (TT.inat == TT.inlen && !tarfill()) {
+    *got = 0;
+
+    return 0;
+  }
+  *got = minof(len, (long long)(TT.inlen-TT.inat));
+  TT.inat += *got;
+
+  return TT.inbuf+TT.inat-*got;
+}
+
+// Read up to len bytes of the archive into buf: fewer only at its end.
+static int tarread(void *buf, int len)
+{
+  int done = 0, got;
+  char *at;
+
+  while (done<len) {
+    at = tartake(len-done, &got);
+    if (!got) break;
+    memcpy((char *)buf+done, at, got);
+    done += got;
+  }
+
+  return done;
+}
+
+static void xtarread(void *buf, int len)
+{
+  if (tarread(buf, len) != len) error_exit("short read");
+}
+
+// Copy len bytes of the archive to fd, as sendfile_len does: the bytes
+// written, -1 if a write failed, and the bytes used in *used.
+static long long tarsend(int fd, long long len, long long *used)
+{
+  int got;
+  char *at;
+
+  *used = 0;
+  errno = 0;
+  while (*used<len) {
+    at = tartake(len-*used, &got);
+    if (!got) break;
+    *used += got;
+    if (writeall(fd, at, got) != got) return -1;
+  }
+
+  return *used;
+}
+
+// Skip len bytes of the archive: what the buffer holds, then the rest by lskip.
+static void skippy(long long len)
+{
+  int got = minof(len, (long long)(TT.inlen-TT.inat));
+
+  TT.inat += got;
+  if (len-got && lskip(TT.fd, len-got)) perror_exit("EOF");
+}
+
+// allocate and read data from the archive
 static void alloread(void *buf, int len)
 {
   // actually void **, but automatic typecasting doesn't work with void ** :(
@@ -239,7 +320,7 @@ static void alloread(void *buf, int len)
 
   free(*b);
   *b = xmalloc(len+1);
-  xreadall(TT.fd, *b, len);
+  xtarread(*b, len);
   (*b)[len] = 0;
 }
 
@@ -606,7 +687,7 @@ static void sendfile_sparse(int fd)
       if (len+used>TT.hdr.size) error_exit("sparse overflow");
     } else len = TT.hdr.size;
 
-    len -= sendfile_len(TT.fd, fd, len, &sent);
+    len -= tarsend(fd, len, &sent);
     used += sent;
     if (len) {
 error:
@@ -700,7 +781,7 @@ static void unpack_tar(char *first)
     } else {
       // align to next block and read it
       if (TT.hdr.size%512) skippy(512-TT.hdr.size%512);
-      i = readall(TT.fd, &tar, 512);
+      i = tarread(&tar, 512);
     }
 
     if (i && i!=512) error_exit("short header");
@@ -780,7 +861,7 @@ static void unpack_tar(char *first)
         // If out of data in block check continue flag, stop or load next block
         if (++i>max || !*s) {
           if (!(*sparse ? sparse[504] : ((char *)&tar)[482])) break;
-          xreadall(TT.fd, s = sparse, 512);
+          xtarread(s = sparse, 512);
           max = 41;
           i = 0;
         }
@@ -805,7 +886,7 @@ static void unpack_tar(char *first)
         for (i = 0;;) {
           if (s == sparse+512) {
             if (TT.hdr.size<512) break;
-            xreadall(TT.fd, s = sparse, 512);
+            xtarread(s = sparse, 512);
             TT.hdr.size -= 512;
           } else if (!(c = *s++)) break;
           else if (isdigit(c)) ll = (10*ll)+c-'0';
