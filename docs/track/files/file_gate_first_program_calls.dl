@@ -30,7 +30,12 @@ item(id: :file_gate_first_program_calls, title: "files, a program's directory op
     look-up first: a name it removes or makes through a read-only entry is `EROFS`, then
     other rights are `EXDEV`; the core answers a `link` from a read-only entry to an `rw`
     one `EXDEV`, but `erx_core_file:make_link/2` still holds both entries to `rw` and
-    answers it `EROFS`. The generated record header gives
+    answers it `EROFS`; design-files.md ("Erlang clients") still states the rule as `EXDEV`
+    for any other rights, without the `EROFS` of the lookups first, and should be brought to
+    the same order. `names_link`, `names_mkdir` and `names_symlink` answer `EROFS` for an
+    existing name through an entry that takes no write, where FreeBSD's `CREATE` lookup finds
+    the name and answers `EEXIST` (vfs_lookup.c gives `EROFS` for a `CREATE` only of a
+    missing name). The generated record header gives
     each place and qid an unnamed struct, so `liberx` and the core set them through macros
     and a borrowed reply type (`HEAD_START`, `PLACE_CWD`, `qid_set`): the generator should
     name them. No host test yet runs a call by name with the core's reserve empty to show a

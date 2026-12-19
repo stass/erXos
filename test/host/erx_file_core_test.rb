@@ -186,6 +186,9 @@ class ErxFileCoreTest < Minitest::Test
     "a rename's source taken through a read-only entry" =>
       ["\tif (rights != ERX_FILE_RW)\n\t\treturn (EROFS);\n\tif (from.len == 0)\n\t\treturn (EBUSY);\n\tif ((error = look_up(",
        "\tif (from.len == 0)\n\t\treturn (EBUSY);\n\tif ((error = look_up(", 'names', DESC],
+    "a link made through an rx entry" =>
+      ["\tif (rights != ERX_FILE_RW)\n\t\treturn (EROFS);\n\tif (to.len == 0)\n\t\treturn (EEXIST);\n\tq.u.make.what = ERX_TMP_MAKE_LINK;",
+       "\tif (rights == ERX_FILE_RO)\n\t\treturn (EROFS);\n\tif (to.len == 0)\n\t\treturn (EEXIST);\n\tq.u.make.what = ERX_TMP_MAKE_LINK;", 'names', DESC],
     "a link between entries of other rights performed" =>
       ['to_rights == ERX_FILE_RW && from_rights != to_rights', 'to_rights == ERX_FILE_RW && false', 'names', DESC],
     "a link's EEXIST answered as EXDEV" =>

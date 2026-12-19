@@ -9,9 +9,10 @@ item(id: :erlang_x_ok_rights_function, title: "files, prim_file's X_OK and a sta
     `runs/2`, which `prim_file:erx_access/3` and a start's image check ask, inherits it, so
     `access(X_OK)` from the session's Erlang, and from a program on a path the handler
     resolves, passes `0011` and `0100`, and a start runs a file its owner cannot read. Both
-    should reach the one rights function; the core-namespace design makes it one C
-    function both sides call, and the Erlang's copy is then deleted rather than corrected
-    beside it.
+    should reach the one rights function, which the design places in `erx_file_remote` as
+    `allows/3` (not yet written): one function both sides call, the Erlang's copy deleted
+    rather than corrected beside it. Until then `test -x` on `/tmp` from a program no longer
+    predicts a start through the handler for modes `0011` and `0100`.
     """).
   see(target: "docs/design-authority-ux.md").
   see(target: "liberx/erx_file_desc.c").

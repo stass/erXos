@@ -2770,11 +2770,11 @@ test_names(void)
 	CHECK(name_two(&wd, 0, ren, "/w/f", "/r/g", false, ++n) == EROFS && name_two(&wd, 0, ren, "/r/f", "/w/g", false,
 	    ++n) == EROFS, "a rename through a read-only entry");
 	CHECK(name_two(&wd, 0, lnk, "/w/f", "/r/k", false, ++n) == EROFS && name_two(&wd, 0, lnk, "/e/f", "/r/k", false,
-	    ++n) == EROFS, "a link into a read-only entry");
+	    ++n) == EROFS && name_two(&wd, 0, lnk, "/w/f", "/e/k", false, ++n) == EROFS, "a link into an entry that takes no write");
 	/* Then other rights are EXDEV, after the new name's own EEXIST, as kern_linkat_vp answers them. */
 	CHECK(name_two(&wd, 0, lnk, "/r/f", "/w/k", false, ++n) == EXDEV && name_two(&wd, 0, lnk, "/e/f", "/w/k", false,
 	    ++n) == EXDEV && stat_mode(&wd, "/w/k", false, ++n) == ENOENT, "a link between entries of other rights");
-	CHECK(name_two(&wd, 0, lnk, "/r/f", "/w/f", false, ++n) == EEXIST, "a link's EXDEV answered before its EEXIST");
+	CHECK(name_two(&wd, 0, lnk, "/r/f", "/w/f", false, ++n) == EEXIST, "a link's EEXIST answered after its EXDEV");
 	/* A directory is EPERM before the new name is looked up, whatever that name is. */
 	CHECK(name_two(&wd, 0, lnk, "/w/d", "/w/f", false, ++n) == EPERM && name_two(&wd, 0, lnk, "/w/d", "/w/no/k",
 	    false, ++n) == EPERM && name_two(&wd, 0, lnk, "/w/d", "/r/k", false, ++n) == EPERM, "a link of a directory");

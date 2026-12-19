@@ -1689,7 +1689,7 @@ resolve_span(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, 
  * function (docs/design-authority-ux.md, "The rights function"): a write
  * asked through an entry that takes no write is EROFS before any bit is
  * read; an execution of anything but a directory needs a regular file
- * through an entry that allows it, rx, as a start's image check does; then
+ * through an entry that allows it, rx; then
  * read needs the owner's r bit, write its w bit, a directory's search its x
  * bit and a file's execution both its x and r bits, EACCES otherwise.  mode
  * asks none of them for F_OK, which the look-up has answered.
