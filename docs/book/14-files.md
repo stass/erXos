@@ -599,13 +599,18 @@ names, `/bin`, the export's `/dev` and `/etc` names, and the handler's
 own trees, `/tmp`, the release slice that `find` and `grep` read, and
 the session's commands at `/bin`, both fixed trees read from the boot
 image's mapped pages; an owner's grant, by a record; a name no entry
-places, `ENOENT`. Only a call on the handler's two names is answered
-with a bare `elsewhere`, and the program sends the same call to its
-handler, which has the core resolve it again over the same table. So
-a program never needs to know in advance which side serves a path,
-each call has one resolver, one count of links and one table, and the
-handler, which resolves nothing itself, cannot disagree with the core
-about what a program's namespace holds. Each open is
+places, `ENOENT`. A facet, `/svc` and the export's trees stand in the
+table by name, as rows of a map the session's Erlang replaces when its
+grants change, so a facet installed after a program starts reaches it
+at its next call. Only an open of the handler's two names is answered
+`elsewhere`, with the name it reached: the program asks its handler
+for a terminal by that name, or for a window, after which it opens
+`/dev/draw` again on the window's own tree; every other call at those
+names, a `stat` among them, is the export's. So a program never needs
+to know in advance which side serves a path, each call has one
+resolution, one count of links and one table, and the handler, which
+resolves nothing, cannot disagree with the core about what a program's
+namespace holds. Each open is
 carried only the way of the side that made it, and the working
 directory is kept by the core alone. A program's namespace table comes with its
 start, beside its working directory, user and group, and is replaced

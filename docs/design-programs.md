@@ -817,9 +817,12 @@ such as root's device catalogue, the handler first gives the program a
 window as for
 `window => Display`, on the display the program's `display` variable
 names or else on the session's only display
-([design-display.md](design-display.md#choosing-a-display)), and then
-opens `draw` on the program's new `/dev`, which stands in for the shared
-one in its table from then on. Nothing else changes: the window, the
+([design-display.md](design-display.md#choosing-a-display)), and stands
+the program's new `/dev` in for the shared one in its whole table from
+then on; the program's open is then made through its file gate on the
+new tree, an ordinary open of the tree's `draw`, so every `draw`
+descriptor is a core open of the window's tree
+([design-file-requests.md](design-file-requests.md#the-handlers-places)). Nothing else changes: the window, the
 connection and the tree are those above, held by the handler and ending
 with it. The shared `/dev` is the export's `dev`, which is no entry of
 the table: the open meets it when no entry stands at `/dev` or below it
@@ -846,9 +849,11 @@ as for any program without a window, and opens no window: only `draw`
 says the program will draw, and a window that is never drawn would
 still take a screen whose grant is front
 ([design-display.md](design-display.md#windows-and-the-window-system)).
-The handler opens at most one window for a program: an open of a
-`/dev` name that arrives while the window is being opened waits as a
-pending request behind it and is then served on the new tree. What the
+The handler opens at most one window for a program: a second thread's
+`window` request that arrives while the window is being opened waits
+behind it and is answered with it, and its open is then made on the new
+tree; an open of any other `/dev` name resolves over the table the core
+holds when it is made. What the
 handler decides before it opens anything fails the open and keeps
 nothing, so the program runs on and a later open tries again: `ENODEV`
 for a session with no `windows` grant on the display or with no
@@ -1135,7 +1140,7 @@ closed set of kinds: a pipe end
 ([design-pipes.md](design-pipes.md#ends-in-liberx)), which holds its own
 `O_NONBLOCK`; a file, an **open** of its image's open table in the
 session's file core, which names the file's description there, or,
-for one of the two names the handler serves, an open of the handler's, each
+for an open of `/dev/tty`, the terminal's open the handler makes, each
 carried only its own way, the gate's or the channel's
 ([design-file-requests.md](design-file-requests.md#the-handlers-places));
 a directory, an open;
@@ -1365,14 +1370,15 @@ provider gives: a provider's entry at an offset of `2^62` or more is
 A position from `2^62` up is answered from the mount points after it and
 asks no provider. A directory of the empty root has no provider, so its listing is
 only those entries, the names leading to the mount points below it, as
-the empty root's rule says. A directory of the release or of an EROFS
-image has no server: the handler reads it whole, as the release's and
-the image reader's listings give it, without `.` and `..`, once for each
-open, since neither changes, keeps it in the description until the
-open's last close (an image's directory of more than 2^24 - 1 entries,
-more than one term holds, lists as `eio`), and answers
-each page as a server would, entry i at the offset i, each its qid,
-whose path is the inode a `stat` gives, and its type, so a page costs
+the empty root's rule says. A directory of the release slice or of
+`/bin` is a fixed tree of the session's file core, which lists it in
+the step from the release's index or the commands' list, without `.`
+and `..`, and keeps nothing for the open, since neither changes
+([design-file-requests.md](design-file-requests.md#fixed-trees)); a
+directory of an EROFS image is its export tree's, which the export
+lists as an owner lists its tree. Each answers a page as a server
+would, entry i at the offset i, each its qid, whose path is the inode a
+`stat` gives, and its type, so a page costs
 its own entries and a listing of N entries in pages of k one read of
 the directory, not N/k.
 
@@ -1408,12 +1414,15 @@ Where the session also mounts a grant at `/dev` or `/etc`, these names
 stay the export's and every other name there reaches the grant (a
 program's first open of `/dev/draw` aside, [The handler](#the-handler))
 ([design-files.md](design-files.md#narrowing-for-a-program), "Where
-the export and a grant meet"). These, `/bin`, `/etc/passwd` and `/etc/group` form one tree of the
-export, apart from the tree of each of the session's local providers,
-which is named for its mount when it is mounted, so that a provider
+the export and a grant meet"). These, `/etc/passwd` and `/etc/group` form one tree of the
+export, apart from the tree of each EROFS image the session mounts,
+which is named for its mount when it is mounted, so that an image
 mounted again is another tree; they take their qid paths from the
 session's counter, so no two files of one tree share a qid path
-([design-files.md](design-files.md#narrowing-for-a-program)).
+([design-files.md](design-files.md#narrowing-for-a-program)). `/bin`
+is no tree of the export: the session's commands are a fixed tree of
+the session's file core
+([design-file-requests.md](design-file-requests.md#fixed-trees)).
 `/dev/tty` is the session's tty, which its terminal relay owns, and a
 program's standard streams that go to the terminal are opens on it too,
 so a program's output and error streams reach the terminal in the order
@@ -1445,6 +1454,14 @@ unique within its tree for the boot, and its domain's runtime never
 repeats a version; so a changed file never matches an old object. A file
 whose server reports no `data_version` has no version, so the session
 enters no object of it in its table and reads it afresh for every map.
+A file of a fixed tree of the session's file core, the release slice or
+`/bin`, has no server: its key is the release file it reads, by the
+inode `erx_release_fs_inode` gives, and its use, with no version, since
+the boot image cannot change while the session runs, so a release
+program reached at `/bin/NAME` and through the release slice share one
+object, and a key of the release never matches a grant's file's. An
+Erlang command's file of `/bin` has no bytes and enters no object
+([design-file-requests.md](design-file-requests.md#fixed-trees)).
 
 A **code object** is a sealed object with an execute ceiling, which only a
 budget carrying `CODE` creates, the system domain's alone (K8): the
@@ -1511,8 +1528,10 @@ neither the handler nor the command server ever waits on a file server.
 The filler:
 
 1. **Opens** the file through the program's namespace on every request,
-   whatever the cache holds, with `lopen` for reading, after the
-   handler's **image check** for `code`: the file must be a regular
+   whatever the cache holds, for reading, with the image's port control
+   `open`, after the **image check** for `code`, which the session's
+   file core makes in that control's step
+   ([design-file-requests.md](design-file-requests.md#the-handlers-places)): the file must be a regular
    file, and the rights function's `exec` must hold for it: the
    namespace entry the path resolved through must allow execution, and
    the file's mode, read from its server once the entry has passed,

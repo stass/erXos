@@ -2482,8 +2482,10 @@ program holding it could show another program's buffer in its own
 window. **A program reaches only its own window's files, and of them not
 the window's `ctl`.** It follows from one rule, which names no path:
 no facet of the `windows` interface resolves for a program. A program reaches files
-through its table and its open table, both kept by its handler
-([design-programs.md](design-programs.md#the-handler)), and:
+through its whole table and its open table, both held in the session's
+file core, the table set by its handler
+([design-file-requests.md](design-file-requests.md#the-handlers-places)),
+and:
 
 * no program's resolution reaches a facet of the `windows` interface
   ([Narrowing for a program](#narrowing-for-a-program)), so whatever
@@ -3643,10 +3645,16 @@ whatever entries they pass, go together: `erx_file_remote` sends the one
 request with both as named operands
 ([Operands by names](#operands-by-names)); a walk that stops at a link
 goes to its own path's resumption, and the two are compared again once
-both reach their last actions. A path on a grant paired with a path on
-another grant, another tree, other rights or a local provider answers
-`{error, exdev}`, as between two UNIX file systems, without asking either
-server. A rename whose source or destination is an entry's top answers
+both reach their last actions. Each path's own lookup answers first: a
+name the operation removes or makes through an entry that takes no
+write, a `rename`'s two names and a `link`'s new one, answers
+`{error, erofs}`, as FreeBSD's lookup answers for the last name of a
+`CREATE`, a `DELETE` or a `RENAME` on a read-only mount before a
+`rename` or a `link` compares mounts
+([design-file-requests.md](design-file-requests.md#the-handlers-places)).
+Then a path on a grant paired with a path on another grant, another
+tree, other rights or a local provider answers `{error, exdev}`, as
+between two UNIX file systems, without asking either server. A rename whose source or destination is an entry's top answers
 `exdev` once both are resolved, before the two are compared, as
 `kern_renameat` looks both paths up before anything answers for the
 rename itself (step 3 of the errors below). Two paths neither on a

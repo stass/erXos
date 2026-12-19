@@ -604,10 +604,13 @@ legs stamped before the work began.
    read from it ([One resolver](design-file-requests.md#one-resolver)).
    The core then also holds each program's whole table, the release
    slice and the session's commands at `/bin` as its fixed trees, and
-   answers every place but the handler's `/dev/tty` and `/dev/draw`,
-   with the rights function in C, the controls `place`, `open` and
-   `table` for the session's resolutions, and the handler's path
-   call's and description's processes gone
+   answers every call but an open of the handler's `/dev/tty` and
+   `/dev/draw`, which it answers `elsewhere` with the name, with every
+   facet, `/svc` and export tree a row of the facet map, the rights
+   function in C, the controls `place`, `open` and `table` for a
+   start, the filler and `ns`, the channel's open of `tty` and request
+   `window`, and the handler's path call's and description's processes
+   gone
    ([Fixed trees](design-file-requests.md#fixed-trees),
    [The handler's places](design-file-requests.md#the-handlers-places)).
    The boundary's tests and counting rows move from `/data` to the

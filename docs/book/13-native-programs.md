@@ -289,13 +289,16 @@ with `ENOTCAPABLE`, Capsicum's error for a right the holder lacks, as a
 Capabilities carry authority, never the kind of program, so `xargs
 kill` works exactly when the program holds the right to signal.
 
-A program starts a program with `posix_spawn`: the handler has the session's file core resolve the
-path through the program's whole table and starts the program of the
+A program starts a program with `posix_spawn`: the handler resolves the
+path through the program's table and starts the program of the
 session's `/bin` that it names, an Erlang command answering `ENOEXEC`
 and a file without its execute bit `EACCES`. A program's image is always
 a program of the session's release, in the boot image, which no program
 can write. So a program never runs a file it could rewrite, because
-there is no other source of code.
+there is no other source of code. In the design the handler resolves
+no path itself: the session's file core resolves the spawn's path
+through the program's whole table, the one table every file call of
+the program resolves by, and the handler starts what it names.
 
 In the design a program may also run an executable file, reached
 through a **file grant**, an authority over part of a file tree handed
