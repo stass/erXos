@@ -1,0 +1,19 @@
+item(id: :toybox_tar_sparse_overflow, title: "toybox tar: an archive's sparse map can overflow and move the block buffer's position negative", severity: :high) {
+  body(text: """
+    Found by review, by reading; not reproduced. Two paths of `toybox/toys/posix/tar.c` take
+    archive values without bounds. `sendfile_sparse` checks `len+used>TT.hdr.size`, which
+    overflows for a pair near LLONG_MAX (otoi accepts up to it), so its error path calls
+    `skippy` with a negative length and, through the 64 KiB block buffer, moves `TT.inat`
+    before the buffer: the next header read is out of bounds. Fix: `len > TT.hdr.size-used`,
+    and `skippy` refuses a negative length as a bad header, so no caller can move the
+    position back. The obsolete sparse map (`GNU.sparse` in a type `S` header's data) stores
+    a `long long` count into `int TT.sparselen` (4294967295 gives -1 and a zero-byte
+    allocation that `TT.sparse[i++]` then overruns), and `10*ll+c` overflows on 19 or more
+    digits to a negative offset, which a later `writeall` turns into a huge length. Fix:
+    bound the digits and the count (at most `TT.hdr.size/16`) and refuse negative values.
+    Each fix lands with an untar_size-style case of the programs suite that faults without
+    it.
+    """).
+  tag(name: :bug).
+  see(target: "toybox/toys/posix/tar.c").
+}

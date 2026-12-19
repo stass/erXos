@@ -25,8 +25,9 @@ member's padding, and `lib/lib.c`, whose `bufgetpwnamuid` and `bufgetgrnamgid`
 keep a lookup that found no entry, by name and by number apart, for one
 second by `CLOCK_MONOTONIC`, and keep no lookup that failed. The trade-off: a
 user or group added to `/etc/passwd` or `/etc/group` may go unseen by a
-running program for up to a second; in return `tar` does not read both files
-again for every member whose owner and group they lack. On erXos the two files
+running program for up to a second; in return `tar` need not read both files
+again for every member whose owner and group they lack (on erXos not yet:
+musl reports such a miss as ENOSYS, `docs/track/liberx/musl_nscd_query_on_erxos.dl`). On erXos the two files
 are the session export's, fixed while it runs
 (`erlang/apps/erx_session/src/erx_session_export.erl`). erXos's first
 tier has no `fork`, `vfork` or `exec`, so its build leaves out `xfork`
