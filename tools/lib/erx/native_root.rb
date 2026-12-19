@@ -194,6 +194,7 @@ module Erx
                       test/guest/programs/uiprobe.c test/guest/programs/fileio.c test/guest/programs/mapfile.c
                       test/guest/programs/heldio.c test/guest/programs/pathcalls.c test/guest/programs/dirio.c
                       test/guest/programs/rcio.c test/guest/programs/spawnio.c test/guest/programs/tmppool.c
+                      test/guest/programs/idlookup.c
                       test/guest/programs/frontfill.c bench/peer/erx_peer_bench.c
                       display/lvgl/erx_lvgl.c build/gen/display/generated/erx_ui_wire.c].concat(FILE).freeze
     # The native runtime's sysroot (NativeRuntime), whose header tree LIBC_SOURCES compile with.

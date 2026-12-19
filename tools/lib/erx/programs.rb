@@ -132,6 +132,11 @@ module Erx
 #   requests the handler resolves over the program's namespace, and its fsync, fdatasync,
 #   ftruncate and fchmod requests on an open, each answered as FreeBSD answers it, and it
 #   ends with 0.
+# * idlookup runs test/guest/programs/idlookup.c: musl finds nobody, user and group 65534,
+#   by name and by number, answers 0 with a NULL result for a name or number neither
+#   /etc/passwd nor /etc/group lists, and gives getgrouplist the user's group and those
+#   /etc/group lists the user in, all from the two files alone with no socket call, and
+#   it ends with 0 (docs/design-programs.md, "Users and files").
 # * tmpcore runs no program: the shell's own Erlang stats, chmods, links, opens and
 #   closes in /tmp through prim_file's core kind and through a read-only bind of it, and
 #   answers the checks whose answer is not stock's or FreeBSD's.
@@ -164,7 +169,7 @@ module Erx
     # them there as the toolkit's program, which every release that holds erx_ui carries
     # (ProductionImage.toolkit_parts); the image carries the client script, TOOLKIT_BOOT,
     # for it, which no domain of the suite boots.
-    PROGRAMS = %w[exit42 fault spin args bigargs note pipeio fileio mapfile heldio pathcalls dirio rcio spawnio tmppool].to_h { |name| [name, "test/guest/programs/#{name}.c"] }.freeze
+    PROGRAMS = %w[exit42 fault spin args bigargs note pipeio fileio mapfile heldio pathcalls dirio rcio spawnio tmppool idlookup].to_h { |name| [name, "test/guest/programs/#{name}.c"] }.freeze
     TOOLKIT_BOOT = ProductionImage.domain_boot('client')
     # The untar case's archive, BenchCorpus's shape made small: UNTAR_DIRS directories of
     # UNTAR_FILES files, so UNTAR_DIRS * (UNTAR_FILES + 1) members. UNTAR_REQUESTS is the
@@ -848,6 +853,13 @@ Case.new(name: 'namecalls', seconds: 120, answer: '{namecalls,{exited,0},0,{exit
      {AbsStatus, Absolute} = Run([<<"pathcalls">>, <<"/tmp/namecalls">>, <<"names">>], <<"/">>),
      {RelStatus, Relative} = Run([<<"pathcalls">>, <<"namecalls">>, <<"names">>], <<"/tmp">>),
      {namecalls, AbsStatus, length(Absolute), RelStatus, length(Relative)}
+   end)().
+ERLANG
+Case.new(name: 'idlookup', seconds: 60, answer: '{idlookup,{exited,0}}', expression: line(<<~ERLANG)),
+  (fun() ->
+     {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('idlookup')}),
+     Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
+     {idlookup, Status}
    end)().
 ERLANG
 # The runtime's own Erlang on /tmp through prim_file's core kind, no program: each check's
