@@ -117,14 +117,14 @@ module ProgProfileFrames
   BASE_PAIRS = {
     pid: small(2), ppid: small(1), pgid: small(2),
     argv: list([binary('prog')]), env: list([binary('HOME=/')]), cwd: binary('/'),
-    spawn: atom('false'), sigmask: NIL, sigignore: NIL, umask: small(18),
+    spawn: atom('false'), sigmask: NIL, sigignore: NIL, umask: small(18), uid: small(7),
     data_area: tuple(small(100), small(4)), file_gate: small(99),
     fds: list([tuple(small(0), tuple(atom('tty'), small(1), atom('read'))),
                tuple(small(1), tuple(atom('dup'), small(0)))])
   }.freeze
   BASE_FIELDS = {
     pid: 2, ppid: 1, pgid: 2, argv: ['prog'], env: ['HOME=/'], cwd: '/', spawn: :false,
-    sigmask: [], sigignore: [], umask: 18, data_area: t(100, 4), file_gate: 99,
+    sigmask: [], sigignore: [], umask: 18, uid: 7, data_area: t(100, 4), file_gate: 99,
     fds: [t(0, t(:tty, 1, :read)), t(1, t(:dup, 0))]
   }.freeze
 

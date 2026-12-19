@@ -50,6 +50,9 @@ class ErxProgramStartTest < Minitest::Test
     'a relative working directory' => ["Base#{'#'}{cwd => <<\"home\">>}", '{error,einval}'],
     'an unknown signal' => ["Base#{'#'}{sigmask => [nosuchsignal]}", '{error,einval}'],
     'a missing argv' => ['maps:remove(argv, Base)', '{error,einval}'],
+    # The message's uid is the principal's number, never absent and never 0 (docs/design-programs.md).
+    'a missing uid' => ['maps:remove(uid, Base)', '{error,einval}'],
+    'a uid of 0' => ["Base#{'#'}{uid => 0}", '{error,einval}'],
     "a window's buffer" => ["Base#{'#'}{fds => [{3, {mem, 5, 1}}]}", 'driver'],
     'a buffer of the most pages' => ["Base#{'#'}{fds => [{3, {mem, 16#ffffffffffffffff, #{MEM_PAGES}}}]}", 'driver'],
     'a buffer past the most pages' => ["Base#{'#'}{fds => [{3, {mem, 5, #{MEM_PAGES + 1}}}]}", 'badarg'],
@@ -91,7 +94,7 @@ class ErxProgramStartTest < Minitest::Test
   }.freeze
 
   BASE = '#{image => <<"bin/args">>, pid => 5, ppid => 1, pgid => 5, argv => [<<"args">>], env => [], ' \
-         'cwd => <<"/">>, spawn => false, sigmask => [], sigignore => [], umask => 8#022}'
+         'cwd => <<"/">>, spawn => false, sigmask => [], sigignore => [], umask => 8#022, uid => 1}'
 
   # AtBound(Over): Base with argv grown until its frame, with the data area's and the file
   # gate's values at their longest encodings, as start/1 checks them, is Over bytes past

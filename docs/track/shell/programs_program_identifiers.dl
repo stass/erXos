@@ -12,4 +12,5 @@ item(id: :programs_program_identifiers, title: "programs, a program's identifier
     """).
   see(target: "docs/design-programs.md#the-startup-message").
   tag(name: :bug).
+  closed(as: :done, note: "the startup message carries `uid` (abi/protocols/prog.txt, 1 to 2^31 - 1), which the program handler fills from the session's identity alone (erx_prog_handler:uid/0) and liberx keeps in erx_prog_self_t; liberx/backend/fiasco/program_task.c answers getuid, geteuid, getgid and getegid from it, and getpid and getppid from pid and ppid; a start without uid, or with 0, is refused (test/host/prog_startup_test.rb, erx_program_start_test.rb)").
 }

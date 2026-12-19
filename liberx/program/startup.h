@@ -94,6 +94,7 @@ typedef struct erx_prog_startup {
 	uint32_t		 pgid;
 	bool			 spawn;
 	uint16_t		 umask;
+	uint32_t		 uid;		/* the session principal's number, never 0 */
 	erx_prog_sigset_t	 sigmask;
 	erx_prog_sigset_t	 sigignore;
 	erx_cap_t		 data_area;	/* the data area's capability value */

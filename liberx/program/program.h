@@ -41,7 +41,7 @@
  * What liberx keeps of the program's start: the values of the
  * ERX_ARCH_START_ARGS argument registers its first thread starts with, by
  * program_arg index (exec's is 0 unless erx_exec loaded the program), and, once
- * main is called, the startup message's process ids, signal state, file
+ * main is called, the startup message's process ids, user id, signal state, file
  * mode creation mask and data area; its working directory is the file
  * client's (file.h).  rings counts the
  * deliveries the executor took that carried the channel's fixed label,
@@ -55,6 +55,7 @@ typedef struct erx_prog_self {
 	uint32_t		 pgid;
 	bool			 spawn;
 	uint16_t		 umask;
+	uint32_t		 uid;		/* the session principal's number: every user and group id */
 	erx_prog_sigset_t	 sigmask;
 	erx_prog_sigset_t	 sigignore;
 	void			*data_area;	/* the area's mapping: its cells, then its slots (erx/file_core.h) */

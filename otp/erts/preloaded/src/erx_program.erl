@@ -50,7 +50,7 @@ frame it sends gives the program's credit, and reads how each step ended.
 %% message built with the real value is never larger than the one checked.
 -define(LONGEST_CAP, 16#ffffffffffffffff).
 %% What the startup message takes from the spec as it is.
--define(MESSAGE_KEYS, [ppid, pgid, argv, env, cwd, spawn, sigmask, sigignore, umask]).
+-define(MESSAGE_KEYS, [ppid, pgid, argv, env, cwd, spawn, sigmask, sigignore, umask, uid]).
 %% The most terms holes/1 walks in one hand-off's descriptor: sixteen for each copy a
 %% hand-off may hold, more than any descriptor the pipe server makes (erx_pipe:step/2's
 %% and erx_pipe_srv's hand_term/2) spends on each.
@@ -68,7 +68,9 @@ Starts the program `Spec` names and returns its port, or `{error, Reason}`.
 parent's and its process group's; `argv` and `env`, lists of binaries, each
 `env` entry `<<"NAME=value">>`; `cwd`, its absolute working directory;
 `spawn`, whether a spawn started it; `sigmask` and `sigignore`, lists of
-signal names (`sigterm`); and `umask`. It may hold `guarantee` and `cap`,
+signal names (`sigterm`); `umask`; and `uid`, the session principal's
+number, 1 to 2^31-1, which every user and group id of the program
+answers. It may hold `guarantee` and `cap`,
 its budget in pages, `slots`, its data area's 64 KiB slots (4 by default),
 and `fds`, its descriptors, `[]` by default: at most one window's buffer,
 `{N, {mem, Lease, Pages}}`, a lease the caller holds of the buffer's
@@ -120,7 +122,7 @@ refuses it.
 -spec start(#{image := binary(), pid := non_neg_integer(), ppid := pos_integer(),
               pgid := pos_integer(), argv := [binary()], env := [binary()], cwd := binary(),
               spawn := boolean(), sigmask := [atom()], sigignore := [atom()],
-              umask := non_neg_integer(), guarantee => non_neg_integer(),
+              umask := non_neg_integer(), uid := pos_integer(), guarantee => non_neg_integer(),
               cap => non_neg_integer(), slots => pos_integer(),
               table => erx_path:table(), place => [binary()],
               fds => [{non_neg_integer(), {mem, pos_integer(), pos_integer()} |

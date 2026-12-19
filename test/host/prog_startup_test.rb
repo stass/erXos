@@ -36,7 +36,7 @@ class ProgStartupTest < Minitest::Test
 
   BUILT = {
     base: [F.start(BASE), go(argv: ['prog'], env: ['HOME=/'], cwd: '/', pid: '2', ppid: '1', pgid: '2',
-                             spawn: '0', umask: '18', data_area: '100', data_slots: '4',
+                             spawn: '0', umask: '18', uid: '7', data_area: '100', data_slots: '4',
                              sigmask: '0' * 32, sigignore: '0' * 32, fds: [])],
     # ENCODINGS' pieces with no descriptor: argv as bits, an empty env, cwd as bits, signals.
     encodings: [F.start(BASE.merge(pid: E.int(2), argv: E.list([E.bits('prog'), E.binary('a')]), env: E::NIL,
@@ -66,6 +66,13 @@ class ProgStartupTest < Minitest::Test
                  sigignore: format('%032x', 1 << 12))],
     cwd_past_max: [F.start(BASE.merge(cwd: E.binary('/' + ('c' * PATH_MAX)))), %w[refused check length cwd]],
     relative_cwd: [F.start(BASE.merge(cwd: E.binary('home'))), %w[refused check text cwd]],
+    # uid, the session principal's number, is 1 to 2^31 - 1 and never absent, so a program never
+    # starts as 0, the superuser (docs/design-programs.md, "Users and files").
+    uid_at_max: [F.start(BASE.merge(uid: E.int(2**31 - 1))),
+                 go(argv: ['prog'], env: ['HOME=/'], cwd: '/', uid: (2**31 - 1).to_s)],
+    uid_zero: [F.start(BASE.merge(uid: E.small(0))), %w[refused check range uid]],
+    uid_past_max: [F.start(BASE.merge(uid: E.small_big(2**31))), %w[refused check range uid]],
+    uid_missing: [F.start(BASE.except(:uid)), %w[refused check key start]],
     # A pipe's write end at 0 and its read end at 1, which liberx sets up (liberx/program/pipe.h).
     pipes: [F.start(BASE.merge(fds: F.pipes)), go(argv: ['prog'], env: ['HOME=/'], cwd: '/', fds: %w[0 1])],
     # A window's buffer as a mem range at 3, which liberx sets up; a range from page 0, of no

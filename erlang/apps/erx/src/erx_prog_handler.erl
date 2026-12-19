@@ -125,7 +125,8 @@ monitor of the handler, whose `'DOWN'` reports the program's end, and
 `Offsets` each buffer's `{N, Offset}`; or `{error, Errno}`, with no
 monitor left: `einval` for a spec the program's start refuses, one that
 names a `pid`, `ppid`, `pgid`, `table` or `holder`, which only a
-program's handler gives its child's start, or a descriptor of another form,
+program's handler gives its child's start, a `uid`, which the handler
+takes from the session's identity alone, or a descriptor of another form,
 `enotsup` in a domain that runs no command server, `eagain` once the
 server has given every process id, `ebadf` for a pipe end the caller
 does not hold, `emfile`
@@ -156,7 +157,7 @@ start(Spec) ->
 -spec start(map(), timeout()) -> {ok, pid(), reference(), [{0..1023, non_neg_integer()}]} | {error, atom()}.
 start(Spec, Timeout) when is_map(Spec), not is_map_key(pid, Spec), not is_map_key(ppid, Spec),
                           not is_map_key(pgid, Spec), not is_map_key(table, Spec),
-                          not is_map_key(holder, Spec),
+                          not is_map_key(holder, Spec), not is_map_key(uid, Spec),
                           Timeout =:= infinity orelse is_integer(Timeout) andalso Timeout >= 0 ->
     %% An open handed on names a description that only a program's handler
     %% holds and shares with its child (erx_prog_handler_core:starter_fd/0),
@@ -245,9 +246,21 @@ serve(#{starter := Starter, key := Key} = Init) ->
     Watch = monitor(process, Starter),
     receive
         {start, Key, Spec} when is_map(Spec) ->
-            init(Starter, maps:merge(Spec, maps:with([pid, ppid, pgid], Init)));
+            %% What the handler alone gives the start, over anything the spec names.
+            Given = maps:merge(maps:with([pid, ppid, pgid], Init), uid()),
+            init(Starter, maps:merge(Spec, Given));
         {'DOWN', Watch, process, Starter, _} ->
             ok
+    end.
+
+%% The session principal's number as the startup message's uid, which the
+%% program's getuid, geteuid, getgid and getegid answer (docs/design-programs.md,
+%% "Users and files"). Only a session starts programs: a domain that is not one
+%% has no uid, and its program's start, missing it, is refused, never made as 0.
+uid() ->
+    case erx_identity:session() of
+        {ok, #{number := Number}} -> #{uid => Number};
+        none -> #{}
     end.
 
 %% serve/1's monitor of the starter stays, and the loop reads its 'DOWN'

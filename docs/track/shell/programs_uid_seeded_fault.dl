@@ -1,0 +1,10 @@
+item(id: :programs_uid_seeded_fault, title: "programs, the seeded handler writing uid 1 is not caught", severity: :low) {
+  body(text: """
+    programs, the seeded handler writing uid 1 ([Verification and testing](design-programs.md#verification-and-testing)): the design's
+    planted fault "a handler that writes `uid` 1" passes the programs suite, whose idlookup case (step 13) runs
+    in root_1, whose principal's number is 1. A case that runs idlookup in a session of another principal,
+    whose number is not 1, would catch it.
+    """).
+  see(target: "docs/design-programs.md#verification-and-testing").
+  tag(name: :bug).
+}

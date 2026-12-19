@@ -89,7 +89,7 @@
 #   a u32 from 1 (docs/design-programs.md, "The program protocol"); an exit
 #   status is 0 to 255.
 # * A spawn's start is the startup message's map less what the session
-#   fills in: the requester's pid, ppid, pgid, its right to start commands,
+#   fills in: the requester's pid, ppid, pgid and uid, its right to start commands,
 #   its data area and the image (docs/design-programs.md, "Starting a
 #   program", step 1). Each of its descriptors names an end or an open the
 #   requester holds, and a dup another descriptor of the same start; the
@@ -206,6 +206,7 @@ protocol erx_prog
   capability cap
   integer open u16 in 0 0xffff
   integer umask u16 in 0 511
+  integer uid u32 in 1 0x7fffffff
   integer data_slots u8 in 1 @prog_data_slots_max
   integer pipe_id u32 in 1 0xffffffff
   integer end_id u32 in 1 0xffffffff
@@ -307,6 +308,7 @@ protocol erx_prog
     field sigmask signals
     field sigignore signals
     field umask umask
+    field uid uid
     field data_area data_area
     field file_gate cap
     field fds fds

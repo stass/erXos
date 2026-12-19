@@ -158,6 +158,7 @@ erx_prog_startup_plan(const uint8_t *frame, size_t len, void *scratch,
 	out->pgid = start.pgid;
 	out->spawn = start.spawn;
 	out->umask = start.umask;
+	out->uid = start.uid;
 	out->data_area = start.data_area.cap;
 	out->data_slots = start.data_area.data_slots;
 	out->file_gate = start.file_gate;

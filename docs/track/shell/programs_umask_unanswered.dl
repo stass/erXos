@@ -1,0 +1,13 @@
+item(id: :programs_umask_unanswered, title: "programs, umask answers ENOSYS", severity: :high) {
+  body(text: """
+    programs, umask answers ENOSYS ([The startup message](design-programs.md#the-startup-message)):
+    `liberx/backend/fiasco/program_task.c` answers no `SYS_umask`, so the descriptor table's default answers
+    `-ENOSYS`, which musl's `umask` returns as the old mask (0xffffffda). toybox's start (`toybox/main.c`,
+    `TOYFLAG_UMASK`) keeps it as `toys.old_umask`, and tar, which as a user other than 0 sets each mode
+    `ala & 0777 & ~old_umask`, gives each directory it extracts mode 045, so nothing can be written into it:
+    the programs suite's untar case extracts no file and exits 1. `umask` should answer from and set the
+    program's `umask` of `erx_prog_self_t`, the mask its opens and spawns already read, with a guest test.
+    """).
+  see(target: "docs/design-programs.md#the-startup-message").
+  tag(name: :bug).
+}

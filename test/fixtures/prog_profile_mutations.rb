@@ -38,7 +38,7 @@ module ProgProfileMutations
   # builder sorts it; test/erlang/erx_prog_profile_diff.erl's base/0.
   BASE = {
     pid: 2, ppid: 1, pgid: 2, argv: %w[prog a], env: ['HOME=/'], cwd: '/home/u',
-    spawn: true, sigmask: %i[sigint sigterm], sigignore: [], umask: 0o22, data_area: t(100, 4), file_gate: 99,
+    spawn: true, sigmask: %i[sigint sigterm], sigignore: [], umask: 0o22, uid: 7, data_area: t(100, 4), file_gate: 99,
     fds: [t(0, t(:tty, 1, :read)), t(1, t(:tty, 1, :write)), t(2, t(:dup, 1)),
           t(3, t(:pipe, :write, t(1, 2), { wend: 1, ring: 101, rpage: 102, size: 16_384, readers: [t(0, 103)] })),
           t(4, t(:pipe, :read, t(2, 3), { rix: 0, lock: 104, wends: 2,

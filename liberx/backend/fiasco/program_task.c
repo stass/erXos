@@ -16,7 +16,8 @@
  * its session installed, and a descriptor the table does not hold is EBADF, never the
  * console. rt_sigaction is answered from the program's dispositions and kill through its
  * channel (liberx/program/signal.h), wait4 and waitid from its child table
- * (liberx/program/wait.h), and getpid and getppid from its startup message.
+ * (liberx/program/wait.h), and getpid, getppid and the user and group ids (getuid, geteuid,
+ * getgid, getegid: the session principal's number) from its startup message.
  */
 
 #include <errno.h>
@@ -157,10 +158,6 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 	case SYS_nanosleep:
 	case SYS_set_tid_address:
 	case SYS_gettid:
-	case SYS_getuid:
-	case SYS_geteuid:
-	case SYS_getgid:
-	case SYS_getegid:
 	case SYS_exit:
 	case SYS_exit_group:
 	case SYS_sched_setaffinity:
@@ -230,6 +227,12 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 		return (true);
 	case SYS_getppid:
 		*result = erx_prog_self()->ppid;
+		return (true);
+	case SYS_getuid:
+	case SYS_geteuid:
+	case SYS_getgid:
+	case SYS_getegid:
+		*result = erx_prog_self()->uid;
 		return (true);
 	case SYS_kill:
 		*result = erx_prog_kill((int)args[0], (int)args[1]);

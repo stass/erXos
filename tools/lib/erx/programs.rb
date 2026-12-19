@@ -204,6 +204,9 @@ module Erx
     WAIT_MS = 10_000
     NODE = "node().\r"
     ROOT_NODE = 'root_1@erxos'
+    # The startup message's uid of a program a case starts through erx_program:start/1,
+    # which no handler fills: the number of root, root_1's principal, as its handler gives it.
+    UID = 1
 
     # A case: what is typed at root_1's Erlang shell, the answer it must print, and how
     # long the answer may take, in seconds.
@@ -217,7 +220,7 @@ module Erx
 
     # erx_program:start/1's spec for the program bin/<name> as pid, its own process group,
     # with the rest of what its startup message carries; each keyword is an Erlang term.
-    def spec(name, pid, **rest) = start_spec(name, "pid => #{pid}, ppid => 1, pgid => #{pid}, ", **rest)
+    def spec(name, pid, **rest) = start_spec(name, "pid => #{pid}, ppid => 1, pgid => #{pid}, uid => #{UID}, ", **rest)
 
     # erx_prog_handler:start/1's spec for the program bin/<name>, which names no process
     # id, parent or group: the session's command server gives them.
@@ -447,7 +450,7 @@ module Erx
             <<"ok", D:64, G:64>> = port_control(P, 1, []),
             F = {erx_start, 1, \#{pid => 7, ppid => 1, pgid => 7, argv => [<<"args">>], env => [],
                                  cwd => <<"home/u">>, spawn => false, sigmask => [], sigignore => [],
-                                 umask => 8#022, data_area => {D, 4}, file_gate => G, fds => []}},
+                                 umask => 8#022, uid => #{UID}, data_area => {D, 4}, file_gate => G, fds => []}},
             {startup, erx_program:send(P, {erx_prog, 1, 3, ok}), erx_program:send(P, F), port_control(P, 3, []),
              receive {P, {exit_status, S}} -> S after #{WAIT_MS} -> timeout end}
           end)().
@@ -569,7 +572,7 @@ module Erx
             {ok, F} = erx_prog_grammar:build_start(\#{pid => 12, ppid => 1, pgid => 12,
                                                      argv => [<<"spin">>, binary:copy(<<"x">>, 40000)], env => [],
                                                      cwd => <<"/">>, spawn => false, sigmask => [], sigignore => [],
-                                                     umask => 8#022, data_area => {D, 4}, file_gate => G, fds => []}),
+                                                     umask => 8#022, uid => #{UID}, data_area => {D, 4}, file_gate => G, fds => []}),
             R = {erx_prog, 1, {pipe_lost, 0, 1}},
             A = erx_program:send(P, F),
             B = erx_program:send(P, R),
@@ -945,7 +948,8 @@ ERLANG
          (fun() ->
             Run = fun(Image, Pid, End) ->
                 case erx_program:start(\#{image => Image, pid => Pid, ppid => 1, pgid => Pid, argv => [Image], env => [],
-                                     cwd => <<"/">>, spawn => false, sigmask => [], sigignore => [], umask => 8#022}) of
+                                     cwd => <<"/">>, spawn => false, sigmask => [], sigignore => [], umask => 8#022,
+                                     uid => #{UID}}) of
                   P when is_port(P) ->
                     R = erlang:monitor(port, P),
                     case End(P) of

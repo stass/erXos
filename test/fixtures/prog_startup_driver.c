@@ -132,8 +132,8 @@ plan(const uint8_t *frame, size_t len)
 	if (out.status != 0 || out.cwd[out.cwd_len] != '\0' ||
 	    strlen(out.cwd) != out.cwd_len)
 		abort();
-	printf("go status=%d pid=%u ppid=%u pgid=%u spawn=%d umask=%u",
-	    out.status, out.pid, out.ppid, out.pgid, out.spawn, out.umask);
+	printf("go status=%d pid=%u ppid=%u pgid=%u spawn=%d umask=%u uid=%u",
+	    out.status, out.pid, out.ppid, out.pgid, out.spawn, out.umask, out.uid);
 	printf(" sigmask=%016llx%016llx sigignore=%016llx%016llx",
 	    (unsigned long long)out.sigmask.bits[1],
 	    (unsigned long long)out.sigmask.bits[0],

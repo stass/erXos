@@ -128,7 +128,7 @@ module Erx
     # production image's session release holds no program; the programs suite's test image
     # adds some and runs them (tools/lib/erx/programs.rb).
     PROGRAM_SPEC = 'image => <<"bin/none">>, pid => 2, ppid => 1, pgid => 2, argv => [<<"none">>], env => [], ' \
-                   'cwd => <<"/">>, spawn => false, sigmask => [], sigignore => [], umask => 8#022'
+                   'cwd => <<"/">>, spawn => false, sigmask => [], sigignore => [], umask => 8#022, uid => 1'
     PROGRAM_REFUSED = "{erx_program:start(\#{#{PROGRAM_SPEC}}), " \
                       "erx_program:start(\#{#{PROGRAM_SPEC}, guarantee => 2, cap => 1})}.\r"
     # Typed at root_1's Erlang shell: the session's pipes between its processes

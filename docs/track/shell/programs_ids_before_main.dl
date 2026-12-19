@@ -1,0 +1,13 @@
+item(id: :programs_ids_before_main, title: "programs, a constructor sees pid and uid 0", severity: :medium) {
+  body(text: """
+    programs, a constructor sees pid and uid 0 ([The POSIX-lite personality](design-programs.md#the-posix-lite-personality), "Users and files"):
+    liberx reads the startup message in `main_run` (`liberx/program/program.c`), after musl's `__libc_start_init`
+    has run the program's constructors, so until then `erx_prog_self()` is zero and `getpid`, `getuid` and their
+    relatives answer 0 from `liberx/backend/fiasco/program_task.c`. A constructor that calls `getuid` believes
+    it is the superuser, against "never 0". The message is in the lane before the first thread starts, so
+    liberx can read it before musl's start runs constructors; until then no program of the tree calls these
+    from a constructor.
+    """).
+  see(target: "docs/design-programs.md#the-startup-message").
+  tag(name: :bug).
+}

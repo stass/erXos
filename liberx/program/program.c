@@ -389,6 +389,7 @@ main_run(void)
 	self.pgid = plan.pgid;
 	self.spawn = plan.spawn;
 	self.umask = plan.umask;
+	self.uid = plan.uid;
 	self.sigmask = plan.sigmask;
 	self.sigignore = plan.sigignore;
 	erx_prog_sig_start(&self.sigignore);

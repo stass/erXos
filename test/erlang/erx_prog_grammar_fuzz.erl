@@ -234,7 +234,7 @@ start() ->
     #{pid => 2, ppid => 1, pgid => 2,
       argv => [<<"prog">>], env => [<<"HOME=/">>], cwd => <<"/home/u">>,
       spawn => true, sigmask => [sigint], sigignore => [],
-      umask => 8#022, data_area => {100, 4}, file_gate => 99,
+      umask => 8#022, uid => 7, data_area => {100, 4}, file_gate => 99,
       fds => [{0, {tty, 1, read}}, {1, {dup, 0}},
               {2, {pipe, write, {1, 2}, #{wend => 1, ring => 101, rpage => 102, size => 16384,
                                          readers => [{0, 103}]}}},
