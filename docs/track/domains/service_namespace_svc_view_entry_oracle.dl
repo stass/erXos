@@ -1,0 +1,11 @@
+item(id: :service_namespace_svc_view_entry_oracle, title: "domains, design-service-namespace says table/1 makes the /svc view entry, and the code does not", severity: :low) {
+  body(text: """
+    docs/design-service-namespace.md ("The directory /svc/NAME") says `erx_facets:table/1`
+    turns a domain's one entry at `/svc` into plain entries, "as it does today", the first of
+    them the view entry on the grant of the domain's own `erx_procfs`. The code does not make
+    that entry, so the oracle answers `ended` where the design gives the view. Reconcile the
+    two: change the code to make the view entry, or the design to say who makes it.
+    """).
+  see(target: "docs/design-service-namespace.md").
+  tag(name: :bug).
+}

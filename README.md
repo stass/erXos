@@ -442,7 +442,8 @@ Eshell V17.1.1 (type help(). for help)
   of `/bin`, `/dev` (with `null`, `zero`, `urandom` and `tty`, a name that
   answers `ENXIO` as a file) and `/etc` (`passwd` and `group`), as an `rx`
   grant for `/bin` and an `rw` grant for `/dev` and `/etc`; a program's
-  handler does not join it into the program's table.
+  table joins the export's `/bin` and `/etc` (`passwd` and `group`), so its
+  `getuid` answers the session principal's number.
 * musl's errno and signal numbers are FreeBSD's, generated from the ABI's
   tables, and `strerror`'s texts are checked against FreeBSD's.
 

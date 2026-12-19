@@ -1,0 +1,11 @@
+item(id: :handler_description_spawn_per_open, title: "files, every handler open spawns a description process", severity: :medium) {
+  body(text: """
+    **files, every handler open spawns a description process.** Each open the session's program
+    handler resolves starts a description process, which then serves the descriptor's calls. On
+    HVF, 1 CPU, that spawn is 4.7 to 5.8 us of a 31 us open, a /tmp directory open included, and
+    the descriptor's close is then another round trip of 15.5 us. Settled by measuring a
+    directory kept open in the core, with no description process, against these figures.
+    Record: ~/erxos-history/bench/2026-12-19-handler-round-trip/README.md, history commit 04a2005f.
+    """).
+  see(target: "docs/design-file-requests.md").
+}

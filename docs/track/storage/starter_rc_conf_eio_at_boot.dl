@@ -1,0 +1,11 @@
+item(id: :starter_rc_conf_eio_at_boot, title: "boot log, rc.conf cannot be read: eio, twice per boot in the QEMU programs image", severity: :low) {
+  body(text: """
+    The serial log of each boot of the programs image under QEMU shows `erx_starter: rc.conf
+    cannot be read (failure 1): eio; reading again in 1000 ms` and then the same for failure 2
+    at 2000 ms, as warnings of the system domain. Whether a later read succeeds is not established; the first
+    two fail on a cause not established. Find why the read answers `eio` before the file is
+    served, and either make it wait or stop warning for a read that is expected to fail.
+    Record: ~/erxos-history/bench/2026-12-19-handler-round-trip/README.md, history commit 04a2005f.
+    """).
+  tag(name: :bug).
+}

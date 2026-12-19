@@ -21,6 +21,11 @@ item(id: :fstat_gate_legs, title: "files, fstat through the file gate is about 1
     or handler, which removes every Erlang leg; settled by that step's number against the
     1.4 us transport, and by the counting row "a record that waits, from a program" (4; 1;
     2).
+    A later split of a carried-record `fstat` of a /bench file (an open in the session's
+    handler) gives 27.4 us on HVF, 1 CPU, twice a channel `read` (14.7 us): 17.5 us of it are
+    two handler core steps that the split does not explain, 5.98 us on receipt and 11.52 us from
+    the description's answer to `erx_file:reply/2`. Split those two steps (record
+    ~/erxos-history/bench/2026-12-19-handler-round-trip, history commit 04a2005f).
     """).
   see(target: "docs/design-file-requests.md#waiting").
   see(target: "docs/design-file-requests.md#what-each-call-costs").

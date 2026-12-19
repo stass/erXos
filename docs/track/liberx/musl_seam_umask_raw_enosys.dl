@@ -1,0 +1,14 @@
+item(id: :musl_seam_umask_raw_enosys, title: "liberx, a call the seam answers ENOSYS reaches the program as a raw value, not -1 and errno", severity: :medium) {
+  body(text: """
+    Before `umask` had a row, toybox saw `umask()` return 0xffffffda, the raw `-ENOSYS`,
+    though musl/src/stat/umask.c:6 calls `syscall()`, whose `__syscall_ret` turns that value
+    into -1 and `errno`. Directories came out with mode 045, which only the raw value
+    explains. So some path of erXos's seam returns the raw negative value to musl's callers
+    without going through `__syscall_ret`. Find where it does (the unanswered-call default of
+    the descriptor table is the first place to read), fix it there, and add a test that a
+    call without a row fails with -1 and `ENOSYS`.
+    """).
+  see(target: "musl/src/stat/umask.c").
+  see(target: "docs/track/shell/programs_umask_unanswered.dl").
+  tag(name: :bug).
+}

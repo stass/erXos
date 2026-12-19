@@ -1,0 +1,10 @@
+item(id: :handler_reply_tail, title: "files, the session's tail after a handler reply is 3.4 to 5.2 us of every round trip", severity: :medium) {
+  body(text: """
+    **files, the session's tail after a handler reply is 3.4 to 5.2 us of every round trip.**
+    After the handler sends its reply, the program port's task ends, the scheduler parks and
+    the CPU switches back to the program. On HVF, 1 CPU, that tail is 3.4 to 5.2 us of each
+    handler round trip, the largest single piece of its transport. Split it into those three
+    steps and name the one to remove, if the round trip is ever shrunk.
+    Record: ~/erxos-history/bench/2026-12-19-handler-round-trip/README.md, history commit 04a2005f.
+    """).
+}

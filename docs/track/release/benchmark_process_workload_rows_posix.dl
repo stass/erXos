@@ -28,7 +28,9 @@ item(id: :benchmark_process_workload_rows_posix, title: "The `posix` benchmark's
     directory descriptors through which the `*at` calls resolve (design-programs.md names a
     `dir` descriptor "through which `openat` resolves", but no file request carries one, which
     needs a design decision on how a request names its directory), a read-only open of a directory without `O_DIRECTORY`, `readlinkat`,
-    and `O_PATH` or a toybox build without it; the seeded `spawn-main` fault; and one Genode
+    and `O_PATH` or a toybox build without it (liberx refuses `O_PATH | O_DIRECTORY` with `EINVAL`,
+    and toybox's `O_PATH` is 0 on erXos, `toybox/lib/portability.h:262`, so tar's `O_PATH` opens
+    reach liberx as `O_DIRECTORY` ones; history record 2026-12-19-handler-round-trip, commit 04a2005f); the seeded `spawn-main` fault; and one Genode
     build, whose C library's `posix_spawn`, `waitpid`, `opendir` and
     `mkdir` the file uses, unverified, and whose image holds no toybox at `/bench/toybox`,
     so its cells report `unsupported`. Review note: toybox's `xspawn` exits the calling
