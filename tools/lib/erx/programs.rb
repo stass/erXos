@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require_relative 'abi'
+require_relative 'bench_corpus'
 require_relative 'compiler_rt'
 require_relative 'error'
 require_relative 'fiasco'
@@ -10,7 +11,6 @@ require_relative 'generated_abi'
 require_relative 'lvgl'
 require_relative 'medium_boot'
 require_relative 'native_root'
-require_relative 'native_runtime'
 require_relative 'posix_bench'
 require_relative 'production_image'
 require_relative 'qemu'
@@ -117,6 +117,8 @@ module Erx
 #   directory /, as the benchmark's untar row does; every file comes out the same, and
 #   the shell counts the file requests the handler takes, as stdio does, and fails
 #   above UNTAR_REQUESTS (docs/design-file-requests.md, "Counting tests").
+# * untar_size writes an archive whose member's size is UNTAR_SIZE to /tmp and runs the
+#   same tar on it, which exits with status 1, a bad header, rather than faulting.
 # * tmppool runs tmppool three times over /tmp/pool: see the case.
 # * pathcalls runs test/guest/programs/pathcalls.c over the session's /tmp: its mkdir,
 #   stat, lstat, rename, unlink, rmdir, remove, access, chmod and truncate are path
@@ -163,6 +165,11 @@ module Erx
     UNTAR_DIRS = 3
     UNTAR_FILES = 4
     UNTAR_REQUESTS = 348
+    # The untar_size case's size field: base-256 (the first byte's high bit set), 2^64 - 512,
+    # past LLONG_MAX, so -512 where tar keeps a size. A tar that took it would skip back
+    # 512 bytes from the archive's first header, before its block buffer, and fault on the
+    # next header's read; tar refuses it as a bad header.
+    UNTAR_SIZE = "\x80\0\0\0\xff\xff\xff\xff\xff\xff\xfe\0".b.freeze
     # How many rounds many runs: more than the 32 programs the gate worker's 64
     # registrations hold at once, for each way a program ends.
     MANY_RUNS = 50
@@ -193,6 +200,19 @@ module Erx
     # erx_prog_handler:start/1's spec for the program bin/<name>, which names no process
     # id, parent or group: the session's command server gives them.
     def handler_spec(name, **rest) = start_spec(name, '', **rest)
+
+    # The untar_size case's archive: one member of a type tar skips, 'Z', of size
+    # UNTAR_SIZE, and the archive's two zero blocks.
+    def untar_size_archive
+      BenchCorpus.header('member', size_field: UNTAR_SIZE, mode: 0o644, type: 'Z') + ("\0" * (2 * BenchCorpus::BLOCK))
+    end
+
+    # bytes as an Erlang binary expression, short enough to type: each run of zeros a
+    # 0:N/unit:8 segment, every other byte an integer.
+    def erlang_binary(bytes)
+      runs = bytes.b.scan(/\0+|[^\0]+/n).map { |run| run.start_with?("\0") ? "0:#{run.bytesize}/unit:8" : run.bytes.join(',') }
+      "<<#{runs.join(',')}>>"
+    end
 
     def start_spec(name, ids, argv: "[<<\"#{name}\">>]", env: '[]', cwd: '<<"/">>', umask: '8#022', sigmask: '[]',
                    fds: '[]', spawn: 'false')
@@ -664,6 +684,16 @@ Case.new(name: 'untar', seconds: 120, answer: "{untar,{exited,0},#{UNTAR_DIRS * 
      Same = lists:all(fun(F) -> {ok, B} = file:read_file("/tmp/untar/" ++ F), {ok, B} =:= file:read_file("/bench/tree/" ++ F) end, Files),
      ok = file:del_dir_r("/tmp/untar"),
      {untar, Status, length(Files), Same, case Requests =< #{UNTAR_REQUESTS} of true -> within; false -> {over, Requests} end}
+   end)().
+ERLANG
+Case.new(name: 'untar_size', seconds: 60, answer: '{untar_size,{exited,1}}',
+         expression: line(<<~ERLANG)),
+  (fun() ->
+     ok = file:write_file("/tmp/untar_size.tar", #{erlang_binary(untar_size_archive)}),
+     {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec(PosixBench::TOYBOX, argv: '[<<"toybox">>, <<"tar">>, <<"xf">>, <<"/tmp/untar_size.tar">>, <<"-C">>, <<"/tmp">>]')}),
+     Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
+     ok = file:delete("/tmp/untar_size.tar"),
+     {untar_size, Status}
    end)().
 ERLANG
 # The file core's pool (docs/design-file-requests.md, "Descriptions"): tmppool a and b each

@@ -62,8 +62,10 @@ module Erx
       directories = entries.map { |entry| File.dirname(entry.path) }.uniq
       members = entries.group_by { |entry| File.dirname(entry.path) }
       blocks = directories.flat_map do |dir|
-        [header("#{dir}/", size: 0, mode: 0o755, type: '5'),
-         *members.fetch(dir).flat_map { |entry| [header(entry.path, size: entry.bytes.bytesize, mode: 0o644, type: '0'), padded(entry.bytes)] }]
+        [header("#{dir}/", size_field: octal(0, 12), mode: 0o755, type: '5'),
+         *members.fetch(dir).flat_map do |entry|
+           [header(entry.path, size_field: octal(entry.bytes.bytesize, 12), mode: 0o644, type: '0'), padded(entry.bytes)]
+         end]
       end
       (blocks.join + ("\0" * (2 * BLOCK))).b
     end
@@ -114,10 +116,12 @@ module Erx
        "-DERX_PEER_CORPUS_MATCHES=#{matches(tree(seed: seed))}", "-DERX_PEER_CORPUS_KEY=#{KEY}"].freeze
     end
 
-    def header(name, size:, mode:, type:)
+    # A member's ustar header, owned by 0 and dated 0: size_field is its 12-byte size field,
+    # octal (octal(size, 12)) or, as a test of a reader writes it, base-256.
+    def header(name, size_field:, mode:, type:)
       raise Error, "bench corpus: #{name} is too long for a ustar name" if name.bytesize > 100
 
-      fields = [name, octal(mode, 8), octal(0, 8), octal(0, 8), octal(size, 12), octal(0, 12), ' ' * 8, type,
+      fields = [name, octal(mode, 8), octal(0, 8), octal(0, 8), size_field, octal(0, 12), ' ' * 8, type,
                 '', "ustar\0", '00', 'root', 'root', octal(0, 8), octal(0, 8), '']
       block = fields.pack('a100a8a8a8a12a12a8a1a100a6a2a32a32a8a8a155').ljust(BLOCK, "\0")
       sum = block.bytes.sum
@@ -128,6 +132,6 @@ module Erx
     def octal(value, width) = format("%0#{width - 1}o\0", value)
     def padded(bytes) = bytes.ljust((bytes.bytesize + BLOCK - 1) / BLOCK * BLOCK, "\0")
 
-    private_class_method :header, :octal, :padded
+    private_class_method :octal, :padded
   end
 end
