@@ -198,6 +198,7 @@ class ProgFileTest < Minitest::Test
       ['log', 'gate:mkdir:/g gate:rename:a/b mkdir:/h:0755']
     ],
     CHDIR_CASE => [
+      ['slots 1', 'ok'],
       ['getcwd 256', '2 /'],
       ['chdir /d', '0'],
       ['getcwd 256', '5 /r/d'],
