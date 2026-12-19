@@ -64,20 +64,30 @@
 
 /*
  * MODE_WAKE_ORDER (docs/design-fiasco.md, "Bands"): the argument packs the time B's sleep
- * ends, in microseconds of the system clock; C's ends WAKE_ORDER_GAP_US later, and the root
- * spins at the base level from before B's end to WAKE_ORDER_SPIN_US after it, so both wake
- * while the root runs. A, the task's first thread, spins at the app level throughout. Each of
- * the three takes the next place, from 1, when it first runs after the root's spin, and the
- * task ends with A's place, B's and C's as three digits: WAKE_ORDER_RAN in the order they
- * became ready.
+ * ends, in microseconds of the system clock; C's ends WAKE_ORDER_GAP_US later. The root sleeps
+ * until WAKE_ORDER_LEAD_US before B's end and then spins at the base level to WAKE_ORDER_SPIN_US
+ * after it, so both wake while the root runs. A, the task's first thread, starts B and C, waits
+ * until both are asleep, and spins at the app level throughout. Each of the three takes the
+ * next place, from 1, when it first runs after the root's spin, and the task ends with A's
+ * place, B's and C's as three digits: WAKE_ORDER_RAN in the order they became ready.
+ *
+ * A run whose wakes did not all fall in the root's spin proves nothing about their order,
+ * and either side that sees so ends it with WAKE_ORDER_LATE: the task when B and C were not
+ * yet asleep and A spinning by the time the root's sleep ends, and the root when its spin
+ * began within a microsecond of B's end or after it, as the kernel ends a sleep no earlier
+ * than that (docs/design-fiasco.md, "Deadlines").
+ * The root runs the case again then, up to WAKE_ORDER_RUNS times.
  */
 #define WAKE_ORDER_ARGUMENT(at_us)	((uint64_t)MODE_WAKE_ORDER | (uint64_t)(at_us) << 8)
+#define WAKE_ORDER_LEAD_US	10000u
 #define WAKE_ORDER_GAP_US	1000u
-#define WAKE_ORDER_SPIN_US	5000u
+#define WAKE_ORDER_SPIN_US	20000u
 #define WAKE_ORDER_RAN		123
 /* The places the three never took before WAKE_ORDER_PATIENCE_MS passed: a stuck case. */
 #define WAKE_ORDER_STUCK	(-70)
 #define WAKE_ORDER_PATIENCE_MS	2000u
+#define WAKE_ORDER_LATE		(-71)
+#define WAKE_ORDER_RUNS		8u
 
 /*
  * MODE_CEILING (docs/design-fiasco.md, "Verification", CPU ceiling): the argument packs the

@@ -492,9 +492,10 @@ mode_turns(void)
 /*
  * MODE_WAKE_ORDER's threads (modes.h): each place is the next count, from 1, taken when
  * its thread first runs after the root's spin. A sleeper's wait is on a word nothing wakes,
- * so it ends at its deadline, by the kernel's timeout, while the root spins.
+ * so it ends at its deadline, by the kernel's timeout, while the root spins. Each sleeper
+ * counts itself in wake_asleep just before its wait.
  */
-static _Atomic uint32_t wake_places, wake_place[3], wake_never;
+static _Atomic uint32_t wake_places, wake_place[3], wake_never, wake_asleep;
 static uint64_t wake_at_ns;
 
 static uint32_t
@@ -509,6 +510,7 @@ wake_take_place(uint32_t index)
 static void
 wake_sleeper(uint64_t index)
 {
+	(void)atomic_fetch_add_explicit(&wake_asleep, 1, memory_order_relaxed);
 	(void)erx_umtx_wait((uint64_t)(uintptr_t)&wake_never, 0,
 	    wake_at_ns + (index - 1) * WAKE_ORDER_GAP_US * UINT64_C(1000));
 	(void)wake_take_place((uint32_t)index);
@@ -531,6 +533,18 @@ mode_wake_order(uint64_t argument)
 		if (step != 0)
 			return (-step);
 	}
+	/*
+	 * Both sleepers have counted themselves once A's loop ends; a yield then puts A behind any
+	 * that counted but has not reached its wait, which runs on until it blocks there. One that
+	 * lost the CPU on the way and still held it when the root's spin began would run first
+	 * after it, a wrong order this check does not see; the path is a few instructions long. A
+	 * look before the root's sleep ends came before the root's spin, which A cannot run in.
+	 */
+	while (atomic_load_explicit(&wake_asleep, memory_order_relaxed) < 2)
+		erx_yield();
+	erx_yield();
+	if (erx_fiasco_clock_ns() >= wake_at_ns - WAKE_ORDER_LEAD_US * UINT64_C(1000))
+		return (WAKE_ORDER_LATE);
 	/* A: nothing but the root's spin keeps it from the CPU, so its first look past the spin is its first run after it. */
 	while (erx_fiasco_clock_ns() < spin_end)
 		;

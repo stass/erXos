@@ -536,27 +536,58 @@ case_band(void)
  * root's thread, at the base level, spins while the kernel's timeouts wake a task's B and
  * then its C, at the app level, beside the task's A, which was spinning there before them.
  * Once the root stops, A runs first, then B, then C; were each wake queued at the front of
- * its level, C would run first and A last. The root sleeps until WAKE_ORDER_LEAD_US before B
- * wakes, so the task's threads are asleep or spinning by then.
+ * its level, C would run first and A last.
+ *
+ * The order is judged only for a run whose wakes fell in the root's spin (modes.h). Outside
+ * it a correct kernel gives other orders: a wake at A's own level while A runs preempts A and
+ * takes the front, so B woken before the spin runs first (213), and B and C woken by one
+ * timer interrupt before the root runs come out C, B, A (321). A host that holds back CPU 0's
+ * timer interrupt makes either happen; such a run ends WAKE_ORDER_LATE and is run again. The
+ * spin's end is not checked: it runs WAKE_ORDER_SPIN_US past B's end, so C's interrupt may
+ * come that late less WAKE_ORDER_GAP_US and still fall in it.
  */
-#define WAKE_ORDER_LEAD_US	10000u
 #define WAKE_ORDER_SETUP_US	30000u
+
+/*
+ * One run: the task's status, or WAKE_ORDER_LATE when the root's spin began within a
+ * microsecond of B's end or after it. A failure of the task's own stays its status.
+ */
+static int64_t
+wake_order_run(int *result)
+{
+	const uint64_t at_us = erx_fiasco_clock_ns() / 1000 + WAKE_ORDER_SETUP_US + WAKE_ORDER_LEAD_US;
+	const uint64_t spin_from = (at_us - WAKE_ORDER_LEAD_US) * 1000;
+	const uint64_t spin_end = (at_us + WAKE_ORDER_SPIN_US) * 1000;
+	int64_t status = INT64_MIN;
+	uint64_t space, now, began;
+
+	*result = erx_fiasco_launch(program_entry, 0, WAKE_ORDER_ARGUMENT(at_us), &space);
+	if (*result != ERX_OK)
+		return (status);
+	now = erx_fiasco_clock_ns();
+	if (now < spin_from)
+		erx_fiasco_test_ipc_sleep_us((spin_from - now) / 1000);
+	began = erx_fiasco_clock_ns();
+	while (erx_fiasco_clock_ns() < spin_end)
+		;
+	*result = erx_fiasco_task_join(space, &status);
+	return (status < 0 || began < (at_us - 1) * 1000 ? status : WAKE_ORDER_LATE);
+}
 
 static void
 case_wake_order(void)
 {
-	const uint64_t at_us = erx_fiasco_clock_ns() / 1000 + WAKE_ORDER_SETUP_US + WAKE_ORDER_LEAD_US;
-	const uint64_t spin_end = (at_us + WAKE_ORDER_SPIN_US) * 1000;
-	int64_t status = INT64_MIN;
-	uint64_t space;
-	int result = erx_fiasco_launch(program_entry, 0, WAKE_ORDER_ARGUMENT(at_us), &space);
+	int64_t status = WAKE_ORDER_LATE;
+	int result = ERX_OK;
+	uint32_t runs = 0;
 
-	if (result == ERX_OK) {
-		erx_fiasco_test_ipc_sleep_us(WAKE_ORDER_SETUP_US);
-		while (erx_fiasco_clock_ns() < spin_end)
-			;
-		result = erx_fiasco_task_join(space, &status);
+	while (result == ERX_OK && status == WAKE_ORDER_LATE && runs < WAKE_ORDER_RUNS) {
+		status = wake_order_run(&result);
+		runs++;
 	}
+	say("erx: task: wake_order_runs ");
+	say_number(runs);
+	say("\n");
 	say_status(result == ERX_OK ? status : INT64_MIN);
 	say_case("wake_order", result == ERX_OK && status == WAKE_ORDER_RAN);
 }
