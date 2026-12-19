@@ -550,7 +550,7 @@ legs stamped before the work began.
    runtime's Erlang, and for images the resolver's wiring over the
    tables their starts carry, every path call and every call on a core
    open through the gate, the bare `elsewhere`, the start's shares of
-   core opens and the image's controls `cwd`, `place` and `open`
+   core opens and the image's controls `place`, `open` and `table`
    ([The handler's places](design-file-requests.md#the-handlers-places)).
    The handing of records to the handler and the gate's throwaway
    `fstat` of a handler's open go in the same step, and so does the
