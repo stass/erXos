@@ -2,6 +2,11 @@
  *
  * Copyright 2014 Ashwini Kumar <ak.ashwini81@gmail.com>
  *
+ * Modified by erXos: extract_to_disk chowns a member to the owner and group
+ * unpack_tar looked up, without a second lookup of its own. Each lookup is a
+ * stat of /etc/passwd or /etc/group and, for a name it does not find, an open
+ * of it.
+ *
  * For the command, see
  *   http://pubs.opengroup.org/onlinepubs/007908799/xcu/tar.html
  * For the modern file format, see
@@ -654,21 +659,9 @@ static void extract_to_disk(char *name)
   } else if (mknod(name, ala&~toys.old_umask, TT.hdr.device))
     return perror_msg("can't create '%s'", name);
 
-  // Set ownership
+  // Set ownership, which unpack_tar has looked up from the header's names.
   if (!FLAG(o) && !geteuid()) {
     int u = TT.hdr.uid, g = TT.hdr.gid;
-
-    if (TT.owner) TT.hdr.uid = TT.ouid;
-    else if (!FLAG(numeric_owner) && *TT.hdr.uname) {
-      struct passwd *pw = bufgetpwnamuid(TT.hdr.uname, 0);
-      if (pw) TT.hdr.uid = pw->pw_uid;
-    }
-
-    if (TT.group) TT.hdr.gid = TT.ggid;
-    else if (!FLAG(numeric_owner) && *TT.hdr.uname) {
-      struct group *gr = bufgetgrnamgid(TT.hdr.gname, 0);
-      if (gr) TT.hdr.gid = gr->gr_gid;
-    }
 
     if (lchown(name, u, g)) perror_msg("chown %d:%d '%s'", u, g, name);;
   }

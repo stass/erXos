@@ -159,10 +159,10 @@ module Erx
     TOOLKIT_BOOT = ProductionImage.domain_boot('client')
     # The untar case's archive, BenchCorpus's shape made small: UNTAR_DIRS directories of
     # UNTAR_FILES files, so UNTAR_DIRS * (UNTAR_FILES + 1) members. UNTAR_REQUESTS is the
-    # most file requests the extraction may take of the handler: 29 a member.
+    # most file requests the extraction may take of the handler: 25 a member.
     UNTAR_DIRS = 3
     UNTAR_FILES = 4
-    UNTAR_REQUESTS = 435
+    UNTAR_REQUESTS = 375
     # How many rounds many runs: more than the 32 programs the gate worker's 64
     # registrations hold at once, for each way a program ends.
     MANY_RUNS = 50
