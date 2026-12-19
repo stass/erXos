@@ -15,11 +15,14 @@
  * image lives and starts a new one in its place.  A reply's or an owner's
  * end's owner is the first for a kind below 7 and the second for one above
  * (kind / 7 odd), so a reply comes from an image's own owner, the other
- * image's, or one that ended.  The core must answer each step with a head
+ * image's, or one that ended.  Kinds NAMED_KIND and up are a program's calls by
+ * name through the gate (fuzz_named), over a namespace that narrows /tmp's
+ * tree with each right (NS_TEXT).  The core must answer each step with a head
  * that fits a reply and a tag inside its table, and never touch memory
  * outside the core and the areas it was handed.
  */
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -125,6 +128,147 @@ fuzz_desc(erx_file_core_t *core, const uint64_t label[2], unsigned int kind, con
 	}
 }
 
+/*
+ * The namespace both images start with: /tmp, the tree whole and rw, and the
+ * tree's directory sub narrowed three times, rw at /w, read-only at /r and
+ * rx at /e, beside a handler's /dev, so a program's calls by name reach the
+ * tree through entries of each right and leave the core's entries too.
+ */
+static const char NS_TEXT[] = "5 1 2 1 3 tmp 0  1 2 1 1 w 3 sub 1 1 1 1 r 3 sub 1 3 1 1 e 3 sub 2 2 0 3 dev 0  ";
+
+/* The bytes of a call by name's event before its texts. */
+#define	NAMED_ARGS	4
+/* The first kind of a call by name; the calls are named below. */
+#define	NAMED_KIND	0xf0
+
+enum named_call { NAMED_MKDIR, NAMED_UNLINK, NAMED_RENAME, NAMED_LINK, NAMED_SYMLINK, NAMED_READLINK, NAMED_ACCESS,
+	NAMED_SETATTR, NAMED_CHDIR, NAMED_CALLS };
+
+/* Starts head, every byte zero, for op, its place a path of len bytes from the working directory. */
+#define	NAMED(head, which, len, follow)	do {				\
+	memset(&(head), 0, sizeof(head));					\
+	(head).op = (which);							\
+	(head).version = ERX_FILE_RECORD_VERSION;				\
+	(head).place.number = ERX_FILE_PLACE_CWD;				\
+	(head).place.u.cwd.f0 = (uint32_t)(len);				\
+	(head).place.u.cwd.f1 = (follow) ? ERX_FILE_LINK_FOLLOW : ERX_FILE_LINK_NOFOLLOW;	\
+} while (0)
+
+/* Sets a rename's or a link's second place: a path of len bytes from the working directory, no link followed. */
+#define	NAMED_TO(head, len)	do {					\
+	(head).to.number = ERX_FILE_PLACE_CWD;					\
+	(head).to.u.cwd.f0 = (uint32_t)(len);					\
+	(head).to.u.cwd.f1 = ERX_FILE_LINK_NOFOLLOW;				\
+} while (0)
+
+/*
+ * A program's call by name, kind NAMED_KIND and up, through the gate of
+ * image b[0] % 2 as liberx sends one (liberx/program/file.c): the call
+ * (kind - NAMED_KIND) % NAMED_CALLS, its link followed where b[0] & 2 asks,
+ * a path of b[1] bytes and a second text of the rest (a rename's or a link's
+ * new name, a symlink's target), both in the image's slot 0 as the record's
+ * tail; a mode of b[2] and b[3]'s high half, a setattr's set of b[3]'s low
+ * half and its size of b[2], and flags of b[2].  Its number is the one after
+ * the last its slot's cell holds, as liberx numbers a record (a refused one
+ * leaves the number unused).  The tree must keep its invariants
+ * after every step, and a short step must change nothing: the tree holds
+ * the pages it held, and the record runs again once given the pages it
+ * lacked.
+ */
+static void
+fuzz_named(erx_file_core_t *core, const uint64_t label[IMAGES], uint8_t *const slot[IMAGES], erx_file_cell_t *const cell[IMAGES],
+    unsigned int kind, const uint8_t *b, size_t len)
+{
+	const unsigned int image = b[0] % 2;
+	const bool follow = (b[0] & 2) != 0;
+	const size_t texts = len - NAMED_ARGS < ERX_PROG_DATA_SLOT_BYTES ? len - NAMED_ARGS : ERX_PROG_DATA_SLOT_BYTES;
+	const size_t first = b[1] < texts ? b[1] : texts, second = texts - first;
+	const uint32_t mode = (uint32_t)b[2] << 4 | b[3] >> 4;
+	union {
+		erx_file_mkdir_head_t		mkdir;
+		erx_file_unlink_head_t		unlink;
+		erx_file_rename_head_t		rename;
+		erx_file_link_head_t		link;
+		erx_file_symlink_head_t		symlink;
+		erx_file_readlink_head_t	readlink;
+		erx_file_access_head_t		access;
+		erx_file_setattr_head_t		setattr;
+		erx_file_chdir_head_t		chdir;
+	} h;
+	uint8_t msg[sizeof(erx_file_call_word_t) + sizeof(h)];
+	const erx_file_call_word_t w = { .sequence = (uint32_t)atomic_load_explicit(&cell[image]->sequence,
+	    memory_order_relaxed) + 1, .slot = 0 };
+	erx_file_effects_t fx;
+	erx_file_answer_t a;
+	uint64_t held;
+	size_t size;
+
+	switch ((kind - NAMED_KIND) % NAMED_CALLS) {
+	case NAMED_MKDIR:
+		size = sizeof(h.mkdir);
+		NAMED(h.mkdir, ERX_FILE_OP_MKDIR, first, false);
+		h.mkdir.mode = mode;
+		h.mkdir.hold = b[2] & 1;
+		break;
+	case NAMED_UNLINK:
+		size = sizeof(h.unlink);
+		NAMED(h.unlink, ERX_FILE_OP_UNLINK, first, false);
+		h.unlink.directory = b[2] & 1;
+		break;
+	case NAMED_RENAME:
+		size = sizeof(h.rename);
+		NAMED(h.rename, ERX_FILE_OP_RENAME, first, false);
+		NAMED_TO(h.rename, second);
+		break;
+	case NAMED_LINK:
+		size = sizeof(h.link);
+		NAMED(h.link, ERX_FILE_OP_LINK, first, follow);
+		NAMED_TO(h.link, second);
+		break;
+	case NAMED_SYMLINK:
+		size = sizeof(h.symlink);
+		NAMED(h.symlink, ERX_FILE_OP_SYMLINK, first, false);
+		h.symlink.target = (uint32_t)second;
+		break;
+	case NAMED_READLINK:
+		size = sizeof(h.readlink);
+		NAMED(h.readlink, ERX_FILE_OP_READLINK, first, false);
+		break;
+	case NAMED_ACCESS:
+		size = sizeof(h.access);
+		NAMED(h.access, ERX_FILE_OP_ACCESS, first, follow);
+		h.access.mode = b[2] & 7;
+		break;
+	case NAMED_SETATTR:
+		size = sizeof(h.setattr);
+		NAMED(h.setattr, ERX_FILE_OP_SETATTR, first, follow);
+		/* A field the set does not name stays zero, as liberx leaves it. */
+		h.setattr.set.present = b[3] & (ERX_FILE_SETATTR_SET_MODE | ERX_FILE_SETATTR_SET_SIZE);
+		h.setattr.set.mode = (h.setattr.set.present & ERX_FILE_SETATTR_SET_MODE) != 0 ? mode : 0;
+		h.setattr.set.size = (h.setattr.set.present & ERX_FILE_SETATTR_SET_SIZE) != 0 ? b[2] : 0;
+		break;
+	default:
+		size = sizeof(h.chdir);
+		NAMED(h.chdir, ERX_FILE_OP_CHDIR, first, true);
+		break;
+	}
+	memcpy(slot[image], b + NAMED_ARGS, texts);
+	memcpy(msg, &w, sizeof(w));
+	memcpy(msg + sizeof(w), &h, size);
+	for (int round = 0; round < 2; round++) {
+		held = erx_tmp_tree_held(core->tmp);
+		fx = erx_file_step(core, label[image], msg, sizeof(w) + size, 1, &a);
+		pages_free(fx.spare);
+		/* A short step answers nothing, so only a whole one has an answer to check. */
+		if ((fx.lack == 0 && a.size > ERX_FILE_REPLY_HEAD_MAX) || fx.lack > ERX_FILE_KEEP ||
+		    erx_tmp_tree_check(core->tmp) != NULL || (fx.lack > 0 && erx_tmp_tree_held(core->tmp) != held))
+			abort();
+		pages_give(core, fx.lack);
+		if (fx.lack == 0)
+			return;
+	}
+}
+
 static erx_file_cell_t cells[2][ERX_PROG_DATA_SLOTS_MAX];
 static _Alignas(8) uint8_t slots[2][ERX_PROG_DATA_SLOTS_MAX * ERX_PROG_DATA_SLOT_BYTES];
 static erx_file_reply_t reply;
@@ -133,14 +277,18 @@ static erx_file_message_t taken;
 /* A reply's slot, 8-byte aligned and read in whole words as erx_file_reply reads it; a part's 16-bit length fits it. */
 static _Alignas(8) uint8_t reply_slot[ERX_PROG_DATA_SLOT_BYTES];
 static uint64_t rung[IMAGES];
+static _Alignas(8) char ns_mem[1 << 12];
 
 int
 LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
 	erx_file_area_t area = { .cells = cells[0], .slots = slots[0], .nslots = 4 };
 	erx_file_area_t area1 = { .cells = cells[1], .slots = slots[1], .nslots = ERX_PROG_DATA_SLOTS_MAX };
-	erx_file_ns_t ns = { 0 };
-	const erx_file_start_t start = { .ns = &ns };
+	const char *ns_at = NS_TEXT;
+	erx_file_ns_t *const ns = erx_file_ns_read(&ns_at, NS_TEXT + strlen(NS_TEXT), ns_mem, sizeof(ns_mem));
+	const erx_file_start_t start = { .ns = ns };
+	uint8_t *const slot[IMAGES] = { slots[0], slots[1] };
+	erx_file_cell_t *const cell[IMAGES] = { &cells[0][0], &cells[1][0] };
 	erx_file_tag_t tag = { .entry = 0, .generation = 0 };
 	const erx_file_shape_t shape = { .images = IMAGES, .owners = OWNERS, .opens = OPENS,
 	    .image_opens = OPENS / 2, .erlang_reserve = OPENS / 4, .label_end = UINT64_C(1) << 20 };
@@ -152,7 +300,10 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	erx_file_core_t *core;
 	void *mem;
 
-	if (posix_memalign(&mem, 64, erx_file_core_size(&shape)) != 0)
+	/* Each image starts on a zeroed area, as a session maps one fresh. */
+	memset(cells, 0, sizeof(cells));
+	if (ns == NULL || erx_file_ns_room(strlen(NS_TEXT)) > sizeof(ns_mem) ||
+	    posix_memalign(&mem, 64, erx_file_core_size(&shape)) != 0)
 		abort();
 	core = erx_file_core_init(mem, &shape);
 	if (core == NULL || !erx_file_owner_start(core, &(const erx_file_owner_shape_t){ 0 }, &owner[0]) || !erx_file_owner_start(core, &(const erx_file_owner_shape_t){ 0 }, &owner[1]) ||
@@ -174,9 +325,14 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			len = size - 3;
 		data += 3 + len;
 		size -= 3 + len;
+		labels[0] = label;
+		labels[1] = other;
+		if (kind >= NAMED_KIND) {
+			if (len >= NAMED_ARGS)
+				fuzz_named(core, labels, slot, cell, kind, b, len);
+			continue;
+		}
 		if (kind % 16 >= 8) {
-			labels[0] = label;
-			labels[1] = other;
 			if (len >= DESC_ARGS)
 				fuzz_desc(core, labels, kind % 16, b, len);
 			continue;
@@ -218,6 +374,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			if (erx_file_image_end(core, label).ok) {
 				while (erx_file_next(core, &taken) && taken.carry.end != ERX_FILE_END_CALLER)
 					;
+				memset(cells[0], 0, sizeof(cells[0]));
 				if (!erx_file_image_start(core, &area, owner[0], &start, &label))
 					label = 0;
 			}
