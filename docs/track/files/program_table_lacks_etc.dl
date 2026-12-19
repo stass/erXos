@@ -1,0 +1,19 @@
+item(id: :program_table_lacks_etc, title: "files, a program's table joins the session export's /dev and /bin but not /etc, so /etc/passwd is ENOENT", severity: :high) {
+  tag(name: :bug).
+  body(text: """
+    docs/design-programs.md ("Users and files") and erx_prog_handler_core:exported/0 say the
+    session's export serves every program /etc/passwd and /etc/group, but
+    erx_prog_handler_core:joined/3 joins only the export's /dev (dev_joined) and /bin
+    (bin_joined) into a program's table. A program's fopen of /etc/passwd fails with ENOENT,
+    so musl's getpwnam_r, getpwuid_r, getgrnam_r, getgrgid_r and getgrouplist fail with ENOENT
+    for every name: no program can turn a number into a name or back. Seen in the programs
+    QEMU suite: test/guest/programs/idlookup.c's getpwnam_r("nobody") answers ENOENT from root_1's
+    shell. The fix joins the export's etc beside dev on the shared grant (an entry at exactly
+    /etc, since exported/0 already refuses an entry at or below /etc/NAME); design-files.md
+    ("Narrowing for a program") decides first whether a program whose /dev is its own tree
+    (a window's) and a narrowed table get /etc too. Regression test: the programs suite's
+    idlookup case on branch musl-no-nscd, which fails at step 1 until this lands.
+    """).
+  see(target: "docs/design-programs.md").
+  see(target: "docs/design-files.md").
+}

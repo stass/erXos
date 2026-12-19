@@ -1061,7 +1061,9 @@ as `termios` asks
 
 **`/etc/passwd`.** A program that calls `getpwuid` finds its own
 principal and `nobody`, user 65534, the owner a file shows when its
-server records none. What it must not promise is that modes tell
+server records none, and musl reads that file and `/etc/group` and
+nothing else: with no `nscd` to ask, a name neither lists is simply
+absent. What it must not promise is that modes tell
 users apart. `chmod` changes the mode a server records, whose owner's
 triplet every tree enforces for every holder alike, as a catch on the
 file; `chown` fails with `EPERM` unless it changes nothing, which

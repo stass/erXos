@@ -3920,7 +3920,18 @@ define it.
 * **Users and files.** `getuid`, `getgid` and their relatives return the
   principal's number, the startup message's `uid`, never 0. `/etc/passwd` and `/etc/group`, which the
   session's export serves, hold the session's principal and `nobody`
-  (65534), the owner a file shows when its server records none. `open` and
+  (65534), the owner a file shows when its server records none. musl's
+  `getpwnam`, `getgrgid`, `getgrouplist` and their relatives read those
+  two files and nothing else: erXos's musl leaves out its client of
+  `nscd`, the cache daemon through which a Linux system adds users and
+  groups from a directory service, so a name or number neither file lists
+  answers "no entry" (0 with a NULL result) at once, with no socket, and a
+  user's supplementary groups are the groups `/etc/group` lists the user
+  in. It gains a lookup that never fails for want of a daemon no erXos
+  system runs, and a `getgrouplist` that works (`initgroups` still fails
+  with `ENOSYS`, since there is no `setgroups`); it breaks
+  only a port that expects users or groups a directory service supplies
+  through `nscd`, which here are unknown. `open` and
   `mkdir` send the mode they create with, less the `umask`, in 9P2000.L's
   `lcreate` and `mkdir`; `chmod` changes the mode a server records, with
   `setattr`, and every tree enforces the owner's triplet of that mode

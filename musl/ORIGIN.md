@@ -76,6 +76,14 @@ Third-party notices remain in their original files.
     {
       "path": "src/process/vfork.c",
       "reason": "the first tier has no fork and no exec family, so a program calling them fails to link (docs/design-programs.md, \"The POSIX-lite personality\")"
+    },
+    {
+      "path": "src/passwd/nscd.h",
+      "reason": "users and groups are looked up in /etc/passwd and /etc/group alone, with no nscd to ask (docs/design-programs.md, \"The POSIX-lite personality\")"
+    },
+    {
+      "path": "src/passwd/nscd_query.c",
+      "reason": "users and groups are looked up in /etc/passwd and /etc/group alone, with no nscd to ask (docs/design-programs.md, \"The POSIX-lite personality\")"
     }
   ],
   "files": {
