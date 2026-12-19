@@ -378,10 +378,11 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 		*result = at_unoffered(fd, (const char *)args[1], AT_FDCWD, NULL);
 		return (true);
 	case SYS_symlinkat:
-		*result = at_unoffered((int)args[1], (const char *)args[2], AT_FDCWD, NULL);
+		*result = erx_prog_file_symlinkat((const char *)args[0], (int)args[1], (const char *)args[2]);
 		return (true);
 	case SYS_linkat:
-		*result = at_unoffered(fd, (const char *)args[1], (int)args[2], (const char *)args[3]);
+		*result = erx_prog_file_linkat(fd, (const char *)args[1], (int)args[2], (const char *)args[3],
+		    (int)args[4]);
 		return (true);
 	default:
 		/* pselect6 among them: the table does not offer it. */

@@ -36,7 +36,7 @@ class ErxFileCoreTest < Minitest::Test
             'authority' => :address, 'shared' => :address, 'unlinked' => :address, 'tables' => :address,
             'short' => :address, 'owners' => :address, 'namespaces' => :address, 'starts' => :address,
             'gate' => :address, 'erlang' => :address, 'links' => :address, 'setattr' => :address, 'paths' => :address,
-            'gateopen' => :address, 'cwd' => :address }.freeze
+            'gateopen' => :address, 'cwd' => :address, 'names' => :address }.freeze
 
   # A seeded fault, the edit that plants it, the mode that must catch it, and the file it edits
   # when that is not liberx/erx_file_core.c.
@@ -140,8 +140,8 @@ class ErxFileCoreTest < Minitest::Test
     "an image's end keeping its table" => ['let_go = erx_file_ns_let(im->ns);', 'let_go = NULL;', 'namespaces'],
     "an fstat's dev not the description's" => ["\tr.dev = dev;\n", "\tr.dev = dev & 0;\n", 'gate', DESC],
     "an fstat answering the asking image's user" => ["\tr.attr.uid = ERX_TMP_OWNER;", "\tr.attr.uid = 1001;", 'gate', DESC],
-    "a mkdir's rights not checked" => ["\t} else if (rights != ERX_FILE_RW) {\n\t\terror = EROFS;\n\t} else if (names.len == 0) {\n\t\terror = EEXIST;\n\t} else {\n\t\tconst size_t parent = split(names, &q.u.make.name);\n\n\t\tq.u.make.what = ERX_TMP_MAKE_DIRECTORY;",
-                                       "\t} else if ((rights & 0) != 0) {\n\t\terror = EROFS;\n\t} else if (names.len == 0) {\n\t\terror = EEXIST;\n\t} else {\n\t\tconst size_t parent = split(names, &q.u.make.name);\n\n\t\tq.u.make.what = ERX_TMP_MAKE_DIRECTORY;",
+    "a mkdir's rights not checked" => ["\tif (rights != ERX_FILE_RW)\n\t\treturn (EROFS);\n\tif (names.len == 0)\n\t\treturn (EEXIST);\n\tq.u.make.what = ERX_TMP_MAKE_DIRECTORY;",
+                                       "\tif ((rights & 0) != 0)\n\t\treturn (EROFS);\n\tif (names.len == 0)\n\t\treturn (EEXIST);\n\tq.u.make.what = ERX_TMP_MAKE_DIRECTORY;",
                                        'erlang', DESC],
     'a place check that lets .. through' => ["(n == 2 && text[at] == '.' && text[at + 1] == '.')", 'false', 'starts'],
     "a readdir's names not copied" => ["memcpy(out[i].name, rows[i].name.p, rows[i].name.len);", '', 'erlang', DESC],
@@ -149,9 +149,9 @@ class ErxFileCoreTest < Minitest::Test
     "a link's open answering the tree's ELOOP" =>
       ["\t\treturn (error == ELOOP ? EMLINK : error);\n", "\t\treturn (error);\n", 'setattr', DESC],
     'a setattr by names not held to its entry' =>
-      ["\telse if (rights != ERX_FILE_RW)\n\t\terror = EROFS;\n\telse if ((error = look_up(c, names.text, names.len, now, &q.u.setattr.ino",
-       "\telse if ((rights & 0) != 0)\n\t\terror = EROFS;\n\telse if ((error = look_up(c, names.text, names.len, now, &q.u.setattr.ino", 'setattr', DESC],
-    'a hard link to the wrong node' => ["&q.u.make.target, &lack)) == 0) {", "&q.u.make.dir, &lack)) == 0) {", 'links', DESC],
+      ["\tif (rights != ERX_FILE_RW)\n\t\treturn (EROFS);\n\tq.u.setattr.changes = *changes;",
+       "\tif ((rights & 0) != 0)\n\t\treturn (EROFS);\n\tq.u.setattr.changes = *changes;", 'setattr', DESC],
+    'a hard link to the wrong node' => ["\tq.u.make.target = target;\n", "\tq.u.make.target = target + 1;\n", 'links', DESC],
     "a name no entry places answered ENOENT" =>
       ['return (ELSEWHERE);	/* the handler', 'return (ENOENT);	/* the handler', 'paths', DESC],
     'a target the core judges whole by its own walk' =>
@@ -170,8 +170,8 @@ class ErxFileCoreTest < Minitest::Test
     "a gate's setattr wider than its entry's rights" =>
       ["if ((error = setattr_authority(d)) != 0)\n\t\treturn (error);\n\tq.u.setattr", "if ((error = 0) != 0)\n\t\treturn (error);\n\tq.u.setattr", 'gateopen', DESC],
     "a gate's EROFS answered ahead of its time's EINVAL" =>
-      ['return (error != 0 ? error : description_setattr(c, d, ch, now, lack));',
-       'return (setattr_authority(d) != 0 ? EROFS : error != 0 ? error : description_setattr(c, d, ch, now, lack));',
+      ["\tif ((error = changes_of(&h, &ch)) != 0)\n\t\treturn (error);\n\treturn (description_setattr(",
+       "\tif ((error = setattr_authority(d) != 0 ? EROFS : changes_of(&h, &ch)) != 0)\n\t\treturn (error);\n\treturn (description_setattr(",
        'gateopen', DESC],
     "a gate's seconds past INT64_MAX taken as a time before the epoch" =>
       ['sec > INT64_MAX || __builtin_mul_overflow', '__builtin_mul_overflow', 'gateopen', DESC],
@@ -183,6 +183,15 @@ class ErxFileCoreTest < Minitest::Test
     "a chdir that takes a file for its working directory" =>
       ["\tif (t.attr.kind != ERX_TMP_DIRECTORY)\n\t\treturn (ENOTDIR);\n", "", 'cwd', DESC],
     "a chdir answered but not kept" => ["\terx_file_cwd_keep(im, place);\n\treturn (0);", "\treturn (0);", 'cwd', DESC],
+    "a rename's source taken through a read-only entry" =>
+      ["\tif (rights != ERX_FILE_RW)\n\t\treturn (EROFS);\n\tif (from.len == 0)\n\t\treturn (EBUSY);\n\tif ((error = look_up(",
+       "\tif (from.len == 0)\n\t\treturn (EBUSY);\n\tif ((error = look_up(", 'names', DESC],
+    "a link held to its new name's entry alone" =>
+      ['from_rights == ERX_FILE_RW ? to_rights : ERX_FILE_RO', 'to_rights', 'names', DESC],
+    "a link's existing path followed past its own link" =>
+      ['ERX_RESOLVE_LOOKUP, link_flags(h.place.u.cwd.f1), &from', 'ERX_RESOLVE_LOOKUP, ERX_RESOLVE_FOLLOW, &from', 'names', DESC],
+    "a link's new name made through a link" =>
+      ['ERX_RESOLVE_CREATE, 0, &to, &to_rights', 'ERX_RESOLVE_CREATE, ERX_RESOLVE_FOLLOW, &to, &to_rights', 'names', DESC],
     "a gate answer not kept for the record's retry" => ["\tpublish(im, index, &out, NULL);\n}\n", "\tim->slot[index].state = SLOT_KEPT;\n}\n", 'gate']
   }.freeze
 

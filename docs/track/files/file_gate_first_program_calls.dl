@@ -1,4 +1,4 @@
-item(id: :file_gate_first_program_calls, title: "files, a program's path calls other than stat, open and chdir from / or the working directory still take the channel", severity: :high) {
+item(id: :file_gate_first_program_calls, title: "files, a program's directory opens on /tmp and its path calls from them still take the channel", severity: :high) {
   body(text: """
     The gate first, else the handler, is built for a program's `stat`, `lstat` and `fstatat`
     of an absolute path and for its `open` of one: each goes through the gate, the core
@@ -12,21 +12,34 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
     the working directory goes through the gate first, and one the handler resolves it sets
     in the core with the `cwd` control before it answers, so a relative `stat` and `open`
     take the gate too, and the handler reads the working directory with the `place`
-    control for a path from it. Still on
-    the channel alone: a path from a directory open, `unlink`,
-    `mkdir`, `rmdir`, `rename`, `link`, `readlink`, `access` and `chmod` by name. An open the
+    control for a path from it. The step answers a program's calls by name of paths from `/`
+    or the working directory too, each resolved as `prim_file`'s `erx_call_at/3` resolves it
+    and sent by `liberx` through the gate first: `mkdir`, `unlink`, `rmdir`, `rename`, `link`,
+    `symlink`, `readlink`, `access`, and a setattr by path (`chmod`, `truncate`, `utimensat`;
+    `chown` is a `stat`). The channel has no request for `symlink` and `link`
+    (docs/design-programs.md lists them among the file operations), so one the core answers
+    elsewhere, and one from a directory open, is `ENOSYS`, as before. Four decisions now have
+    two implementations, the core's (`liberx/erx_file_desc.c`, `by_name`) and `prim_file`'s
+    for the Erlang: the rule of `access` (`access_answer`, `erx_access/3`), unlink's `EPERM`
+    for a directory and a last `.`, rename's `EINVAL` for a directory's `EISDIR`, and mkdir's
+    mask to `0777`; they must agree until the Erlang's calls by names reach the same C
+    functions, or a differential host test runs `erx_core_call_at/3` and the gate over one
+    table and tree. The design says two entries of one tree through other rights answer
+    `EXDEV` (docs/design-file-requests.md, "The handler's places"); the core, as `prim_file`
+    does, answers `EROFS` when either is read-only, as FreeBSD's look-up on a read-only mount
+    does for a rename; which `link` should answer is open. The generated record header gives
+    each place and qid an unnamed struct, so `liberx` and the core set them through macros
+    and a borrowed reply type (`HEAD_START`, `PLACE_CWD`, `qid_set`): the generator should
+    name them. No host test yet runs a call by name with the core's reserve empty to show a
+    short step changes nothing. Still on the channel alone: a path from a directory open. An open the
     handler makes, of a path from an open, stays a handler's open even
     where it lands on `/tmp`, against the design's "every open that lands on `/tmp` is a
     core open". Directory opens on `/tmp` need the place their description holds, for
-    `openat` and `fchdir` from them. Before the gate takes a create or a delete by name, the
-    resolver must end the empty root's `EROFS` as it ends a name no entry places, so the core
-    sends it elsewhere: the handler's table places `/dev` and `/bin`. liberx has no exec or
+    `openat` and `fchdir` from them. liberx has no exec or
     fork; when it has, they pass a core open as a spawn does.
     
-    The remainder lands in three steps, each one reviewed commit; the half of the `place`
-    control for a directory open of the core comes with G3. G2: the step answers `mkdir`,
-    `unlink`, `rmdir`, `readlink`, `chmod`, `chown` and `utimens` by path, `access`,
-    `rename`, `link` and `symlink`, and `liberx` sends each through the gate first. G3:
+    The remainder lands in two steps, each one reviewed commit; the half of the `place`
+    control for a directory open of the core comes with G3. G3:
     directory opens on `/tmp` are core descriptions that hold their place, for `openat`,
     `fchdir` and `getdents` from them. G4: the handler's own decision of "lands wholly on
     the core", below, is deleted.
@@ -59,7 +72,7 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
     parent, and that check of spawnio lands with the fix. An untar into `/tmp` is the posix
     benchmark's untar row, whose check compares every extracted file with the tree's; its
     toybox `tar` extracts by paths relative to the directory it made, whose opens take the
-    gate, and its `mkdir`s and `chmod`s the channel until G2.
+    gate, and its `mkdir`s and `chmod`s too.
     
     Before that too: fstat of a handler open back on the channel, so the gate never carries a
     handler's number. A program's image holds at most `prog_fds_max` core opens (the core

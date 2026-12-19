@@ -621,109 +621,93 @@ erx_file_tmp_getattr(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, i
 	return (erx_file_leave(c, answered(error, lack, a)));
 }
 
-erx_file_effects_t
-erx_file_tmp_unlink(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_unlink kind,
-    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *a)
+/*
+ * The calls by names on /tmp's tree, each the one implementation of its
+ * operation for the session's Erlang, whose names prim_file resolved, and for
+ * a program's record, whose path the step resolved (A program's calls by
+ * name, below): rights are the entry's the names were reached through, and
+ * every call that writes needs ERX_FILE_RW, EROFS otherwise.  Each answers 0
+ * with the tree's reply in *r, an errno, or SHORT.
+ */
+
+/* The node of a call's parent: the directory before names' last name, looked up, and that name in *last. */
+static int
+parent_of(erx_file_core_t *c, erx_ns_names_t names, int64_t now, uint64_t *dir, erx_tmp_bytes_t *last, uint32_t *lack)
+{
+	return (look_up(c, names.text, split(names, last), now, dir, lack));
+}
+
+/* unlink or rmdir by names, by kind. */
+static int
+names_unlink(erx_file_core_t *c, erx_ns_names_t names, enum erx_tmp_unlink kind, erx_file_rights_t rights,
+    int64_t now, erx_tmp_reply_t *r, uint32_t *lack)
 {
 	erx_tmp_request_t q = { .op = ERX_TMP_UNLINK };
-	erx_tmp_reply_t r;
-	uint32_t lack = 0;
 	int error;
 
-	memset(a, 0, sizeof(*a));
-	if (!image_live(c, label)) {
-		error = EBADF;
-	} else if (rights != ERX_FILE_RW) {
-		error = EROFS;
-	} else if (names.len == 0 || kind == ERX_TMP_UNLINK_NODE) {
-		error = EINVAL;
-	} else {
-		const size_t parent = split(names, &q.u.unlink.name);
-
-		q.u.unlink.kind = kind;
-		if ((error = look_up(c, names.text, parent, now, &q.u.unlink.dir, &lack)) == 0)
-			error = tree_step(c, &q, now, &r, &lack);
-	}
-	return (erx_file_leave(c, answered(error, lack, a)));
+	if (rights != ERX_FILE_RW)
+		return (EROFS);
+	if (names.len == 0 || kind == ERX_TMP_UNLINK_NODE)
+		return (EINVAL);
+	q.u.unlink.kind = kind;
+	if ((error = parent_of(c, names, now, &q.u.unlink.dir, &q.u.unlink.name, lack)) != 0)
+		return (error);
+	return (tree_step(c, &q, now, r, lack));
 }
 
 /* mkdir by names: the directory's parent looked up, its last name made. */
-erx_file_effects_t
-erx_file_tmp_mkdir(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, uint32_t mode, erx_file_rights_t rights,
-    int64_t now, erx_file_tmp_answer_t *a)
+static int
+names_mkdir(erx_file_core_t *c, erx_ns_names_t names, uint32_t mode, erx_file_rights_t rights, int64_t now,
+    erx_tmp_reply_t *r, uint32_t *lack)
 {
 	erx_tmp_request_t q = { .op = ERX_TMP_MAKE };
-	erx_tmp_reply_t r;
-	uint32_t lack = 0;
 	int error;
 
-	memset(a, 0, sizeof(*a));
-	if (!image_live(c, label)) {
-		error = EBADF;
-	} else if (rights != ERX_FILE_RW) {
-		error = EROFS;
-	} else if (names.len == 0) {
-		error = EEXIST;
-	} else {
-		const size_t parent = split(names, &q.u.make.name);
-
-		q.u.make.what = ERX_TMP_MAKE_DIRECTORY;
-		q.u.make.mode = mode;
-		if ((error = look_up(c, names.text, parent, now, &q.u.make.dir, &lack)) == 0)
-			error = tree_step(c, &q, now, &r, &lack);
-	}
-	return (erx_file_leave(c, answered(error, lack, a)));
+	if (rights != ERX_FILE_RW)
+		return (EROFS);
+	if (names.len == 0)
+		return (EEXIST);
+	q.u.make.what = ERX_TMP_MAKE_DIRECTORY;
+	q.u.make.mode = mode;
+	if ((error = parent_of(c, names, now, &q.u.make.dir, &q.u.make.name, lack)) != 0)
+		return (error);
+	return (tree_step(c, &q, now, r, lack));
 }
 
-/* rename by names, within the tree: both parents looked up, the tree moving the one name to the other. */
-erx_file_effects_t
-erx_file_tmp_rename(erx_file_core_t *c, uint64_t label, erx_ns_names_t from, erx_ns_names_t to,
-    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *a)
+/*
+ * rename within the tree of the name from_name of the directory from_dir to
+ * the names to, whose parent is looked up: the tree moves the one name to
+ * the other.
+ */
+static int
+names_rename(erx_file_core_t *c, uint64_t from_dir, erx_tmp_bytes_t from_name, erx_ns_names_t to,
+    erx_file_rights_t rights, int64_t now, erx_tmp_reply_t *r, uint32_t *lack)
 {
 	erx_tmp_request_t q = { .op = ERX_TMP_RENAME };
-	erx_tmp_reply_t r;
-	uint32_t lack = 0;
 	int error;
 
-	memset(a, 0, sizeof(*a));
-	if (!image_live(c, label)) {
-		error = EBADF;
-	} else if (rights != ERX_FILE_RW) {
-		error = EROFS;
-	} else if (from.len == 0 || to.len == 0) {
-		error = EBUSY;
-	} else {
-		const size_t from_parent = split(from, &q.u.rename.name);
-		const size_t to_parent = split(to, &q.u.rename.new_name);
-
-		if ((error = look_up(c, from.text, from_parent, now, &q.u.rename.dir, &lack)) == 0 &&
-		    (error = look_up(c, to.text, to_parent, now, &q.u.rename.new_dir, &lack)) == 0)
-			error = tree_step(c, &q, now, &r, &lack);
-	}
-	return (erx_file_leave(c, answered(error, lack, a)));
+	if (rights != ERX_FILE_RW)
+		return (EROFS);
+	if (to.len == 0)
+		return (EBUSY);
+	q.u.rename.dir = from_dir;
+	q.u.rename.name = from_name;
+	if ((error = parent_of(c, to, now, &q.u.rename.new_dir, &q.u.rename.new_name, lack)) != 0)
+		return (error);
+	return (tree_step(c, &q, now, r, lack));
 }
 
-/* readlink by names, the link they lead to not followed: its text copied into out, ERX_PATH_MAX bytes. */
-erx_file_effects_t
-erx_file_tmp_readlink(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, char *out, int64_t now,
-    erx_file_tmp_answer_t *a)
+/* readlink by names, the link they lead to not followed: its text, the tree's own bytes, in r->text. */
+static int
+names_readlink(erx_file_core_t *c, erx_ns_names_t names, int64_t now, erx_tmp_reply_t *r, uint32_t *lack)
 {
 	erx_tmp_request_t q = { .op = ERX_TMP_READLINK };
-	erx_tmp_reply_t r;
-	uint32_t lack = 0;
 	int error;
 
-	memset(a, 0, sizeof(*a));
-	if (!image_live(c, label))
-		error = EBADF;
-	else if ((error = look_up(c, names.text, names.len, now, &q.u.node.ino, &lack)) == 0 &&
-	    (error = tree_step(c, &q, now, &r, &lack)) == 0 && r.text.len > ERX_PATH_MAX)
-		error = ENAMETOOLONG;
-	if (error == 0) {
-		memcpy(out, r.text.p, r.text.len);
-		a->count = r.text.len;
-	}
-	return (erx_file_leave(c, answered(error, lack, a)));
+	if ((error = look_up(c, names.text, names.len, now, &q.u.node.ino, lack)) != 0 ||
+	    (error = tree_step(c, &q, now, r, lack)) != 0)
+		return (error);
+	return (r->text.len > ERX_PATH_MAX ? ENAMETOOLONG : 0);
 }
 
 /*
@@ -731,24 +715,19 @@ erx_file_tmp_readlink(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, 
  * followed, with no open: the owner changes a mode whatever bits it has, as
  * chmod(2) lets the owner, and the tree holds a size to the owner's write bit.
  */
-erx_file_effects_t
-erx_file_tmp_setattr(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, const erx_tmp_changes_t *changes,
-    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *a)
+static int
+names_setattr(erx_file_core_t *c, erx_ns_names_t names, const erx_tmp_changes_t *changes, erx_file_rights_t rights,
+    int64_t now, erx_tmp_reply_t *r, uint32_t *lack)
 {
 	erx_tmp_request_t q = { .op = ERX_TMP_SETATTR };
-	erx_tmp_reply_t r;
-	uint32_t lack = 0;
 	int error;
 
-	memset(a, 0, sizeof(*a));
+	if (rights != ERX_FILE_RW)
+		return (EROFS);
 	q.u.setattr.changes = *changes;
-	if (!image_live(c, label))
-		error = EBADF;
-	else if (rights != ERX_FILE_RW)
-		error = EROFS;
-	else if ((error = look_up(c, names.text, names.len, now, &q.u.setattr.ino, &lack)) == 0)
-		error = tree_step(c, &q, now, &r, &lack);
-	return (erx_file_leave(c, answered(error, lack, a)));
+	if ((error = look_up(c, names.text, names.len, now, &q.u.setattr.ino, lack)) != 0)
+		return (error);
+	return (tree_step(c, &q, now, r, lack));
 }
 
 /*
@@ -758,62 +737,149 @@ erx_file_tmp_setattr(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, c
 #define	SYMLINK_MODE	0755u
 
 /* symlink by names: the link's parent looked up, its last name made a link holding text, which the tree checks. */
-erx_file_effects_t
-erx_file_tmp_symlink(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, erx_tmp_bytes_t text,
-    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *a)
+static int
+names_symlink(erx_file_core_t *c, erx_ns_names_t names, erx_tmp_bytes_t text, erx_file_rights_t rights, int64_t now,
+    erx_tmp_reply_t *r, uint32_t *lack)
 {
 	erx_tmp_request_t q = { .op = ERX_TMP_MAKE };
+	int error;
+
+	if (rights != ERX_FILE_RW)
+		return (EROFS);
+	if (names.len == 0)
+		return (EEXIST);
+	q.u.make.what = ERX_TMP_MAKE_SYMLINK;
+	q.u.make.mode = SYMLINK_MODE;
+	q.u.make.text = text;
+	if ((error = parent_of(c, names, now, &q.u.make.dir, &q.u.make.name, lack)) != 0)
+		return (error);
+	return (tree_step(c, &q, now, r, lack));
+}
+
+/* link of the node target, already looked up, named again at the names to; the tree refuses a directory with EPERM. */
+static int
+names_link(erx_file_core_t *c, uint64_t target, erx_ns_names_t to, erx_file_rights_t rights, int64_t now,
+    erx_tmp_reply_t *r, uint32_t *lack)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_MAKE };
+	int error;
+
+	if (rights != ERX_FILE_RW)
+		return (EROFS);
+	if (to.len == 0)
+		return (EEXIST);
+	q.u.make.what = ERX_TMP_MAKE_LINK;
+	q.u.make.target = target;
+	if ((error = parent_of(c, to, now, &q.u.make.dir, &q.u.make.name, lack)) != 0)
+		return (error);
+	return (tree_step(c, &q, now, r, lack));
+}
+
+erx_file_effects_t
+erx_file_tmp_unlink(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_unlink kind,
+    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *a)
+{
 	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	const int error = image_live(c, label) ? names_unlink(c, names, kind, rights, now, &r, &lack) : EBADF;
+
+	memset(a, 0, sizeof(*a));
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+erx_file_effects_t
+erx_file_tmp_mkdir(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, uint32_t mode, erx_file_rights_t rights,
+    int64_t now, erx_file_tmp_answer_t *a)
+{
+	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	const int error = image_live(c, label) ? names_mkdir(c, names, mode, rights, now, &r, &lack) : EBADF;
+
+	memset(a, 0, sizeof(*a));
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+/* rename by names, within the tree: the source's parent looked up, then names_rename's. */
+erx_file_effects_t
+erx_file_tmp_rename(erx_file_core_t *c, uint64_t label, erx_ns_names_t from, erx_ns_names_t to,
+    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *a)
+{
+	erx_tmp_bytes_t name;
+	erx_tmp_reply_t r;
+	uint64_t dir;
 	uint32_t lack = 0;
 	int error;
 
 	memset(a, 0, sizeof(*a));
-	if (!image_live(c, label)) {
+	if (!image_live(c, label))
 		error = EBADF;
-	} else if (rights != ERX_FILE_RW) {
+	else if (rights != ERX_FILE_RW)
 		error = EROFS;
-	} else if (names.len == 0) {
-		error = EEXIST;
-	} else {
-		const size_t parent = split(names, &q.u.make.name);
+	else if (from.len == 0)
+		error = EBUSY;
+	else if ((error = parent_of(c, from, now, &dir, &name, &lack)) == 0)
+		error = names_rename(c, dir, name, to, rights, now, &r, &lack);
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
 
-		q.u.make.what = ERX_TMP_MAKE_SYMLINK;
-		q.u.make.mode = SYMLINK_MODE;
-		q.u.make.text = text;
-		if ((error = look_up(c, names.text, parent, now, &q.u.make.dir, &lack)) == 0)
-			error = tree_step(c, &q, now, &r, &lack);
+/* readlink by names: names_readlink's text copied into out, ERX_PATH_MAX bytes. */
+erx_file_effects_t
+erx_file_tmp_readlink(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, char *out, int64_t now,
+    erx_file_tmp_answer_t *a)
+{
+	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	const int error = image_live(c, label) ? names_readlink(c, names, now, &r, &lack) : EBADF;
+
+	memset(a, 0, sizeof(*a));
+	if (error == 0) {
+		memcpy(out, r.text.p, r.text.len);
+		a->count = r.text.len;
 	}
 	return (erx_file_leave(c, answered(error, lack, a)));
 }
 
-/*
- * link by names: the node from leads to, no link followed, named again at to;
- * from is looked up first, as kern_linkat does, and the tree refuses a
- * directory with EPERM.
- */
+erx_file_effects_t
+erx_file_tmp_setattr(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, const erx_tmp_changes_t *changes,
+    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *a)
+{
+	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	const int error = image_live(c, label) ? names_setattr(c, names, changes, rights, now, &r, &lack) : EBADF;
+
+	memset(a, 0, sizeof(*a));
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+erx_file_effects_t
+erx_file_tmp_symlink(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, erx_tmp_bytes_t text,
+    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *a)
+{
+	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	const int error = image_live(c, label) ? names_symlink(c, names, text, rights, now, &r, &lack) : EBADF;
+
+	memset(a, 0, sizeof(*a));
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+/* link by names: from looked up first, as kern_linkat does, then names_link's. */
 erx_file_effects_t
 erx_file_tmp_link(erx_file_core_t *c, uint64_t label, erx_ns_names_t from, erx_ns_names_t to,
     erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *a)
 {
-	erx_tmp_request_t q = { .op = ERX_TMP_MAKE };
 	erx_tmp_reply_t r;
+	uint64_t target;
 	uint32_t lack = 0;
 	int error;
 
 	memset(a, 0, sizeof(*a));
-	if (!image_live(c, label)) {
+	if (!image_live(c, label))
 		error = EBADF;
-	} else if (rights != ERX_FILE_RW) {
+	else if (rights != ERX_FILE_RW)
 		error = EROFS;
-	} else if ((error = look_up(c, from.text, from.len, now, &q.u.make.target, &lack)) == 0) {
-		const size_t parent = split(to, &q.u.make.name);
-
-		q.u.make.what = ERX_TMP_MAKE_LINK;
-		if (to.len == 0)
-			error = EEXIST;
-		else if ((error = look_up(c, to.text, parent, now, &q.u.make.dir, &lack)) == 0)
-			error = tree_step(c, &q, now, &r, &lack);
-	}
+	else if ((error = look_up(c, from.text, from.len, now, &target, &lack)) == 0)
+		error = names_link(c, target, to, rights, now, &r, &lack);
 	return (erx_file_leave(c, answered(error, lack, a)));
 }
 
@@ -962,13 +1028,15 @@ time_of(int64_t ns, uint64_t *sec, uint32_t *nsec)
  * byte of the head is written, its padding zero, so no byte of the core
  * reaches the program.
  */
+/* A qid's type by the kind of a node of /tmp's tree. */
+static const uint8_t qid_type[] = { [ERX_TMP_FILE] = 0, [ERX_TMP_DIRECTORY] = ERX_P9_QTDIR,
+    [ERX_TMP_SYMLINK] = ERX_P9_QTSYMLINK };
+
 static void
 attr_reply(const erx_tmp_attr_t *t, uint64_t dev, void *head)
 {
 	static const uint32_t type[] = { [ERX_TMP_FILE] = S_IFREG, [ERX_TMP_DIRECTORY] = S_IFDIR,
 	    [ERX_TMP_SYMLINK] = S_IFLNK };
-	static const uint8_t qid_type[] = { [ERX_TMP_FILE] = 0, [ERX_TMP_DIRECTORY] = ERX_P9_QTDIR,
-	    [ERX_TMP_SYMLINK] = ERX_P9_QTSYMLINK };
 	erx_file_getattr_reply_t r;
 
 	memset(&r, 0, sizeof(r));
@@ -1128,7 +1196,8 @@ parent(erx_file_core_t *c, erx_ns_names_t dir, erx_ns_names_t last, bool follow,
 
 /*
  * Resolves len bytes of path from the image's working directory over its
- * table, for a look-up that follows the last link when follow, performing
+ * table, for op under the resolver's flags (ERX_RESOLVE_FOLLOW,
+ * ERX_RESOLVE_WILLBEDIR), performing
  * each walk and link read on /tmp's tree: 0 with the target's names on the
  * tree in *target and its entry in *entry; an errno the core answers; SHORT;
  * or ELSEWHERE.  The core answers only a resolution that stands on entries
@@ -1141,7 +1210,7 @@ parent(erx_file_core_t *c, erx_ns_names_t dir, erx_ns_names_t last, bool follow,
  * root (EROFS), which this rule does not cover.
  */
 static int
-resolve(erx_file_core_t *c, const image_t *im, const char *path, size_t len, enum erx_resolve_op op, bool follow,
+resolve(erx_file_core_t *c, const image_t *im, const char *path, size_t len, enum erx_resolve_op op, unsigned int flags,
     erx_ns_names_t *target, size_t *entry, uint32_t *lack)
 {
 	const erx_file_ns_t *ns = im->ns;
@@ -1151,7 +1220,7 @@ resolve(erx_file_core_t *c, const image_t *im, const char *path, size_t len, enu
 	erx_ns_names_t names;
 
 	erx_resolve_start(&c->resolve, &ns->table, (erx_ns_names_t){ im->cwd, im->cwd_len }, path, len,
-	    op, follow ? ERX_RESOLVE_FOLLOW : 0, &action);
+	    op, flags, &action);
 	for (;;) {
 		switch (action.step) {
 		case ERX_RESOLVE_ERROR:
@@ -1178,7 +1247,8 @@ resolve(erx_file_core_t *c, const image_t *im, const char *path, size_t len, enu
 			continue;
 		}
 		if (action.step == ERX_RESOLVE_PARENT) {
-			const int done = parent(c, names, action.last, follow, kinds, &reply, target, lack);
+			const int done = parent(c, names, action.last, (flags & ERX_RESOLVE_FOLLOW) != 0, kinds, &reply, target,
+			    lack);
 
 			if (done != 0)
 				return (done);
@@ -1199,6 +1269,13 @@ resolve(erx_file_core_t *c, const image_t *im, const char *path, size_t len, enu
 		}
 		erx_resolve_walked(&c->resolve, &reply, &action);
 	}
+}
+
+/* The resolver's flags for a place's link: ERX_RESOLVE_FOLLOW when the record asks its last link followed. */
+static unsigned int
+link_flags(uint8_t link)
+{
+	return (link == ERX_FILE_LINK_FOLLOW ? ERX_RESOLVE_FOLLOW : 0);
 }
 
 /*
@@ -1226,7 +1303,7 @@ stat_path(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, erx
 	if (path->copy == ERX_FILE_NOT_COPIED)
 		return (ELSEWHERE);
 	error = resolve(c, im, (const char *)r->tail.copy + path->copy, path->len, ERX_RESOLVE_LOOKUP,
-	    g.place.u.cwd.f1 == ERX_FILE_LINK_FOLLOW, &target, &entry, lack);
+	    link_flags(g.place.u.cwd.f1), &target, &entry, lack);
 	if (error != 0)
 		return (error);
 	if ((error = look_up(c, target.text, target.len, 0, &q.u.node.ino, lack)) != 0 ||
@@ -1266,7 +1343,7 @@ chdir_path(erx_file_core_t *c, image_t *im, const erx_file_record_t *r, uint8_t 
 	if (path->copy == ERX_FILE_NOT_COPIED)
 		return (ELSEWHERE);
 	error = resolve(c, im, (const char *)r->tail.copy + path->copy, path->len, ERX_RESOLVE_LOOKUP,
-	    h.place.u.cwd.f1 == ERX_FILE_LINK_FOLLOW, &target, &entry, lack);
+	    link_flags(h.place.u.cwd.f1), &target, &entry, lack);
 	if (error != 0)
 		return (error);
 	if ((error = look_up(c, target.text, target.len, 0, &q.u.node.ino, lack)) != 0 ||
@@ -1328,8 +1405,8 @@ open_path(erx_file_core_t *c, uint32_t image, const erx_file_record_t *r, int64_
 	if (len == 0 || (create && text[len - 1] == '/'))
 		return (ELSEWHERE);
 	follow = h.place.u.cwd.f1 == ERX_FILE_LINK_FOLLOW && !(create && (h.flags & ERX_FILE_OPEN_EXCL) != 0);
-	error = resolve(c, im, text, len, create ? ERX_RESOLVE_CREATE : ERX_RESOLVE_LOOKUP, follow, &target, &entry,
-	    lack);
+	error = resolve(c, im, text, len, create ? ERX_RESOLVE_CREATE : ERX_RESOLVE_LOOKUP, follow ? ERX_RESOLVE_FOLLOW : 0,
+	    &target, &entry, lack);
 	if (error != 0)
 		return (error);
 	/* A directory stays the handler's; a name missing, or anything else the look-up answers, is the open's to answer. */
@@ -1509,44 +1586,316 @@ change_time(uint64_t sec, uint32_t nsec, unsigned int bit, unsigned int now_bit,
 }
 
 /*
+ * A setattr record's set as the tree's changes in *ch: 0, or EINVAL for a
+ * time the record cannot carry, which the caller answers first, as
+ * FreeBSD's getutimens refuses one before the file system's EROFS.
+ */
+static int
+changes_of(const erx_file_setattr_head_t *h, erx_tmp_changes_t *ch)
+{
+	int error = 0;
+
+	*ch = (erx_tmp_changes_t){ 0 };
+	if ((h->set.present & ERX_FILE_SETATTR_SET_MODE) != 0) {
+		ch->set |= ERX_TMP_SET_MODE;
+		ch->mode = h->set.mode;
+	}
+	if ((h->set.present & ERX_FILE_SETATTR_SET_UID) != 0) {
+		ch->set |= ERX_TMP_SET_UID;
+		ch->uid = h->set.uid;
+	}
+	if ((h->set.present & ERX_FILE_SETATTR_SET_GID) != 0) {
+		ch->set |= ERX_TMP_SET_GID;
+		ch->gid = h->set.gid;
+	}
+	if ((h->set.present & ERX_FILE_SETATTR_SET_SIZE) != 0) {
+		/* The decoder holds a size to off_max, INT64_MAX. */
+		ch->set |= ERX_TMP_SET_SIZE;
+		ch->size = (int64_t)h->set.size;
+	}
+	if ((h->set.present & ERX_FILE_SETATTR_SET_ATIME) != 0)
+		error = change_time(h->set.atime.e0, h->set.atime.e1, ERX_TMP_SET_ATIME, ERX_TMP_SET_ATIME_NOW, &ch->atime,
+		    &ch->set);
+	if (error == 0 && (h->set.present & ERX_FILE_SETATTR_SET_MTIME) != 0)
+		error = change_time(h->set.mtime.e0, h->set.mtime.e1, ERX_TMP_SET_MTIME, ERX_TMP_SET_MTIME_NOW, &ch->mtime,
+		    &ch->set);
+	return (error);
+}
+
+/*
  * An fchmod, an ftruncate or a futimens of a /tmp description d: the
  * record's set as the tree's changes, through description_setattr, which
  * answers EROFS for a description whose authority is not rw; the tree
  * refuses a size through a read-only open and an owner other than the
- * domain's user.  A time the record cannot carry is EINVAL first, as
- * FreeBSD's getutimens refuses one before the file system's EROFS.  0, an
- * errno, or SHORT.
+ * domain's user.  0, an errno, or SHORT.
  */
 static int
 setattr_open(erx_file_core_t *c, const description_t *d, const erx_file_record_t *r, int64_t now, uint32_t *lack)
 {
-	erx_tmp_changes_t changes = { 0 }, *ch = &changes;
 	erx_file_setattr_head_t h;
-	int error = 0;
+	erx_tmp_changes_t ch;
+	int error;
 
 	memcpy(&h, r->head, sizeof(h));
-	if ((h.set.present & ERX_FILE_SETATTR_SET_MODE) != 0)
-		*ch = (erx_tmp_changes_t){ .set = ERX_TMP_SET_MODE, .mode = h.set.mode };
-	if ((h.set.present & ERX_FILE_SETATTR_SET_UID) != 0) {
-		ch->set |= ERX_TMP_SET_UID;
-		ch->uid = h.set.uid;
+	if ((error = changes_of(&h, &ch)) != 0)
+		return (error);
+	return (description_setattr(c, d, &ch, now, lack));
+}
+
+/* ------------------------------------------------------------------------
+ * A program's calls by name
+ * --------------------------------------------------------------------- */
+
+/*
+ * The bytes of span i of r's tail, a path or a link's text, copied by the
+ * decoder: false for a span the record has not or did not copy.
+ */
+static bool
+span_text(const erx_file_record_t *r, size_t i, erx_ns_names_t *text)
+{
+	if (i >= r->tail.nspans || r->tail.copy == NULL || r->tail.span[i].copy == ERX_FILE_NOT_COPIED)
+		return (false);
+	*text = (erx_ns_names_t){ (const char *)r->tail.copy + r->tail.span[i].copy, r->tail.span[i].len };
+	return (true);
+}
+
+/*
+ * Resolves the path of span i of r, the path of a place of the kind
+ * place, from the image's working directory over its table for op under
+ * flags: 0 with the names it reached on /tmp's tree in *target, which
+ * lie in c->names until the next resolution, and the rights of the entry
+ * it resolved through in *rights; else as resolve answers.  A place that
+ * is no path from "/" or the working directory is ELSEWHERE: the core
+ * holds no place of the handler's opens.
+ */
+static int
+resolve_span(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, uint8_t place, size_t i,
+    enum erx_resolve_op op, unsigned int flags, erx_ns_names_t *target, erx_file_rights_t *rights, uint32_t *lack)
+{
+	erx_ns_names_t path;
+	size_t entry;
+	int error;
+
+	if (place != ERX_FILE_PLACE_CWD || !span_text(r, i, &path) || path.len == 0)
+		return (ELSEWHERE);
+	if ((error = resolve(c, im, path.text, path.len, op, flags, target, &entry, lack)) == 0)
+		*rights = im->ns->providers[entry].entry.rights;
+	return (error);
+}
+
+/*
+ * access(2)'s answer for a node of /tmp's tree with attributes attr, found
+ * through an entry with rights, as prim_file:erx_access/3 answers it for the
+ * tree's one owner: a write asked through an entry that takes no write is
+ * EROFS before any bit is read; an execution of anything but a directory
+ * needs an entry that allows it, rx, and an execute bit, as a start's
+ * image check does; then each of read, write and a directory's search
+ * needs the owner's bit, EACCES otherwise.  mode asks none of them for
+ * F_OK, which the look-up has answered.
+ */
+static int
+access_answer(uint32_t mode, erx_file_rights_t rights, const erx_tmp_attr_t *attr)
+{
+	const bool directory = attr->kind == ERX_TMP_DIRECTORY;
+	const uint32_t owner = ((mode & ERX_FILE_ACCESS_MODE_READ) != 0 ? S_IRUSR : 0) |
+	    ((mode & ERX_FILE_ACCESS_MODE_WRITE) != 0 ? S_IWUSR : 0) |
+	    ((mode & ERX_FILE_ACCESS_MODE_EXEC) != 0 && directory ? S_IXUSR : 0);
+
+	if ((mode & ERX_FILE_ACCESS_MODE_WRITE) != 0 && rights != ERX_FILE_RW)
+		return (EROFS);
+	if ((mode & ERX_FILE_ACCESS_MODE_EXEC) != 0 && !directory &&
+	    (rights != ERX_FILE_RX || (attr->mode & (S_IXUSR | S_IXGRP | S_IXOTH)) == 0))
+		return (EACCES);
+	return ((attr->mode & owner) == owner ? 0 : EACCES);
+}
+
+/*
+ * A rename of two paths, each from "/" or the working directory, resolved
+ * one after the other over the image's table as prim_file:erx_rename/4
+ * resolves them: the source for a delete, no link followed, and EROFS
+ * through an entry that takes no write before the destination is
+ * resolved; then the destination for a rename, a missing last name
+ * written with "/" allowed only for a directory, whose EISDIR is EINVAL
+ * as prim_file answers it.  Both lie on /tmp's one tree, so the rule of
+ * two entries on one tree holds: both rw, or EROFS
+ * (docs/design-file-requests.md, "The handler's places").  The source's
+ * last name is copied out of c->names before the second resolution
+ * reuses it.
+ */
+static int
+rename_paths(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, int64_t now, erx_tmp_reply_t *t,
+    uint32_t *lack)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
+	uint8_t name[ERX_NAME_MAX];
+	erx_file_rename_head_t h;
+	erx_file_rights_t rights;
+	erx_ns_names_t from, to;
+	erx_tmp_bytes_t last;
+	uint64_t dir;
+	bool directory;
+	int error;
+
+	memcpy(&h, r->head, sizeof(h));
+	if ((error = resolve_span(c, im, r, h.place.number, 0, ERX_RESOLVE_DELETE, 0, &from, &rights, lack)) != 0)
+		return (error);
+	if (rights != ERX_FILE_RW)
+		return (EROFS);
+	if (from.len == 0)
+		return (EBUSY);
+	if ((error = look_up(c, from.text, from.len, now, &q.u.node.ino, lack)) != 0 ||
+	    (error = tree_step(c, &q, now, t, lack)) != 0 ||
+	    (error = parent_of(c, from, now, &dir, &last, lack)) != 0)
+		return (error);
+	/* The tree's names are ERX_NAME_MAX bytes at most, as resolve.h states every plain name. */
+	_Static_assert(ERX_TMP_NAME_MAX <= ERX_NAME_MAX, "a tree's name fits the copy");
+	memcpy(name, last.p, last.len);
+	last.p = name;
+	directory = t->attr.kind == ERX_TMP_DIRECTORY;
+	error = resolve_span(c, im, r, h.to.number, 1, ERX_RESOLVE_RENAME, directory ? ERX_RESOLVE_WILLBEDIR : 0, &to,
+	    &rights, lack);
+	if (error != 0)
+		return (error == EISDIR && directory ? EINVAL : error);
+	return (names_rename(c, dir, last, to, rights, now, t, lack));
+}
+
+/*
+ * A link of two paths, each from "/" or the working directory, resolved
+ * one after the other as prim_file:make_link/2 resolves them: the existing
+ * path for a look-up, its last link followed only when the record asks
+ * (linkat's AT_SYMLINK_FOLLOW), and looked up before the new name is
+ * resolved, as kern_linkat does; then the new name for a create, no link
+ * followed, so a link at the new name is EEXIST and never made through.
+ * Both entries must be rw, as erx_core_file:make_link/2 holds them.
+ */
+static int
+link_paths(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, int64_t now, erx_tmp_reply_t *t,
+    uint32_t *lack)
+{
+	erx_file_rights_t from_rights, to_rights;
+	erx_file_link_head_t h;
+	erx_ns_names_t from, to;
+	uint64_t target;
+	int error;
+
+	memcpy(&h, r->head, sizeof(h));
+	if ((error = resolve_span(c, im, r, h.place.number, 0, ERX_RESOLVE_LOOKUP, link_flags(h.place.u.cwd.f1), &from,
+	    &from_rights, lack)) != 0 ||
+	    (error = look_up(c, from.text, from.len, now, &target, lack)) != 0 ||
+	    (error = resolve_span(c, im, r, h.to.number, 1, ERX_RESOLVE_CREATE, 0, &to, &to_rights, lack)) != 0)
+		return (error);
+	return (names_link(c, target, to, from_rights == ERX_FILE_RW ? to_rights : ERX_FILE_RO, now, t, lack));
+}
+
+/*
+ * A program's call by name of a path from "/" or the working directory,
+ * resolved over the image's table and performed on /tmp's tree in the step
+ * (docs/design-file-requests.md, "The handler's places"), each resolved as
+ * prim_file resolves the same call: mkdir for a create, a last "/"
+ * allowed; unlink and rmdir for a delete; symlink for a create, its text
+ * the record's; readlink for a look-up, no link followed, its text in slot
+ * and its length in *count; a setattr (chmod, truncate, utimensat) and
+ * access for a look-up that follows the last link as the record asks; and
+ * rename and link of two paths.  The node a call makes, its qid, and the
+ * node access read are in *t.  0, an errno, SHORT, or ELSEWHERE for a path
+ * that leaves the core's entries, and for a mkdir that holds the
+ * directory's open, which the handler makes as it makes every directory's.
+ */
+static int
+by_name(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, uint8_t *slot, int64_t now,
+    erx_tmp_reply_t *t, uint32_t *count, uint32_t *lack)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
+	union {
+		erx_file_mkdir_head_t		mkdir;
+		erx_file_unlink_head_t		unlink;
+		erx_file_symlink_head_t		symlink;
+		erx_file_readlink_head_t	readlink;
+		erx_file_setattr_head_t		setattr;
+		erx_file_access_head_t		access;
+	} h;
+	erx_file_rights_t rights;
+	erx_ns_names_t target, text;
+	erx_tmp_changes_t changes;
+	int error;
+
+	_Static_assert(sizeof(h) <= sizeof(r->head), "a head by name fits a record's");
+	memcpy(&h, r->head, sizeof(h));
+	switch (r->op->number) {
+	case ERX_FILE_OP_MKDIR:
+		if (h.mkdir.hold != 0)
+			return (ELSEWHERE);
+		if ((error = resolve_span(c, im, r, h.mkdir.place.number, 0, ERX_RESOLVE_CREATE, ERX_RESOLVE_WILLBEDIR,
+		    &target, &rights, lack)) != 0)
+			return (error);
+		/* The mode masked to ACCESSPERMS, 0777, as kern_mkdirat masks it and prim_file's erx_call_at/3 does. */
+		return (names_mkdir(c, target, h.mkdir.mode & 0777u, rights, now, t, lack));
+	case ERX_FILE_OP_UNLINK:
+		/*
+		 * Without AT_REMOVEDIR, a directory, the tree's EISDIR, and a last ".",
+		 * the resolver's EINVAL, are EPERM, as kern_funlinkat answers them and
+		 * prim_file's erx_call_at/3 does; the resolver's EISDIR for "/" stays.
+		 */
+		if ((error = resolve_span(c, im, r, h.unlink.place.number, 0, ERX_RESOLVE_DELETE, 0, &target, &rights,
+		    lack)) == 0) {
+			error = names_unlink(c, target, h.unlink.directory != 0 ? ERX_TMP_UNLINK_DIRECTORY :
+			    ERX_TMP_UNLINK_FILE, rights, now, t, lack);
+			if (h.unlink.directory == 0 && error == EISDIR)
+				error = EPERM;
+		}
+		return (h.unlink.directory == 0 && error == EINVAL ? EPERM : error);
+	case ERX_FILE_OP_SYMLINK:
+		if (!span_text(r, 1, &text))
+			return (ELSEWHERE);
+		if ((error = resolve_span(c, im, r, h.symlink.place.number, 0, ERX_RESOLVE_CREATE, 0, &target, &rights,
+		    lack)) != 0)
+			return (error);
+		return (names_symlink(c, target, (erx_tmp_bytes_t){ (const uint8_t *)text.text, text.len }, rights, now, t,
+		    lack));
+	case ERX_FILE_OP_READLINK:
+		if ((error = resolve_span(c, im, r, h.readlink.place.number, 0, ERX_RESOLVE_LOOKUP, 0, &target, &rights,
+		    lack)) != 0 ||
+		    (error = names_readlink(c, target, now, t, lack)) != 0)
+			return (error);
+		memcpy(slot, t->text.p, t->text.len);
+		*count = (uint32_t)t->text.len;
+		return (0);
+	case ERX_FILE_OP_SETATTR:
+		if ((error = changes_of(&h.setattr, &changes)) != 0 ||
+		    (error = resolve_span(c, im, r, h.setattr.place.number, 0, ERX_RESOLVE_LOOKUP,
+		    link_flags(h.setattr.place.u.cwd.f1), &target, &rights, lack)) != 0)
+			return (error);
+		return (names_setattr(c, target, &changes, rights, now, t, lack));
+	case ERX_FILE_OP_ACCESS:
+		if ((error = resolve_span(c, im, r, h.access.place.number, 0, ERX_RESOLVE_LOOKUP,
+		    link_flags(h.access.place.u.cwd.f1), &target, &rights, lack)) != 0 ||
+		    (error = look_up(c, target.text, target.len, now, &q.u.node.ino, lack)) != 0 ||
+		    (error = tree_step(c, &q, now, t, lack)) != 0)
+			return (error);
+		return (access_answer(h.access.mode, rights, &t->attr));
+	case ERX_FILE_OP_RENAME:
+		return (rename_paths(c, im, r, now, t, lack));
+	case ERX_FILE_OP_LINK:
+		return (link_paths(c, im, r, now, t, lack));
+	default:
+		return (ELSEWHERE);
 	}
-	if ((h.set.present & ERX_FILE_SETATTR_SET_GID) != 0) {
-		ch->set |= ERX_TMP_SET_GID;
-		ch->gid = h.set.gid;
-	}
-	if ((h.set.present & ERX_FILE_SETATTR_SET_SIZE) != 0) {
-		/* The decoder holds a size to off_max, INT64_MAX. */
-		ch->set |= ERX_TMP_SET_SIZE;
-		ch->size = (int64_t)h.set.size;
-	}
-	if ((h.set.present & ERX_FILE_SETATTR_SET_ATIME) != 0)
-		error = change_time(h.set.atime.e0, h.set.atime.e1, ERX_TMP_SET_ATIME, ERX_TMP_SET_ATIME_NOW, &ch->atime,
-		    &ch->set);
-	if (error == 0 && (h.set.present & ERX_FILE_SETATTR_SET_MTIME) != 0)
-		error = change_time(h.set.mtime.e0, h.set.mtime.e1, ERX_TMP_SET_MTIME, ERX_TMP_SET_MTIME_NOW, &ch->mtime,
-		    &ch->set);
-	return (error != 0 ? error : description_setattr(c, d, ch, now, lack));
+}
+
+_Static_assert(ERX_PATH_MAX <= ERX_PROG_DATA_SLOT_BYTES, "a readlink's text fits its slot");
+
+/* Writes a qid of the node q at offset of a's head, padding zero. */
+static void
+qid_set(erx_file_answer_t *a, size_t offset, const erx_tmp_qid_t *q)
+{
+	erx_file_mkdir_reply_t m;
+
+	_Static_assert(sizeof(m.qid) == sizeof(((erx_file_symlink_reply_t *)0)->qid), "one qid in the replies that make");
+	memset(&m, 0, sizeof(m));
+	m.qid.e0 = qid_type[q->kind];
+	m.qid.e1 = (uint32_t)q->version;
+	m.qid.e2 = q->ino;
+	memcpy((uint8_t *)a->head + offset, &m.qid, sizeof(m.qid));
 }
 
 /*
@@ -1593,22 +1942,50 @@ reply_set(erx_file_answer_t *a, size_t offset, const void *field, size_t len)
 	memcpy((uint8_t *)a->head + offset, field, len);
 }
 
-/* Whether r is a program's stat by path: a getattr whose place is a path. */
+/* Whether r, a getattr or a setattr, has a path for its place: from "/" or the working directory, or from an open. */
 static bool
 by_path(const erx_file_record_t *r)
 {
 	erx_file_getattr_head_t g;
+	erx_file_setattr_head_t s;
 
-	if (r->op->number != ERX_FILE_OP_GETATTR)
+	switch (r->op->number) {
+	case ERX_FILE_OP_GETATTR:
+		memcpy(&g, r->head, sizeof(g));
+		return (g.place.number == ERX_FILE_PLACE_CWD || (g.place.number == ERX_FILE_PLACE_AT && g.place.u.at.f1 != 0));
+	case ERX_FILE_OP_SETATTR:
+		memcpy(&s, r->head, sizeof(s));
+		return (s.place.number == ERX_FILE_PLACE_CWD || (s.place.number == ERX_FILE_PLACE_AT && s.place.u.at.f1 != 0));
+	default:
 		return (false);
-	memcpy(&g, r->head, sizeof(g));
-	return (g.place.number == ERX_FILE_PLACE_CWD || (g.place.number == ERX_FILE_PLACE_AT && g.place.u.at.f1 != 0));
+	}
+}
+
+/* Whether r is a program's call by name, which by_name answers. */
+static bool
+named_call(const erx_file_record_t *r)
+{
+	switch (r->op->number) {
+	case ERX_FILE_OP_MKDIR:
+	case ERX_FILE_OP_UNLINK:
+	case ERX_FILE_OP_RENAME:
+	case ERX_FILE_OP_LINK:
+	case ERX_FILE_OP_SYMLINK:
+	case ERX_FILE_OP_READLINK:
+	case ERX_FILE_OP_ACCESS:
+		return (true);
+	case ERX_FILE_OP_SETATTR:
+		return (by_path(r));
+	default:
+		return (false);
+	}
 }
 
 /*
- * The step's answer to a program's record, in a: a stat, an open and a chdir
- * by path resolved over the image's table, answered or elsewhere, a chdir's
- * working directory in slot; an fstat, a read, a
+ * The step's answer to a program's record, in a: a stat, an open, a chdir
+ * and each call by name (by_name) of a path resolved over the image's table,
+ * answered or elsewhere, a chdir's working directory and a readlink's text
+ * in slot; an fstat, a read, a
  * write, an lseek, an fsync, a setattr (fchmod, ftruncate, futimens) and a
  * close of an open of the image's table on /tmp's tree,
  * the bytes in slot, the record's data slot.  A number the image's table does
@@ -1631,16 +2008,18 @@ erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t
 	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
 	erx_tmp_reply_t t;
 	uint64_t dev = 0, open = 0, count = 0, at = 0;
-	uint32_t cwd_len = 0;
+	uint32_t text_len = 0;
 	int32_t status = 0;
 
 	*lack = 0;
-	if (by_path(r)) {
+	if (r->op->number == ERX_FILE_OP_GETATTR && by_path(r)) {
 		status = stat_path(c, &c->image[image], r, &t.attr, &dev, lack);
 	} else if (r->op->number == ERX_FILE_OP_OPEN) {
 		status = open_path(c, image, r, now, &open, lack);
 	} else if (r->op->number == ERX_FILE_OP_CHDIR) {
-		status = chdir_path(c, &c->image[image], r, slot, &cwd_len, lack);
+		status = chdir_path(c, &c->image[image], r, slot, &text_len, lack);
+	} else if (named_call(r)) {
+		status = by_name(c, &c->image[image], r, slot, now, &t, &text_len, lack);
 	} else if (named == 0) {
 		return (false);
 	} else if (o == NULL && named >> 32 == 0) {
@@ -1695,7 +2074,16 @@ erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t
 		reply_set(a, offsetof(erx_file_seek_reply_t, offset), &at, sizeof(at));
 		break;
 	case ERX_FILE_OP_CHDIR:
-		reply_set(a, offsetof(erx_file_chdir_reply_t, path), &cwd_len, sizeof(cwd_len));
+		reply_set(a, offsetof(erx_file_chdir_reply_t, path), &text_len, sizeof(text_len));
+		break;
+	case ERX_FILE_OP_READLINK:
+		reply_set(a, offsetof(erx_file_readlink_reply_t, target), &text_len, sizeof(text_len));
+		break;
+	case ERX_FILE_OP_MKDIR:
+		qid_set(a, offsetof(erx_file_mkdir_reply_t, qid), &t.qid);
+		break;
+	case ERX_FILE_OP_SYMLINK:
+		qid_set(a, offsetof(erx_file_symlink_reply_t, qid), &t.qid);
 		break;
 	default:
 		break;

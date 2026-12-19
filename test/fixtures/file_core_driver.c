@@ -2604,6 +2604,199 @@ test_cwd(void)
 }
 
 /*
+ * A program's call by name through the gate on image's slot 0, record
+ * number: head, len bytes, and its texts a and b, b NULL for a call of one,
+ * one after the other in the slot.  The gate's status.
+ */
+static int32_t
+by_name(world_t *wd, int image, const void *head, size_t len, const char *a, const char *b, uint32_t number)
+{
+	erx_file_answer_t ans;
+
+	memcpy(wd->area[image]->slots, a, strlen(a));
+	if (b != NULL)
+		memcpy(wd->area[image]->slots + strlen(a), b, strlen(b));
+	ans = gate_head(wd, image, head, len, number);
+	return (gate_status(&ans));
+}
+
+/* Starts head, every byte zero, for op, with its place a path from the working directory of len bytes. */
+#define	NAMED(head, which, len, follow)	do {				\
+	memset(&(head), 0, sizeof(head));					\
+	(head).op = (which);							\
+	(head).version = ERX_FILE_RECORD_VERSION;				\
+	(head).place.number = ERX_FILE_PLACE_CWD;				\
+	(head).place.u.cwd.f0 = (uint32_t)(len);				\
+	(head).place.u.cwd.f1 = (follow) ? ERX_FILE_LINK_FOLLOW : ERX_FILE_LINK_NOFOLLOW;	\
+} while (0)
+
+static int32_t
+name_mkdir(world_t *wd, int image, const char *path, uint32_t number)
+{
+	erx_file_mkdir_head_t h;
+
+	NAMED(h, ERX_FILE_OP_MKDIR, strlen(path), false);
+	h.mode = 0755;
+	return (by_name(wd, image, &h, sizeof(h), path, NULL, number));
+}
+
+static int32_t
+name_unlink(world_t *wd, int image, const char *path, bool directory, uint32_t number)
+{
+	erx_file_unlink_head_t h;
+
+	NAMED(h, ERX_FILE_OP_UNLINK, strlen(path), false);
+	h.directory = directory;
+	return (by_name(wd, image, &h, sizeof(h), path, NULL, number));
+}
+
+static int32_t
+name_symlink(world_t *wd, const char *path, const char *target, uint32_t number)
+{
+	erx_file_symlink_head_t h;
+
+	NAMED(h, ERX_FILE_OP_SYMLINK, strlen(path), false);
+	h.target = (uint32_t)strlen(target);
+	return (by_name(wd, 0, &h, sizeof(h), path, target, number));
+}
+
+/* rename (ERX_FILE_OP_RENAME) or link (ERX_FILE_OP_LINK, from's link followed when follow) of from to to. */
+static int32_t
+name_two(world_t *wd, int image, uint16_t op, const char *from, const char *to, bool follow, uint32_t number)
+{
+	erx_file_rename_head_t r;
+	erx_file_link_head_t l;
+
+	if (op == ERX_FILE_OP_RENAME) {
+		NAMED(r, op, strlen(from), false);
+		r.to.number = ERX_FILE_PLACE_CWD;
+		r.to.u.cwd.f0 = (uint32_t)strlen(to);
+		r.to.u.cwd.f1 = ERX_FILE_LINK_NOFOLLOW;
+		return (by_name(wd, image, &r, sizeof(r), from, to, number));
+	}
+	NAMED(l, op, strlen(from), follow);
+	l.to.number = ERX_FILE_PLACE_CWD;
+	l.to.u.cwd.f0 = (uint32_t)strlen(to);
+	l.to.u.cwd.f1 = ERX_FILE_LINK_NOFOLLOW;
+	return (by_name(wd, image, &l, sizeof(l), from, to, number));
+}
+
+static int32_t
+name_access(world_t *wd, int image, const char *path, uint32_t mode, uint32_t number)
+{
+	erx_file_access_head_t h;
+
+	NAMED(h, ERX_FILE_OP_ACCESS, strlen(path), true);
+	h.mode = mode;
+	return (by_name(wd, image, &h, sizeof(h), path, NULL, number));
+}
+
+static int32_t
+name_chmod(world_t *wd, int image, const char *path, uint32_t mode, uint32_t number)
+{
+	erx_file_setattr_head_t h;
+
+	NAMED(h, ERX_FILE_OP_SETATTR, strlen(path), true);
+	h.set.present = ERX_FILE_SETATTR_SET_MODE;
+	h.set.mode = mode;
+	return (by_name(wd, image, &h, sizeof(h), path, NULL, number));
+}
+
+/* A readlink's status; 0 only when its text, in the slot, is want. */
+static int32_t
+name_readlink(world_t *wd, const char *path, const char *want, uint32_t number)
+{
+	erx_file_readlink_head_t h;
+	erx_file_readlink_reply_t r;
+	erx_file_answer_t ans;
+
+	NAMED(h, ERX_FILE_OP_READLINK, strlen(path), false);
+	memcpy(wd->area[0]->slots, path, strlen(path));
+	ans = gate_head(wd, 0, &h, sizeof(h), number);
+	if (gate_status(&ans) != 0)
+		return (gate_status(&ans));
+	memcpy(&r, ans.head, sizeof(r));
+	CHECK(r.target == strlen(want) && memcmp(wd->area[0]->slots, want, r.target) == 0, "the readlink of %s", path);
+	return (0);
+}
+
+/*
+ * A program's calls by name (docs/design-file-requests.md, "The handler's
+ * places"), over a table that narrows /tmp's tree twice: /w, rw, and /r,
+ * read-only, both rooted at its directory sub.  Each call that lands wholly
+ * on the tree is answered in the step with FreeBSD's answer; a rename or a
+ * link whose either path is on the read-only entry is EROFS, whichever
+ * side; link names a symbolic link itself unless asked to follow it, and a
+ * new name that is a dangling link is EEXIST, never made through; ".."
+ * past /w's root leaves the entry for the empty root, so it reaches the
+ * handler, never the tree's parent of sub; and a call that leaves the
+ * core's entries goes elsewhere.
+ */
+static void
+test_names(void)
+{
+	static _Alignas(8) char mem[1 << 12];
+	const uint32_t rd = ERX_FILE_ACCESS_MODE_READ, wr = ERX_FILE_ACCESS_MODE_WRITE, ex = ERX_FILE_ACCESS_MODE_EXEC;
+	const uint16_t ren = ERX_FILE_OP_RENAME, lnk = ERX_FILE_OP_LINK;
+	char text[160];
+	erx_file_ns_t *ns;
+	uint32_t n = 0;
+	world_t wd;
+
+	tmp_world(&wd);
+	(void)snprintf(text, sizeof(text), "4 1 2 %llu 3 tmp 0  1 2 %llu 1 w 3 sub 1 1 %llu 1 r 3 sub 2 2 0 3 dev 0  ",
+	    (unsigned long long)TMP_DEV, (unsigned long long)TMP_DEV, (unsigned long long)TMP_DEV);
+	CHECK((ns = table_of(text, mem)) != NULL && erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "the table");
+	CHECK(name_mkdir(&wd, 0, "/tmp/sub", ++n) == 0 && stat_mode(&wd, "/w", true, ++n) == S_IFDIR, "the mkdir");
+	CHECK(name_mkdir(&wd, 0, "/w/d/", ++n) == 0 && name_mkdir(&wd, 0, "/w/d", ++n) == EEXIST, "a mkdir of a name made");
+	CHECK(name_mkdir(&wd, 0, "/r/e", ++n) == EROFS, "a mkdir through a read-only entry");
+	CHECK(gate_open(&wd, 0, "/w/f", ERX_FILE_ACCESS_WRITE, ERX_FILE_OPEN_CREATE, true, ++n) > 0, "the file");
+	/* symlink and readlink; link names the link itself. */
+	CHECK(name_symlink(&wd, "/w/l", "../x", ++n) == 0 && name_readlink(&wd, "/r/l", "../x", ++n) == 0,
+	    "the symlink read back");
+	CHECK(name_two(&wd, 0, lnk, "/w/l", "/tmp/h", false, ++n) == 0 && stat_mode(&wd, "/tmp/h", false, ++n) == S_IFLNK,
+	    "a link of a symlink followed it");
+	/* Followed, as AT_SYMLINK_FOLLOW asks, l's ../x leaves /w past its root, for the handler. */
+	CHECK(name_two(&wd, 0, lnk, "/w/l", "/tmp/h2", true, ++n) == ERX_FILE_STATUS_ELSEWHERE,
+	    "AT_SYMLINK_FOLLOW not followed");
+	CHECK(name_two(&wd, 0, lnk, "/w/f", "/w/l", false, ++n) == EEXIST && name_symlink(&wd, "/w/l", "y", ++n) == EEXIST &&
+	    stat_mode(&wd, "/tmp/x", false, ++n) == ENOENT, "a new name made through a dangling link");
+	/* Two entries of one tree: rw and rw is performed, either read-only is EROFS. */
+	CHECK(name_two(&wd, 0, ren, "/w/f", "/r/g", false, ++n) == EROFS && name_two(&wd, 0, ren, "/r/f", "/w/g", false,
+	    ++n) == EROFS, "a rename through a read-only entry");
+	CHECK(name_two(&wd, 0, lnk, "/r/f", "/w/k", false, ++n) == EROFS && name_two(&wd, 0, lnk, "/w/f", "/r/k", false,
+	    ++n) == EROFS, "a link through a read-only entry");
+	CHECK(name_two(&wd, 0, ren, "/tmp/sub/f", "/w/g", false, ++n) == 0 && stat_mode(&wd, "/r/g", true, ++n) == S_IFREG &&
+	    stat_mode(&wd, "/w/f", true, ++n) == ENOENT, "a rename between two rw entries of one tree");
+	CHECK(name_two(&wd, 0, ren, "/w/d", "/w/g/", false, ++n) == ENOTDIR, "a directory renamed onto a file");
+	/* access and chmod by the entry's rights. */
+	CHECK(name_access(&wd, 0, "/r/g", rd, ++n) == 0 && name_access(&wd, 0, "/r/g", wr, ++n) == EROFS &&
+	    name_access(&wd, 0, "/w/g", rd | wr, ++n) == 0 && name_access(&wd, 0, "/w/g", ex, ++n) == EACCES &&
+	    name_access(&wd, 0, "/w/d", ex, ++n) == 0 && name_access(&wd, 0, "/w/nope", 0, ++n) == ENOENT, "access");
+	CHECK(name_chmod(&wd, 0, "/r/g", 0600, ++n) == EROFS && name_chmod(&wd, 0, "/w/g", 0600, ++n) == 0 &&
+	    name_access(&wd, 0, "/w/d", ex, ++n) == 0, "chmod");
+	/* ".." past /w's root leaves the entry: the handler's, never sub's parent on the tree. */
+	CHECK(gate_open(&wd, 0, "/tmp/f", ERX_FILE_ACCESS_WRITE, ERX_FILE_OPEN_CREATE, true, ++n) > 0 &&
+	    name_unlink(&wd, 0, "/w/../f", false, ++n) == ERX_FILE_STATUS_ELSEWHERE &&
+	    name_mkdir(&wd, 0, "/w/../m", ++n) == ERX_FILE_STATUS_ELSEWHERE && stat_mode(&wd, "/tmp/f", true, ++n) == S_IFREG,
+	    "a name past an entry's root reached the tree");
+	CHECK(name_mkdir(&wd, 0, "/dev/m", ++n) == ERX_FILE_STATUS_ELSEWHERE && name_mkdir(&wd, 0, "/m", ++n) ==
+	    ERX_FILE_STATUS_ELSEWHERE && name_two(&wd, 0, ren, "/w/g", "/dev/g", false, ++n) == ERX_FILE_STATUS_ELSEWHERE,
+	    "a call off the core's entries answered");
+	/* unlink and rmdir. */
+	CHECK(name_unlink(&wd, 0, "/r/g", false, ++n) == EROFS && name_unlink(&wd, 0, "/w/d", false, ++n) == EPERM &&
+	    name_unlink(&wd, 0, "/w/g", true, ++n) == ENOTDIR, "an unlink refused");
+	CHECK(name_unlink(&wd, 0, "/", false, ++n) == EISDIR && name_unlink(&wd, 0, "/", true, ++n) == EISDIR,
+	    "an unlink or rmdir of / not EISDIR, as kern_funlinkat answers it");
+	CHECK(name_unlink(&wd, 0, "/w/g", false, ++n) == 0 && name_unlink(&wd, 0, "/w/d", true, ++n) == 0 &&
+	    name_unlink(&wd, 0, "/w/l", false, ++n) == 0 && name_unlink(&wd, 0, "/tmp/h", false, ++n) == 0 &&
+	    stat_mode(&wd, "/w/d", true, ++n) == ENOENT, "the unlinks");
+	tree_whole(&wd);
+	world_free(&wd);
+	printf("ok names\n");
+}
+
+/*
  * The runtime's own Erlang's steps on /tmp by names and on its opens
  * (erx_file_thread_erlang): mkdir, rename and readlink by names, and read,
  * write and readdir of an open, each through the one open table, each
@@ -2821,6 +3014,7 @@ main(int argc, char **argv)
 		{ "gate", test_gate },
 		{ "paths", test_paths },
 		{ "cwd", test_cwd },
+		{ "names", test_names },
 		{ "gateopen", test_gateopen },
 		{ "erlang", test_erlang },
 		{ "links", test_links },

@@ -299,6 +299,71 @@ gate_errno(int32_t status)
 	return (status > 0 ? -status : -EIO);
 }
 
+static void	setattr_path(erx_file_setattr_head_t *, const path_arg_t *, bool, uint32_t);
+static int	times_set(erx_file_setattr_head_t *, const struct timespec [2]);
+static int	gate_readlink(const path_arg_t *, char *, size_t, ssize_t *);
+
+/* Starts a record's head of op: every byte zero first, since the core refuses a head whose padding is not. */
+#define	HEAD_START(head, which)	do {					\
+	memset(&(head), 0, sizeof(head));					\
+	(head).op = (which);							\
+	(head).version = ERX_FILE_RECORD_VERSION;				\
+} while (0)
+
+/* Sets a head's place to a path from "/" or the working directory, len bytes, its last link followed when follow. */
+#define	PLACE_CWD(place, len, follow)	do {				\
+	(place).number = ERX_FILE_PLACE_CWD;					\
+	(place).u.cwd.f0 = (uint32_t)(len);					\
+	(place).u.cwd.f1 = (follow) ? ERX_FILE_LINK_FOLLOW : ERX_FILE_LINK_NOFOLLOW;	\
+} while (0)
+
+/*
+ * A call by name through the image's file gate first
+ * (docs/design-file-requests.md, "The handler's places"): head, len bytes,
+ * whose varying fields are the n texts, in their order, each text[i] of
+ * size[i] bytes and copied one after the other into the record's slot.
+ * 0 or a negative errno the core answered, or 1 when it answered
+ * elsewhere, and the caller sends the same call to the handler on the
+ * channel.  An answer's fields past its status, a made node's qid, are
+ * not read.
+ */
+static int
+gate_named(const void *head, size_t len, const char *const text[], const size_t size[], int n)
+{
+	union {
+		int32_t			status;
+		erx_file_mkdir_reply_t	mkdir;
+		erx_file_symlink_reply_t symlink;
+	} reply;
+	size_t at = 0;
+	uint32_t slot;
+	int status;
+
+	memset(&reply, 0, sizeof(reply));
+	slot = erx_prog_data_take();
+	for (int i = 0; i < n; i++) {
+		memcpy((uint8_t *)erx_prog_data_bytes(slot) + at, text[i], size[i]);
+		at += size[i];
+	}
+	status = erx_prog_data_call(slot, head, len, &reply, sizeof(reply));
+	erx_prog_data_give(slot);
+	if (status != 0)
+		return (status);
+	if (reply.status == ERX_FILE_STATUS_ELSEWHERE)
+		return (1);
+	return (reply.status != 0 ? gate_errno(reply.status) : 0);
+}
+
+/* Two paths of at most ERX_PROG_PATH_MAX bytes, or a path and a link's text, fill no more than a slot. */
+_Static_assert(2 * (size_t)ERX_PROG_PATH_MAX <= ERX_PROG_DATA_SLOT_BYTES, "two texts fit a slot");
+
+/* gate_named of a call with one path, p's, from "/" or the working directory. */
+static int
+gate_path(const void *head, size_t len, const path_arg_t *p)
+{
+	return (gate_named(head, len, (const char *const[]){ p->path }, (const size_t[]){ p->len }, 1));
+}
+
 /*
  * An open of a path from "/" or the working directory through the image's
  * file gate first (docs/design-file-requests.md, "The handler's places"): 0 and the core's
@@ -1050,9 +1115,21 @@ erx_prog_file_mkdirat(int dirfd, const char *path, mode_t mode)
 
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
+	mode &= ~(mode_t)erx_prog_self()->umask & 07777;
+	if (p.dir == NULL) {
+		erx_file_mkdir_head_t head;
+
+		HEAD_START(head, ERX_FILE_OP_MKDIR);
+		PLACE_CWD(head.place, p.len, false);
+		head.mode = (uint32_t)mode;
+		if ((status = gate_path(&head, sizeof(head), &p)) != 1) {
+			path_put(&p);
+			return (status);
+		}
+	}
 	value_start(&w, value, 5, "file", "mkdir");
 	put_path(&w, &p);
-	erx_etf_put_integer(&w, mode & ~(mode_t)erx_prog_self()->umask & 07777);
+	erx_etf_put_integer(&w, mode);
 	if ((status = path_request(ERX_PROG_REQUEST_FILE_MKDIR, &w, value, &reply, &p)) != 0)
 		return (status);
 	return (done(&reply.u.file_mkdir));
@@ -1071,6 +1148,17 @@ erx_prog_file_unlinkat(int dirfd, const char *path, int flags)
 		return (-EINVAL);
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
+	if (p.dir == NULL) {
+		erx_file_unlink_head_t head;
+
+		HEAD_START(head, ERX_FILE_OP_UNLINK);
+		PLACE_CWD(head.place, p.len, false);
+		head.directory = (flags & AT_REMOVEDIR) != 0;
+		if ((status = gate_path(&head, sizeof(head), &p)) != 1) {
+			path_put(&p);
+			return (status);
+		}
+	}
 	value_start(&w, value, 5, "file", "unlinkat");
 	put_path(&w, &p);
 	erx_etf_put_integer(&w, (flags & AT_REMOVEDIR) != 0 ? ERX_P9_AT_REMOVEDIR : 0);
@@ -1095,6 +1183,20 @@ erx_prog_file_renameat(int fromfd, const char *from, int tofd, const char *to, u
 	if ((status = path_take(tofd, to, &t)) != 0) {
 		path_put(&f);
 		return (status);
+	}
+	if (f.dir == NULL && t.dir == NULL) {
+		erx_file_rename_head_t head;
+
+		HEAD_START(head, ERX_FILE_OP_RENAME);
+		PLACE_CWD(head.place, f.len, false);
+		PLACE_CWD(head.to, t.len, false);
+		status = gate_named(&head, sizeof(head), (const char *const[]){ f.path, t.path },
+		    (const size_t[]){ f.len, t.len }, 2);
+		if (status != 1) {
+			path_put(&t);
+			path_put(&f);
+			return (status);
+		}
 	}
 	value_start(&w, value, 6, "file", "renameat");
 	put_path(&w, &f);
@@ -1178,6 +1280,19 @@ erx_prog_file_faccessat(int dirfd, const char *path, int amode, int flags)
 		return (-EINVAL);
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
+	if (p.dir == NULL) {
+		erx_file_access_head_t head;
+
+		/* The domain's one user owns every file, so AT_EACCESS asks as the real user does. */
+		HEAD_START(head, ERX_FILE_OP_ACCESS);
+		PLACE_CWD(head.place, p.len, (flags & AT_SYMLINK_NOFOLLOW) == 0);
+		head.mode = ((amode & R_OK) != 0 ? ERX_FILE_ACCESS_MODE_READ : 0) |
+		    ((amode & W_OK) != 0 ? ERX_FILE_ACCESS_MODE_WRITE : 0) | ((amode & X_OK) != 0 ? ERX_FILE_ACCESS_MODE_EXEC : 0);
+		if ((status = gate_path(&head, sizeof(head), &p)) != 1) {
+			path_put(&p);
+			return (status);
+		}
+	}
 	value_start(&w, value, 6, "file", "access");
 	put_path(&w, &p);
 	erx_etf_put_integer(&w, amode);
@@ -1200,6 +1315,16 @@ erx_prog_file_fchmodat(int dirfd, const char *path, mode_t mode, int flags)
 		return (-EINVAL);
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
+	if (p.dir == NULL) {
+		erx_file_setattr_head_t head;
+
+		setattr_path(&head, &p, (flags & AT_SYMLINK_NOFOLLOW) == 0, ERX_FILE_SETATTR_SET_MODE);
+		head.set.mode = mode & 07777;
+		if ((status = gate_path(&head, sizeof(head), &p)) != 1) {
+			path_put(&p);
+			return (status);
+		}
+	}
 	value_start(&w, value, 6, "file", "chmod");
 	put_path(&w, &p);
 	erx_etf_put_integer(&w, mode & 07777);
@@ -1262,6 +1387,17 @@ erx_prog_file_utimensat(int dirfd, const char *path, const struct timespec times
 		return (erx_prog_fd_futimens(dirfd, times));
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
+	if (p.dir == NULL) {
+		erx_file_setattr_head_t head;
+
+		setattr_path(&head, &p, (flags & AT_SYMLINK_NOFOLLOW) == 0, 0);
+		if ((status = times_set(&head, times)) == 0)
+			status = gate_path(&head, sizeof(head), &p);
+		if (status != 1) {
+			path_put(&p);
+			return (status);
+		}
+	}
 	value_start(&w, value, 7, "file", "utimens");
 	put_path(&w, &p);
 	put_time(&w, times, 0);
@@ -1285,6 +1421,16 @@ erx_prog_file_truncate(const char *path, off_t length)
 		return (-EINVAL);
 	if ((status = path_take(AT_FDCWD, path, &p)) != 0)
 		return (status);
+	{
+		erx_file_setattr_head_t head;
+
+		setattr_path(&head, &p, true, ERX_FILE_SETATTR_SET_SIZE);
+		head.set.size = (uint64_t)length;
+		if ((status = gate_path(&head, sizeof(head), &p)) != 1) {
+			path_put(&p);
+			return (status);
+		}
+	}
 	value_start(&w, value, 5, "file", "truncate");
 	put_path(&w, &p);
 	erx_etf_put_integer(&w, (int64_t)length);
@@ -1317,6 +1463,111 @@ link_reply(const erx_prog_reply_t *reply, void *arg)
 	c->result = (ssize_t)n;
 }
 
+/*
+ * A readlink of p, from "/" or the working directory, through the gate
+ * first: 0 with at most size bytes of the link's text, which the answer
+ * leaves in the record's slot, copied into buf and their count in *got; a
+ * negative errno the core answered; or 1 when it answered elsewhere.  The
+ * count has its own place, since a text of 1 byte is no elsewhere.
+ */
+static int
+gate_readlink(const path_arg_t *p, char *buf, size_t size, ssize_t *got)
+{
+	erx_file_readlink_reply_t reply = { 0 };
+	erx_file_readlink_head_t head;
+	uint32_t slot;
+	size_t n = 0;
+	int status;
+
+	HEAD_START(head, ERX_FILE_OP_READLINK);
+	PLACE_CWD(head.place, p->len, false);
+	slot = erx_prog_data_take();
+	memcpy(erx_prog_data_bytes(slot), p->path, p->len);
+	status = erx_prog_data_call(slot, &head, sizeof(head), &reply, sizeof(reply));
+	if (status == 0 && reply.status == 0) {
+		/* The core's text is ERX_PATH_MAX bytes at most, within the slot. */
+		if (reply.target <= ERX_PROG_DATA_SLOT_BYTES) {
+			n = reply.target < size ? reply.target : size;
+			memcpy(buf, erx_prog_data_bytes(slot), n);
+			*got = (ssize_t)n;
+		} else {
+			status = -EIO;
+		}
+	}
+	erx_prog_data_give(slot);
+	if (status != 0)
+		return (status);
+	if (reply.status == ERX_FILE_STATUS_ELSEWHERE)
+		return (1);
+	return (reply.status != 0 ? gate_errno(reply.status) : 0);
+}
+
+/*
+ * symlink of a new name path from dirfd holding target: through the gate
+ * first.  The handler has no request for it, so a name the core answers
+ * elsewhere, and one from a directory open, are ENOSYS, as an *at call the
+ * table does not offer answers.
+ */
+int
+erx_prog_file_symlinkat(const char *target, int dirfd, const char *path)
+{
+	erx_file_symlink_head_t head;
+	path_arg_t p;
+	size_t len;
+	int status;
+
+	if (target == NULL)
+		return (-EFAULT);
+	if ((len = strnlen(target, (size_t)ERX_P9_SYMLINK_MAX + 1)) > ERX_P9_SYMLINK_MAX)
+		return (-ENAMETOOLONG);
+	if ((status = path_take(dirfd, path, &p)) != 0)
+		return (status);
+	status = 1;
+	if (p.dir == NULL) {
+		HEAD_START(head, ERX_FILE_OP_SYMLINK);
+		PLACE_CWD(head.place, p.len, false);
+		head.target = (uint32_t)len;
+		status = gate_named(&head, sizeof(head), (const char *const[]){ p.path, target },
+		    (const size_t[]){ p.len, len }, 2);
+	}
+	path_put(&p);
+	return (status == 1 ? -ENOSYS : status);
+}
+
+/*
+ * link of from, from fromfd, at the new name to, from tofd: through the
+ * gate first, from's last link followed only with AT_SYMLINK_FOLLOW.  As
+ * symlink, a call the core answers elsewhere, and one from a directory
+ * open, are ENOSYS.
+ */
+int
+erx_prog_file_linkat(int fromfd, const char *from, int tofd, const char *to, int flags)
+{
+	erx_file_link_head_t head;
+	path_arg_t f, t;
+	int status;
+
+	if ((flags & ~AT_SYMLINK_FOLLOW) != 0)
+		return (-EINVAL);
+	if ((status = path_take(fromfd, from, &f)) != 0)
+		return (status);
+	if ((status = path_take(tofd, to, &t)) != 0) {
+		path_put(&f);
+		return (status);
+	}
+	status = 1;
+	if (f.dir == NULL && t.dir == NULL) {
+		HEAD_START(head, ERX_FILE_OP_LINK);
+		PLACE_CWD(head.place, f.len, (flags & AT_SYMLINK_FOLLOW) != 0);
+		PLACE_CWD(head.to, t.len, false);
+		status = gate_named(&head, sizeof(head), (const char *const[]){ f.path, t.path },
+		    (const size_t[]){ f.len, t.len }, 2);
+	}
+	path_put(&t);
+	path_put(&f);
+	return (status == 1 ? -ENOSYS : status);
+}
+
 ssize_t
 erx_prog_file_readlinkat(int dirfd, const char *path, char *buf, size_t size)
 {
@@ -1329,6 +1580,10 @@ erx_prog_file_readlinkat(int dirfd, const char *path, char *buf, size_t size)
 
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
+	if (p.dir == NULL && (status = gate_readlink(&p, buf, size, &copy.result)) != 1) {
+		path_put(&p);
+		return (status != 0 ? status : copy.result);
+	}
 	value_start(&w, value, 4, "file", "readlink");
 	put_path(&w, &p);
 	if (!erx_etf_writer_done(&w, &len))
@@ -1525,6 +1780,15 @@ setattr_start(erx_file_setattr_head_t *head, uint64_t open, uint32_t present)
 	head->set.present = present;
 }
 
+/* Starts a setattr record of p, a path from "/" or the working directory, its last link followed when follow. */
+static void
+setattr_path(erx_file_setattr_head_t *head, const path_arg_t *p, bool follow, uint32_t present)
+{
+	HEAD_START(*head, ERX_FILE_OP_SETATTR);
+	PLACE_CWD(head->place, p->len, follow);
+	head->set.present = present;
+}
+
 static int
 gate_setattr(const erx_file_setattr_head_t *head)
 {
@@ -1532,23 +1796,22 @@ gate_setattr(const erx_file_setattr_head_t *head)
 }
 
 /*
- * futimens of an open of the core: each time not UTIME_OMIT as the record
- * sets one, {0, now} for UTIME_NOW and for NULL times, which
- * erx_prog_file_times_asked checked.  A time before the epoch is EINVAL, as
- * on a handler's open: a file's server keeps unsigned seconds, and so does
- * the record (docs/design-programs.md, "Users and files").
+ * Sets a setattr record's times: each not UTIME_OMIT as the record sets
+ * one, {0, now} for UTIME_NOW and for NULL times, which
+ * erx_prog_file_times_asked checked.  0, or -EINVAL for a time before the
+ * epoch, as on a handler's open: a file's server keeps unsigned seconds,
+ * and so does the record (docs/design-programs.md, "Users and files").
  */
 static int
-gate_futimens(uint64_t open, const struct timespec times[2])
+times_set(erx_file_setattr_head_t *head, const struct timespec times[2])
 {
-	erx_file_setattr_head_t head;
 	uint64_t sec[2] = { 0, 0 };
-	uint32_t nsec[2] = { 0, 0 }, present = 0;
+	uint32_t nsec[2] = { 0, 0 };
 
 	for (int i = 0; i < 2; i++) {
 		if (times != NULL && times[i].tv_nsec == UTIME_OMIT)
 			continue;
-		present |= i == 0 ? ERX_FILE_SETATTR_SET_ATIME : ERX_FILE_SETATTR_SET_MTIME;
+		head->set.present |= i == 0 ? ERX_FILE_SETATTR_SET_ATIME : ERX_FILE_SETATTR_SET_MTIME;
 		if (times == NULL || times[i].tv_nsec == UTIME_NOW) {
 			nsec[i] = ERX_FILE_SET_NSEC_NOW;
 			continue;
@@ -1558,11 +1821,23 @@ gate_futimens(uint64_t open, const struct timespec times[2])
 		sec[i] = (uint64_t)times[i].tv_sec;
 		nsec[i] = (uint32_t)times[i].tv_nsec;
 	}
-	setattr_start(&head, open, present);
-	head.set.atime.e0 = sec[0];
-	head.set.atime.e1 = nsec[0];
-	head.set.mtime.e0 = sec[1];
-	head.set.mtime.e1 = nsec[1];
+	head->set.atime.e0 = sec[0];
+	head->set.atime.e1 = nsec[0];
+	head->set.mtime.e0 = sec[1];
+	head->set.mtime.e1 = nsec[1];
+	return (0);
+}
+
+/* futimens of an open of the core: its times as times_set sets them. */
+static int
+gate_futimens(uint64_t open, const struct timespec times[2])
+{
+	erx_file_setattr_head_t head;
+	int status;
+
+	setattr_start(&head, open, 0);
+	if ((status = times_set(&head, times)) != 0)
+		return (status);
 	return (gate_setattr(&head));
 }
 

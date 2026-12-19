@@ -252,6 +252,8 @@ int	erx_prog_file_fchown(erx_prog_file_t *file, uid_t uid, gid_t gid);
  * anything is sent.
  */
 ssize_t	erx_prog_file_readlinkat(int dirfd, const char *path, char *buf, size_t size);
+int	erx_prog_file_symlinkat(const char *target, int dirfd, const char *path);
+int	erx_prog_file_linkat(int fromfd, const char *from, int tofd, const char *to, int flags);
 
 /*
  * The working directory (docs/design-files.md, "Native clients: `liberx`'s file client").  chdir
