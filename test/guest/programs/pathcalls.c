@@ -24,7 +24,10 @@
  * 31 to 34 check chdir and getcwd as kern_chdir and kern___getcwd answer
  * them: getcwd answers the directory chdir reached, a relative path then
  * resolves from it, ".." leads back, a file is ENOTDIR, a missing name
- * ENOENT and a buffer too short ERANGE.  Steps 35 to 37 check utimensat,
+ * ENOENT and a buffer too short ERANGE.  Step 38 checks that the core keeps
+ * the working directory (docs/design-file-requests.md, "The working
+ * directory has one keeper, the core"): a relative open that creates,
+ * after a chdir, makes its file in the directory chdir reached.  Steps 35 to 37 check utimensat,
  * utimes and futimens as kern_utimensat answers them, setting each time
  * named and leaving an omitted one, and chown, lchown and fchown, which
  * succeed only when they change nothing and answer EPERM otherwise
@@ -132,7 +135,7 @@ attribute_steps(const char *file, const char *dir, const char *missing)
 }
 
 /*
- * Steps 31 to 34 from top, a directory holding the directory e and the file
+ * Steps 31 to 34 and 38 from top, a directory holding the directory e and the file
  * file, and missing, a name that does not exist: 0 when each agrees, or the
  * number of the first that does not.  It ends back at /.
  */
@@ -141,6 +144,7 @@ cwd_steps(const char *top, const char *file, const char *missing)
 {
 	char cwd[300], want[300];
 	struct stat st;
+	int fd;
 
 	if (chdir(top) != 0 || getcwd(cwd, sizeof(cwd)) == NULL || strcmp(cwd, top) != 0)
 		return (31);
@@ -148,6 +152,10 @@ cwd_steps(const char *top, const char *file, const char *missing)
 	    snprintf(want, sizeof(want), "%s/e", top) >= (int)sizeof(want) ||
 	    getcwd(cwd, sizeof(cwd)) == NULL || strcmp(cwd, want) != 0)
 		return (32);
+	if ((fd = open("k", O_WRONLY | O_CREAT | O_EXCL, 0644)) == -1 || close(fd) != 0 ||
+	    snprintf(want, sizeof(want), "%s/e/k", top) >= (int)sizeof(want) || stat(want, &st) != 0 ||
+	    !S_ISREG(st.st_mode) || unlink(want) != 0)
+		return (38);
 	if (chdir("..") != 0 || getcwd(cwd, sizeof(cwd)) == NULL || strcmp(cwd, top) != 0 ||
 	    !failed_with(getcwd(cwd, strlen(top)) == NULL ? -1 : 0, ERANGE))
 		return (33);

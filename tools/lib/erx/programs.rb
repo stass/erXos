@@ -100,9 +100,9 @@ module Erx
 #   copy names absolute paths in /tmp, which the file core answers through the gate, so
 #   the opens, the reads, the writes, the fstats and the closes reach the session's Erlang
 #   0 times (docs/design-file-requests.md, "Counting tests"). The second names the same
-#   files relative to its working directory, /tmp, whose opens the program's handler
-#   resolves and hands to the core as the program's own (docs/design-file-requests.md,
-#   "The handler's places"), so its reads and writes too reach the handler 0 times.
+#   files relative to its working directory, /tmp, which the core keeps, so those opens
+#   too go through the gate and the copy reaches the handler with no file request
+#   (docs/design-file-requests.md, "The working directory has one keeper, the core").
 # * tmppool runs tmppool three times over /tmp/pool: see the case.
 # * pathcalls runs test/guest/programs/pathcalls.c over the session's /tmp: its mkdir,
 #   stat, lstat, rename, unlink, rmdir, remove, access, chmod and truncate are path
@@ -582,7 +582,7 @@ Case.new(name: 'mapfile', seconds: 120, answer: '{mapfile,{exited,0}}', expressi
      {mapfile, Status}
    end)().
 ERLANG
-Case.new(name: 'stdio', seconds: 120, answer: '{stdio,{exited,0},same,0,{exited,0},same,{0,0}}', expression: line(<<~ERLANG)),
+Case.new(name: 'stdio', seconds: 120, answer: '{stdio,{exited,0},same,0,{exited,0},same,0}', expression: line(<<~ERLANG)),
   (fun() ->
      Bytes = binary:copy(<<"0123456789abcdef">>, 49152),
      {module, _} = code:ensure_loaded(erx_prog_handler_core),
@@ -613,8 +613,7 @@ Case.new(name: 'stdio', seconds: 120, answer: '{stdio,{exited,0},same,0,{exited,
             end,
      {AbsStatus, AbsSame, Absolute} = Copy([<<"fileio">>, <<"/tmp/stdio.from">>, <<"/tmp/stdio.to">>], <<"/">>),
      {RelStatus, RelSame, Relative} = Copy([<<"fileio">>, <<"stdio.from">>, <<"stdio.to">>], <<"/tmp">>),
-     Of = fun(Kind) -> length([K || K <- Relative, K =:= Kind]) end,
-     {stdio, AbsStatus, AbsSame, length(Absolute), RelStatus, RelSame, {Of(read), Of(write)}}
+     {stdio, AbsStatus, AbsSame, length(Absolute), RelStatus, RelSame, length(Relative)}
    end)().
 ERLANG
 # The file core's pool (docs/design-file-requests.md, "Descriptions"): tmppool a and b each
@@ -661,7 +660,7 @@ Case.new(name: 'spawn', seconds: 120, answer: '{spawn,{exited,0}}', expression: 
 ERLANG
 Case.new(name: 'pathcalls', seconds: 120, answer: '{pathcalls,{exited,0}}', expression: line(<<~ERLANG)),
   (fun() ->
-     {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('pathcalls', argv: '[<<"pathcalls">>, <<"/tmp/pathcalls">>]')}),
+     {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('pathcalls', argv: '[<<"pathcalls">>, <<"/tmp/pathcalls">>]', cwd: '<<"/tmp">>')}),
      Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
      {pathcalls, Status}
    end)().
