@@ -41,9 +41,10 @@
  * What liberx keeps of the program's start: the values of the
  * ERX_ARCH_START_ARGS argument registers its first thread starts with, by
  * program_arg index (exec's is 0 unless erx_exec loaded the program), and, once
- * main is called, the startup message's process ids, user id, signal state, file
- * mode creation mask and data area; its working directory is the file
- * client's (file.h).  rings counts the
+ * main is called, the startup message's process ids, user id, signal state and
+ * data area; its working directory is the file client's (file.h).  umask is
+ * the program's current file mode creation mask: the startup message's, then
+ * the last that erx_prog_umask, its one writer, set.  rings counts the
  * deliveries the executor took that carried the channel's fixed label,
  * ERX_PROG_CHANNEL_LABEL; strays counts those that carried neither it nor
  * a pipe end's label.
@@ -54,7 +55,7 @@ typedef struct erx_prog_self {
 	uint32_t		 ppid;
 	uint32_t		 pgid;
 	bool			 spawn;
-	uint16_t		 umask;
+	_Atomic uint16_t	 umask;
 	uint32_t		 uid;		/* the session principal's number: every user and group id */
 	erx_prog_sigset_t	 sigmask;
 	erx_prog_sigset_t	 sigignore;
@@ -79,7 +80,13 @@ void	erx_prog_enter(const uint64_t regs[ERX_ARCH_START_ARGS]);
 erx_exec_range_t erx_prog_image(void);
 /* What musl's start calls: the start-up above, then main's return. */
 int	liberx_program_main(int argc, char **argv, char **envp);
-/* The program's start, as main sees it; rings and strays move while the executor runs. */
+/* The program's start, as main sees it; rings and strays move while the executor runs, umask as umask(2) sets it. */
 const erx_prog_self_t *erx_prog_self(void);
+/*
+ * umask(2): makes mask's permission bits the program's file mode creation
+ * mask, the one its opens, mkdir and spawns read, and answers the mask it
+ * replaces.
+ */
+uint16_t erx_prog_umask(uint32_t mask);
 
 #endif /* !LIBERX_PROGRAM_PROGRAM_H */

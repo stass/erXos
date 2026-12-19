@@ -10,4 +10,5 @@ item(id: :programs_umask_unanswered, title: "programs, umask answers ENOSYS", se
     """).
   see(target: "docs/design-programs.md#the-startup-message").
   tag(name: :bug).
+  closed(as: :done, note: "umask sets the program's own mask in erx_prog_self_t, the one its opens, mkdir and spawns read, masked to 0777, and answers the one it replaces (erx_prog_umask, liberx/program/program.c); the programs suite's pathcalls case starts with umask 077 and checks that umask(07022) answers 077 and the next 022, and that a file and a directory made after get their modes less 022 (step 44, steps 4 and 7)").
 }

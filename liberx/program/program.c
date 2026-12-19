@@ -106,6 +106,12 @@ erx_prog_self(void)
 	return (&self);
 }
 
+uint16_t
+erx_prog_umask(uint32_t mask)
+{
+	return (atomic_exchange_explicit(&self.umask, (uint16_t)(mask & 0777), memory_order_relaxed));
+}
+
 /*
  * Maps the channel's two sides, the program's own read-write and the session's read-only,
  * and readies the inbound lane's reader and the outbound lane's send (channel.h) over

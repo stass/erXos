@@ -3935,7 +3935,11 @@ define it.
   only a port that expects users or groups a directory service supplies
   through `nscd`, which here are unknown. `open` and
   `mkdir` send the mode they create with, less the `umask`, in 9P2000.L's
-  `lcreate` and `mkdir`; `chmod` changes the mode a server records, with
+  `lcreate` and `mkdir`. `umask` sets the program's own mask, which its
+  spawns hand on, and keeps only the permission bits, where FreeBSD keeps
+  the set-id and sticky bits too: erXos gives those bits no meaning, so
+  the mask fits the startup message's nine bits, and a program that sets
+  them in its mask reads them back cleared. `chmod` changes the mode a server records, with
   `setattr`, and every tree enforces the owner's triplet of that mode
   for every holder alike; `chown` fails with `EPERM` unless it changes
   nothing: `liberx` answers `chown`, `lchown`, `fchownat` and `fchown`

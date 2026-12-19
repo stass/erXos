@@ -17,7 +17,8 @@
  * console. rt_sigaction is answered from the program's dispositions and kill through its
  * channel (liberx/program/signal.h), wait4 and waitid from its child table
  * (liberx/program/wait.h), and getpid, getppid and the user and group ids (getuid, geteuid,
- * getgid, getegid: the session principal's number) from its startup message.
+ * getgid, getegid: the session principal's number) from its startup message; umask sets
+ * and answers the program's own mask (liberx/program/program.h).
  */
 
 #include <errno.h>
@@ -233,6 +234,9 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 	case SYS_getgid:
 	case SYS_getegid:
 		*result = erx_prog_self()->uid;
+		return (true);
+	case SYS_umask:
+		*result = erx_prog_umask((uint32_t)args[0]);
 		return (true);
 	case SYS_kill:
 		*result = erx_prog_kill((int)args[0], (int)args[1]);

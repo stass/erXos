@@ -127,8 +127,10 @@ module Erx
 #   status 1 rather than faulting, the first member keeps only the byte before the
 #   overflowing pair, and the second archive's members are not extracted.
 # * tmppool runs tmppool three times over /tmp/pool: see the case.
-# * pathcalls runs test/guest/programs/pathcalls.c over the session's /tmp: its mkdir,
-#   stat, lstat, rename, unlink, rmdir, remove, access, chmod and truncate are path
+# * pathcalls runs test/guest/programs/pathcalls.c over the session's /tmp, started with
+#   umask 077: umask answers 077 and then the mask it set, its permission bits alone, so
+#   its mkdir and open create under 022; its mkdir, stat, lstat, rename, unlink, rmdir,
+#   remove, access, chmod and truncate are path
 #   requests the handler resolves over the program's namespace, and its fsync, fdatasync,
 #   ftruncate and fchmod requests on an open, each answered as FreeBSD answers it, and it
 #   ends with 0.
@@ -826,7 +828,7 @@ Case.new(name: 'spawn', seconds: 120, answer: '{spawn,{exited,0}}', expression: 
 ERLANG
 Case.new(name: 'pathcalls', seconds: 120, answer: '{pathcalls,{exited,0}}', expression: line(<<~ERLANG)),
   (fun() ->
-     {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('pathcalls', argv: '[<<"pathcalls">>, <<"/tmp/pathcalls">>]', cwd: '<<"/tmp">>')}),
+     {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('pathcalls', argv: '[<<"pathcalls">>, <<"/tmp/pathcalls">>]', cwd: '<<"/tmp">>', umask: '8#077')}),
      Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
      {pathcalls, Status}
    end)().

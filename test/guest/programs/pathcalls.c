@@ -9,7 +9,10 @@
  * remove each reach the handler as one path request, resolved over the
  * program's namespace.  argv[1] names a directory to make, which the
  * namespace must let the program create.  Each step checks the answer
- * FreeBSD gives: mkdir's mode masked to ACCESSPERMS less the umask, EEXIST
+ * FreeBSD gives, but for step 44: umask answers the mask it replaces, the
+ * startup message's first, and keeps only the permission bits
+ * (docs/design-programs.md, "Users and files").  Then mkdir's mode
+ * masked to ACCESSPERMS less the umask, open's less the umask, EEXIST
  * for a name that exists, ENOTEMPTY for a rename onto a full directory,
  * EPERM for unlink of a directory and of a last ".", EISDIR for unlink and
  * rmdir of "/", ENOTDIR for rmdir of a file and EINVAL for rmdir of a last
@@ -77,7 +80,7 @@ made_file(const char *path)
 {
 	int fd;
 
-	if ((fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644)) == -1)
+	if ((fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666)) == -1)
 		return (0);
 	if (write(fd, "abc", 3) != 3)
 		return (0);
@@ -246,14 +249,21 @@ main(int argc, char **argv)
 
 	if (argc != 2 && argc != 3)
 		return (1);
-	/* The mode step's answer assumes this mask. */
-	umask(022);
-	if (argc == 3)
+	if (argc == 3) {
+		umask(022);
 		return (name_steps(argv[1]));
+	}
+	/*
+	 * The program starts with its startup message's mask, 077 (programs.rb's
+	 * case); umask sets the program's own, its permission bits alone, which
+	 * the mode steps below assume, and answers the one it replaces.
+	 */
+	if (umask(07022) != 077 || umask(022) != 022)
+		return (44);
 	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
 		if (snprintf(paths[i], sizeof(paths[i]), "%s%s", argv[1], names[i]) >= (int)sizeof(paths[i]))
 			return (2);
-	if (mkdir(paths[TOP], 07750) != 0)
+	if (mkdir(paths[TOP], 07770) != 0)
 		return (3);
 	if (stat(paths[TOP], &st) != 0 || !S_ISDIR(st.st_mode) || (st.st_mode & 07777) != 0750)
 		return (4);
@@ -261,7 +271,7 @@ main(int argc, char **argv)
 		return (5);
 	if (!made_file(paths[FILE_F]))
 		return (6);
-	if (stat(paths[FILE_F], &st) != 0 || !S_ISREG(st.st_mode) || st.st_size != 3)
+	if (stat(paths[FILE_F], &st) != 0 || !mode_is(&st, 0644) || st.st_size != 3)
 		return (7);
 	if (rename(paths[FILE_F], paths[FILE_G]) != 0 || !failed_with(stat(paths[FILE_F], &st), ENOENT))
 		return (8);
