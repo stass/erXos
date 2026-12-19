@@ -5,7 +5,10 @@ item(id: :programs_program_identifiers, title: "programs, a program's identifier
     root's fixed 1, 0 and 0. Add `uid` to the startup message in `abi/protocols/prog.txt`, have the handler fill it from
     the session's `principal` environment variable, keep it in `erx_prog_self_t` (`liberx/program/program.h`), and in a
     program answer `getpid` and `getppid` from the record's `pid` and `ppid` and `getuid`, `geteuid`, `getgid` and
-    `getegid` from its `uid`.
+    `getegid` from its `uid`. Until then a program believes it is the superuser: toybox tar, finding the
+    principal in `/etc/passwd`, chowns each member it extracts to the principal's number, the file core
+    answers `EPERM` (nothing has an owner to change) and tar exits 1, so the programs suite's untar case
+    fails, and its idlookup step 13 checks the `uid`.
     """).
   see(target: "docs/design-programs.md#the-startup-message").
   tag(name: :bug).

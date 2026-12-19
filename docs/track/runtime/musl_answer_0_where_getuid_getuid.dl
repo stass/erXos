@@ -12,4 +12,5 @@ item(id: :musl_answer_0_where_getuid_getuid, title: "musl, `getuid`: `getuid`, `
     `pid`.
     """).
   tag(name: :bug).
+  closed(as: :superseded, note: "programs_program_identifiers is the same work; design-programs.md (\"The startup message\") names the startup message's uid, which this item said no design named").
 }
