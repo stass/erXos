@@ -198,14 +198,17 @@ table is `prim_file:erx_table/0`'s, which `mount` already prints
 ([design-files.md](design-files.md#building-binding-and-mounting),
 "Showing the table").
 
-A program's holdings are three. Its table is a value in its handler,
-built from its starter's when it starts; its resolved form is the
-handler's `walked/1` (`erlang/apps/erx/src/erx_prog_handler.erl:585-590`):
-`erx_facets:program_table/1`, which also leaves out every facet of the
-`windows` interface, joined with the session's export, which places
-the export's `/dev`, `/bin` and `/etc` names in the program's table
+A program's holdings are three. Its table is a value its handler
+narrows from its starter's when it starts and joins once with the
+session's names into the program's whole table, which the session's
+file core holds and resolves every path of the program by
+([design-file-requests.md](design-file-requests.md#the-handlers-places)):
+the session's commands at `/bin`, the export's `/dev` and `/etc` names
 ([design-files.md](design-files.md#narrowing-for-a-program), "Where the
-export and a grant meet"). Its rights beyond files, `inspect`, `signal`,
+export and a grant meet") and the handler's own `/dev/tty` and
+`/dev/draw`. The core resolves it by the rules of
+`erx_facets:program_table/1`, which also leave out every facet of the
+`windows` interface. Its rights beyond files, `inspect`, `signal`,
 `net` and the right to start commands, are in its record
 ([design-programs.md](design-programs.md#facets),
 [design-app-model.md](design-app-model.md#narrowing)). Its **opens**
@@ -251,7 +254,7 @@ rearranges what the session holds (F3 of
 | --- | --- | --- |
 | `ls -l`, `access`, `test -r`, `-w` and `-x`, `#file_info.access` | one entry's rights met with one file's mode | [the rights function](#the-rights-function) |
 | `mount` with no argument | the caller's resolved entries | `prim_file:erx_table/0` |
-| `ns` | every row, an entry made by `mount` marked | `prim_file:erx_table/0` and the registry; for a program, the handler's `walked/1`, its record and its open table |
+| `ns` | every row, an entry made by `mount` marked | `prim_file:erx_table/0` and the registry; for a program, its whole table as the session's file core resolves it, read with the image's control `table`, its record and its open table |
 | a refusal's error | the error of its cause | the check that refused |
 | the shell's hint | that a narrowed command was refused for want of a holding | the program's refusal count, with its end |
 | `id`, `whoami` | whose table it is | the session's start record |
@@ -277,10 +280,14 @@ path finally reaches ([design-files.md](design-files.md), "File
 information"), so a link arrives as its target's type and `symlink`
 never reaches the function. A device, a FIFO or any other file that is
 neither regular nor a directory is `device` or `other`: it has the
-`read` and `write` of a file and no `exec`. The function lives in `erx_file_remote`, beside
+`read` and `write` of a file and no `exec`. The function's Erlang interface is in `erx_file_remote`, beside
 `executable/1`, the mode's half of `exec`, which is whether the owner's
-`x` bit, `8#100`, is set; the module is preloaded, so `prim_file` and a
-session's program handler both call it.
+`x` bit, `8#100`, is set, and it is one C17 function of the file core
+called through `prim_file`'s NIF: the core's step answers a program's
+`access` and makes the image check with the same function
+([design-file-requests.md](design-file-requests.md#one-resolver)), so
+every caller, the session's Erlang and every program, reads one
+implementation.
 
 | Right | For a file | For a directory |
 | --- | --- | --- |
@@ -398,7 +405,7 @@ own access mode, fixed when it was opened.
 | --- | --- | --- | --- |
 | **AU1.** A surface shows a right exactly when the permission checks of the use it predicts pass, at the instant it reads | every such surface takes its part of the one value `prim_file` computes with `allows/3` where the path's resolution ends, the image check takes `allows/3`'s `exec`, and `allows/3` is the checks' own predicates; a tree's server reports the mode it enforces | a surface that reads the mode or the entry by itself; a provider's `access` passed through for a path; a server that refuses what its reported mode allows; an image check that reads another bit than `allows/3` does | a property test of `allows/3` against the operations, over generated rights, modes and types, on each kind of tree; the seeded faults of [Verification and testing](#verification-and-testing) |
 | **AU2.** A refusal answers the `errno` of the check that refused it: `EROFS` and `EACCES` for an entry's `write` and `exec`, as FreeBSD's `ro` and `noexec` answer; `EACCES` for a mode; `ENOENT` for a name outside the table; `ENOTCAPABLE` for `net` and the right to start | each check is made in one place, the entry's by the resolver, the mode's by the tree's server, `net` and the right to start by the handler, and each answers its own `errno` ([Refusals](#refusals)) | a check that answers another check's `errno` | a test of each row of [Refusals and error results](#refusals-and-error-results) |
-| **AU3.** `ns` shows what a resolution walks | it renders the resolved table through the functions path operations call, `prim_file:erx_table/0` and the handler's `walked/1`, and the handler's own open table | rendering the stored table, in which an entry on a lost facet looks reachable and a facet's entry shows the rights its mount asked | a test with a facet granted read-only under an entry that asked `rw`, a facet the registry lost, and a program's `/dev` |
+| **AU3.** `ns` shows what a resolution walks | it renders the resolved table through the functions path operations call, `prim_file:erx_table/0` and, for a program, the core's `table` control, which answers the table the step resolves by, and the program's open table | rendering the stored table, in which an entry on a lost facet looks reachable and a facet's entry shows the rights its mount asked | a test with a facet granted read-only under an entry that asked `rw`, a facet the registry lost, and a program's `/dev` |
 | **AU4.** Nothing a session runs changes its principal or widens its own table | a session's principal is set when the domain service starts it, and no call changes it ([design-domains.md](design-domains.md#principals-sessions-and-quotas)); rearranging and narrowing never add authority (F3 of [design-files.md](design-files.md)); configuration only narrows (AM1 of [design-app-model.md](design-app-model.md)) | a command that starts a session of another principal from inside one and hands its lines to the caller | the catalog test: no command of UNIX's user switching exists |
 
 ## A file's mode
@@ -651,7 +658,7 @@ runnable would promise what does not work.
 | Subject | Entries | Services and rights | Opens | Read through |
 | --- | --- | --- | --- | --- |
 | the caller's own session or command domain | `prim_file:erx_table/0` | its facet registry | none listed | nothing: both are the domain's own, as `mount` reads the table |
-| a program of the caller's session | the handler's `walked/1` | the rights in its record | its handler's open table, each description read in the session's file core | a message to the handler, inside the domain |
+| a program of the caller's session | its whole table, read from the session's file core with the image's control `table` | the rights in its record | its handler's open table, each description read in the session's file core | a message to the handler, inside the domain |
 
 ### Another domain's grants
 

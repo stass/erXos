@@ -8,7 +8,7 @@ runtime, and its whole world is its session, which it reaches two ways:
 its **channel** to its **handler**, an Erlang process of the session
 that is its process table, the keeper of its namespace and its source of
 signals, and its image's **file gate** to the session's **file core**,
-which holds its opens and the narrowed table its handler sets, and
+which holds its opens and the whole table its handler sets, and
 answers its file calls or hands them to the file's owner
 ([design-file-requests.md](design-file-requests.md)). This document is
 how a program starts, what it inherits, how it signals and is signalled,
@@ -1135,7 +1135,7 @@ closed set of kinds: a pipe end
 ([design-pipes.md](design-pipes.md#ends-in-liberx)), which holds its own
 `O_NONBLOCK`; a file, an **open** of its image's open table in the
 session's file core, which names the file's description there, or,
-for a place the handler serves, an open of the handler's, each
+for one of the two names the handler serves, an open of the handler's, each
 carried only its own way, the gate's or the channel's
 ([design-file-requests.md](design-file-requests.md#the-handlers-places));
 a directory, an open;
@@ -1822,10 +1822,10 @@ nothing ([design-shell.md](design-shell.md#starting-programs)). What a
 started command can do comes only from the capabilities its starter held:
 its namespace, its rights beyond files and its descriptors (P2).
 
-`posix_spawn` names the executable by path, which the handler resolves
+`posix_spawn` names the executable by path, which the session's file
+core resolves for the handler, with the image's control `place`,
 through the program's namespace and follows through its symbolic links,
-as FreeBSD's does, each link read through the table the program's
-handler holds, so a link to a regular file starts as that file does and
+as FreeBSD's does, each link read through the program's whole table, so a link to a regular file starts as that file does and
 the image check is of the file it leads to: a path that names nothing
 fails with `ENOENT`, and one that names a file no `rx` grant reaches
 fails with `EACCES`. `posix_spawnp` searches `PATH`, `/bin` by default, with `access`
@@ -1833,8 +1833,10 @@ and `X_OK` through the namespace, as POSIX says, so `which`,
 `test -x /bin/grep` and `env grep` behave as on UNIX. The handler turns
 the path into one of four images:
 
-* **A program command.** The session's export serves `/bin`, an `rx`
-  directory with one entry per command a program may start: the programs
+* **A program command.** The session's file core serves `/bin`, a fixed
+  tree joined into the program's whole table on an `rx` entry
+  ([design-file-requests.md](design-file-requests.md#fixed-trees)), with
+  one entry per command a program may start: the programs
   of the boot image that the session's command namespace lists, such as
   toybox's applets and `rc`, and the Erlang commands of the command
   shell's release ([design-shell.md](design-shell.md#commands)). For a
@@ -4149,7 +4151,8 @@ address space: inside the session's domain every process can reach every
 facet the session holds, so that domain runs only commands with the
 session's own authority, and every confinement below it rests on a
 sub-space or domain boundary, which the kernel keeps, and on the
-handler's table, which the program cannot write; never on the program's
+whole table its handler sets in the session's file core, which the
+program cannot write; never on the program's
 code behaving. A program never executes code it can write (P10).
 
 **Residual risks accepted.** A program that holds an `rw` and an `rx`

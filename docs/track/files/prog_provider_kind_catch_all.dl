@@ -4,10 +4,11 @@ item(id: :prog_provider_kind_catch_all, title: "programs, erx_program:provider_k
     `provider_kind(_) -> ?ERX_FILE_PROVIDER_OWNER`, so a provider without a kind of its own,
     one `prim_file` gains or a malformed entry, crosses to the core as an owner instead of
     failing the start. "One resolver" gives each of `prim_file`'s providers its kind by a
-    clause of its own (`core` to `core`, `{grant, _, _}` to `grant` from package 5 and
-    `handler` before it, `release`, `{erofs, _}` and `ended` to `handler`) and none for
-    anything else; `abi/erx_abi.txt`'s `file_provider_kind` names its values `core`, `grant`
-    and `handler` as Erlang does, where it has `tree` and `owner`. The case "A provider
+    clause of its own (`core`, `release` and `bin` to `core`, `{grant, _, _}` to `grant`
+    from package 5 and `handler` before it, `ended` to `ended`, and the handler's own
+    names to `handler`) and none for anything else; `abi/erx_abi.txt`'s
+    `file_provider_kind` names its values `core`, `grant`, `ended` and `handler` as Erlang
+    does, where it has `tree` and `owner`. The case "A provider
     crosses as its kind" of "The handler's places", with the catch-all as its seeded fault.
     """).
   see(target: "docs/design-file-requests.md#one-resolver").

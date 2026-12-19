@@ -2254,17 +2254,20 @@ the starter's:
   with its `root` moved down to the place the starter asks for and the
   rights it asks for within its own; a facet's entry is read against the
   session's facet registry at each resolution, as the session's own is;
-* a local entry of a session becomes an entry on a grant of the session's
+* an entry on the release slice stays on it, a fixed tree of the
+  session's file core
+  ([design-file-requests.md](design-file-requests.md#fixed-trees)), with
+  its `root` and rights narrowed as a grant entry's are;
+* an entry on an EROFS image becomes an entry on a grant of the session's
   **export**,
   an `erx_fs` server in the session's domain that serves the session's
-  local providers, each as a tree of its own named by its mount: a name
-  the export draws from the session's counter when the provider is
-  mounted, so a provider's qid paths stay unique within their tree, and
-  a provider unmounted and mounted again, at the same point or another,
+  EROFS images, each as a tree of its own named by its mount: a name
+  the export draws from the session's counter when the image is
+  mounted, so an image's qid paths stay unique within their tree, and
+  an image unmounted and mounted again, at the same point or another,
   is another tree, whose files never share an identity with the old
-  one's ([Identity and version](#identity-and-version)); one more tree
-  serves `/bin`, an `exec` directory of the session's program commands;
-  `/dev/null`, `/dev/zero`, `/dev/urandom` and `/dev/tty`; and
+  one's ([Identity and version](#identity-and-version)); the export
+  serves `/dev/null`, `/dev/zero`, `/dev/urandom` and `/dev/tty`; and
   `/etc/passwd` and `/etc/group`, with qid paths from the session's
   counter ([design-programs.md](design-programs.md)). Each tree has
   grants of its own, since a grant reaches files of one tree ([Version and
@@ -2294,14 +2297,16 @@ the manifest's row, and for a facet `erx_domain:grant/4` installs, from
 the live grant record of its source, so a re-grant keeps its source's
 interface under whatever name it is installed
 ([design-system.md](design-system.md#facets-a-configured-domain-serves)).
-A program's paths resolve over the entries `erx_facets:program_table/1`
-makes of the program's table. The program's table reaches the handler as
-a value of its own, `erx_facets:program()`, which only `program_table/1`
-turns into entries and which `erx_facets:table/1` refuses, so no
-resolution of a program's path can take the session's way. The handler
-calls `program_table/1` as it starts the open-file description of an open
-or the process of a path call, and that process walks the entries it
-made.
+A program's paths resolve over the entries the rules of
+`erx_facets:program_table/1` make of the program's whole table, which
+the session's file core applies in its step, reading the session's
+facet map, with `program_table/1` as their oracle
+([design-file-requests.md](design-file-requests.md#one-resolver)). The
+program's table is a value of its own, `erx_facets:program()`, which
+only `program_table/1` turns into entries and which
+`erx_facets:table/1` refuses, and the core holds it apart from the
+domain's, so no resolution of a program's path can take the session's
+way.
 `program_table/1` reads each facet's entry against
 the session's registry at that moment, as `erx_facets:table/1` does for
 the session, and differs in one rule: an entry whose facet the registry
@@ -2338,8 +2343,8 @@ at `/etc` or `/dev`, where the export serves names of its own: a session
 that holds the start service's grant mounts the `etc` tree at `/etc`
 ([design-apps.md](design-apps.md#the-start-table)), and an
 administrator's session mounts the device service's tree at `/dev`. At
-those two places the export answers its own names and the program's
-handler passes every other name to the grant. A walk of `passwd` or
+those two places the export answers its own names and every other name
+goes to the grant. A walk of `passwd` or
 `group` under `/etc`, or of `null`, `zero`, `urandom` or `tty` under
 `/dev`, reaches the export's file; a walk of any other name goes to the
 session's grant at that place, through the program's entry there, within
@@ -2356,27 +2361,33 @@ because they give no right: `passwd` and `group` are read-only and hold
 only the session's principal's name and number and `nobody`'s
 ([design-programs.md](design-programs.md#the-posix-lite-personality),
 "Users and files"), and the devices are the four every program reaches.
-The export's `bin`, the commands a program may start
-([design-programs.md](design-programs.md#what-a-program-can-start)),
-stands at `/bin` of a program whose table has an entry at its root and
+The session's commands, the names a program may start
+([design-programs.md](design-programs.md#what-a-program-can-start)), a
+fixed tree of the session's file core
+([design-file-requests.md](design-file-requests.md#fixed-trees)),
+stand at `/bin` of a program whose table has an entry at its root and
 none at exactly `/bin`; a program narrowed to paths that leave out `/`
 and `/bin` has no `/bin`, so the narrowing, which the shell makes with
 the right to start commands, decides whether a program has one
 ([design-shell.md](design-shell.md#starting-programs)).
-The handler makes the join from the program's table at each resolution,
-with the export's handle as the session holds it then: with no entry at
-exactly `/dev` or `/etc`, an entry there on the export's `dev` or `etc`,
-and with any entry there, one entry on the export at each of the
-export's names below it, so the longest mount point decides as for any
-entry ([Resolving a path](#resolving-a-path)) and the table it keeps
-holds neither. The entries at `/etc` carry read-only rights whatever the
-grant's, so nothing a program does through them writes `passwd` or
-`group`. The release slice at `/` holds no `/etc`, so the joined
-directory hides nothing of it. An entry below either place beside the
-export's names, such as one at `/etc/app`, stays below the joined
-directory, and the longest mount point reaches it. A listing of `/dev`
-or `/etc` gives the grant's names and then the export's that the grant
-lacks, each once, as for any mount point below
+The handler makes the join once, from the program's narrowed table, into
+the program's **whole table**, the one table the session's file core
+resolves the program's paths by
+([design-file-requests.md](design-file-requests.md#the-handlers-places)):
+with no entry at exactly `/dev` or `/etc`, an entry there on the
+export's `dev` or `etc`, and with any entry there, one entry on the
+export at each of the export's names below it, so the longest mount
+point decides as for any entry ([Resolving a path](#resolving-a-path)).
+The join reads nothing live: an entry on the export names the export's
+row in the core's facet map, so the grant the export serves when the
+call resolves is the one it reaches. The entries at `/etc` carry
+read-only rights whatever the grant's, so nothing a program does
+through them writes `passwd` or `group`. The release slice at `/` holds
+no `/etc`, so the joined directory hides nothing of it. An entry below
+either place beside the export's names, such as one at `/etc/app`,
+stays below the joined directory, and the longest mount point reaches
+it. A listing of `/dev` or `/etc` gives the grant's names and then the
+export's that the grant lacks, each once, as for any mount point below
 a directory ([Resolving a path](#resolving-a-path), "Listings across
 mounts"), so every name a listing shows is the file a walk of it
 reaches. `draw` is none of the export's names: a facet the session
@@ -2401,19 +2412,19 @@ holds an entry at or below one of the export's names at `/dev` or
 refused with `EINVAL` before anything is reserved.
 
 The program itself receives none of this: its sub-space gets its channel,
-its data area and its pipe ends, and the table lives in the session's
-Erlang state, held by the program's handler
-([design-programs.md](design-programs.md#a-program-is-a-port)). A program
+its data area and its pipe ends, and its whole table lives in the
+session's file core, which its handler sets
+([design-file-requests.md](design-file-requests.md#one-resolver)). A program
 started with `/data/logs` therefore has an entry at `/data/logs` whose
 `root` is the starter's at `/data` with `logs` after it, and reaches
-nothing above it whatever it asks, since the handler walks for it only
-the plain names `erx_path` asks for, never `..`, and only below the
+nothing above it whatever it asks, since the core walks for it only
+the plain names the resolver asks for, never `..`, and only below the
 `root` of an entry of the program's own table (F3, F9): a `..` at the top of the
 program's mount steps out in the program's namespace, to `/data`, which
 holds only `logs`, and never asks the server. The server sees the session's grant
-and knows nothing of the program: the narrowing is the handler's, which
-is the program's file server, and the session's own authority bounds
-every program's.
+and knows nothing of the program: the narrowing is the handler's, the
+table the session's core resolves by, and the session's own authority
+bounds every program's.
 
 A file passed to another program of the session, as `xargs` hands its
 standard streams to the programs it starts, is its open-file description,

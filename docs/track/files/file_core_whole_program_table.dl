@@ -1,0 +1,23 @@
+item(id: :file_core_whole_program_table, title: "files, the core resolves each program's whole table, with the release slice and /bin as its fixed trees", severity: :high) {
+  body(text: """
+    Package 5 of plan.md: the handler sets the table `erx_prog_handler_core:joined/3` makes
+    in the core and resolves no path itself; the core answers every place of it but
+    `/dev/tty` and `/dev/draw`, `ENOENT` and the empty root included; the release slice and
+    the session's commands at `/bin` are fixed trees of the core over `release_fs.h`, with
+    `erx_release_fs_attr` the one source of a release file's mode; an `ended` entry is
+    answered `EIO` in the step; the rights function is C, called by
+    `erx_file_remote:allows/3` through `prim_file`'s NIF; the controls `place`, `open` and
+    `table` serve the spawn's resolution, the filler and `ns`; and the handler's path
+    call's and description's processes go. It is the fix for `posix.pipeline`, whose
+    `grep` and `find` read `/bench/tree` through the handler, 30 times Linux on the
+    board. Its counting rows and boundary tests are in "The handler's places"; the
+    benchmark's board row settles the estimate of about 20 us a file under HVF. Open
+    decisions 1 and 2 of design-file-requests.md shape the handler's names and `/bin`'s
+    modes.
+    """).
+  see(target: "docs/design-file-requests.md#fixed-trees").
+  see(target: "docs/design-file-requests.md#the-handlers-places").
+  see(target: "docs/design-file-requests.md#open-decisions").
+  see(target: "docs/plan.md#order-of-work-file-requests").
+  tag(name: :planned_feature).
+}

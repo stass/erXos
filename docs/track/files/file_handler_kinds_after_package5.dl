@@ -12,4 +12,5 @@ item(id: :file_handler_kinds_after_package5, title: "files, the release slice, E
   see(target: "docs/design-file-requests.md#the-handlers-places").
   see(target: "docs/plan.md#order-of-work-file-requests").
   tag(name: :planned_feature).
+  closed(as: :superseded, note: "package 5 of plan.md takes the release slice and /bin as fixed trees of the core and each program's whole table, and an EROFS image is a grant of the session's export (design-file-requests.md, Fixed trees, The handler's places); the work is file_core_whole_program_table").
 }

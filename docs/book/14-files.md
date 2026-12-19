@@ -591,16 +591,21 @@ opens for all its programs and its own Erlang, as a UNIX kernel has
 one file table: a program past its descriptor limit is answered
 `EMFILE`, and the programs together past the table less a reserve kept
 for the Erlang `ENFILE`, so a program that fills the table never
-makes the session's own opens fail. The core answers a call only when it lands
-wholly on places the core resolves, a tree it holds or an owner's
-grant; for a call that reaches a place the handler serves, such as
-`/dev/tty` or the release slice, it answers a bare `elsewhere`, and
-the program sends the same call to its handler, which resolves the
-whole of it again over its own table. So a program never needs to
-know in advance which side serves a path, and each call has one
-resolver, one count of links and one table, even when a link leads
-from `/tmp` to a place the handler serves and back. Every open that lands on
-`/tmp` is the core's, whichever side resolved it; each open is
+makes the session's own opens fail. The core holds each program's
+whole namespace as one table, which the handler makes once at the
+program's start by joining its narrowed table with the session's own
+names, `/bin`, the export's `/dev` and `/etc` names, and the handler's
+`/dev/tty` and `/dev/draw`. The core answers every place of it: its
+own trees, `/tmp`, the release slice that `find` and `grep` read, and
+the session's commands at `/bin`, both fixed trees read from the boot
+image's mapped pages; an owner's grant, by a record; a name no entry
+places, `ENOENT`. Only a call on the handler's two names is answered
+with a bare `elsewhere`, and the program sends the same call to its
+handler, which has the core resolve it again over the same table. So
+a program never needs to know in advance which side serves a path,
+each call has one resolver, one count of links and one table, and the
+handler, which resolves nothing itself, cannot disagree with the core
+about what a program's namespace holds. Each open is
 carried only the way of the side that made it, and the working
 directory is kept by the core alone. A program's namespace table comes with its
 start, beside its working directory, user and group, and is replaced
@@ -1174,7 +1179,7 @@ an `erx_fs` callback module run by the tree's one owner, whose grants,
 opens and records are rows of its state; the owner checks grammar, pool
 entry, grant and rights before any callback, ends each open exactly
 once, and hands waiting reads to keepers. A
-native program reaches files only through its handler, over a table
+native program reaches files through its session's file core, over a table
 narrowed from its starter's. `/tmp`'s tree is one owner and one pure
 step function. `/proc` shows what the
 system observes, read-only, and an app's own words and commands belong

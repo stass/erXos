@@ -600,15 +600,18 @@ legs stamped before the work began.
    answers by `erx_file:reply/2`: a grant's entry crosses as `grant`,
    and `liberx`'s handler opens of a grant's files and the `elsewhere`
    answer for a grant's place go, with the facet map arriving in the
-   core, which then resolves the places the `windows` rule and the join
-   of `/dev` and `/etc` decide
-   ([One resolver](design-file-requests.md#one-resolver)). The
-   boundary's tests and counting rows move from `/data` to a place the
-   handler serves. The handler's path call's and description's
-   processes stay for the entries that stay `handler`, the release
-   slice, an EROFS image and an ended entry, a gap
-   ([The handler's places](design-file-requests.md#the-handlers-places))
-   that the tracker's `file_handler_kinds_after_package5` holds.
+   core, which then resolves every facet's place, the `windows` rule
+   read from it ([One resolver](design-file-requests.md#one-resolver)).
+   The core then also holds each program's whole table, the release
+   slice and the session's commands at `/bin` as its fixed trees, and
+   answers every place but the handler's `/dev/tty` and `/dev/draw`,
+   with the rights function in C, the controls `place`, `open` and
+   `table` for the session's resolutions, and the handler's path
+   call's and description's processes gone
+   ([Fixed trees](design-file-requests.md#fixed-trees),
+   [The handler's places](design-file-requests.md#the-handlers-places)).
+   The boundary's tests and counting rows move from `/data` to the
+   handler's two names and the release slice.
 
 Packages 1 to 3 and 3b are Erlang, `liberx` and musl, and need
 nothing of packages 4 and 5. Package 4 rests on nothing of erXos's
@@ -621,9 +624,8 @@ publishes ([The serving core's trade-off](design-file-requests.md#security));
 package 3b follows 0.2
 ([Decisions taken](design-file-requests.md#decisions-taken)).
 
-Later, each after its measurement and with a design of its own: the
-release slice as a tree of the core, a file thread for each CPU of the
-run, a read that makes one copy, a mapping of a file's own pages,
+Later, each after its measurement and with a design of its own: a
+file thread for each CPU of the run, a read that makes one copy, a mapping of a file's own pages,
 coherent between sessions, and buffered writes in F2FS
 ([design-f2fs.md](design-f2fs.md)), if package 0's write rows show the
 device's write is most of a write.
