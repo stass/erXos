@@ -189,7 +189,13 @@ class ProgFileTest < Minitest::Test
       ["fail #{-E[:ENOTEMPTY]}", 'ok'],
       ['unlink cwd /d removedir', E[:ENOTEMPTY].to_s],
       ['log', 'mkdir:/d:0755 mkdir:/e:01755 unlinkat:/d:0x200 unlinkat:f:0 renameat:a:/b stat:/f:follow ' \
-              'lcreate:/f:0x1:0600 stat:/f:nofollow getattr:0 stat:.:follow unlinkat:/d:0x200']
+              'lcreate:/f:0x1:0600 stat:/f:nofollow getattr:0 stat:.:follow unlinkat:/d:0x200'],
+      ['gate 0', 'ok'],
+      ['mkdir cwd /g 0777', '0'],
+      ["gate #{-E[:EEXIST]}", 'ok'],
+      ['rename cwd a cwd /b 0', E[:EEXIST].to_s],
+      ['mkdir cwd /h 0777', '0'],
+      ['log', 'gate:mkdir:/g gate:rename:a/b mkdir:/h:0755']
     ],
     CHDIR_CASE => [
       ['getcwd 256', '2 /'],
@@ -468,7 +474,7 @@ class ProgFileTest < Minitest::Test
     'a part moves one entry of a vector, a request for each' =>
       [VECTOR_CASE, FILE_C, "\twhile (moved < n && c->at < c->count) {\n", "\twhile (moved == 0 && c->at < c->count) {\n"],
     'a mkdir is sent without the umask' =>
-      [PATH_CASE, FILE_C, 'mode & ~(mode_t)erx_prog_self()->umask & 07777', 'mode & 07777'],
+      [PATH_CASE, FILE_C, 'mode &= ~(mode_t)erx_prog_self()->umask & 07777;', 'mode &= 07777;'],
     'an rmdir is sent as an unlink' =>
       [PATH_CASE, FILE_C, '(flags & AT_REMOVEDIR) != 0 ? ERX_P9_AT_REMOVEDIR : 0', '0'],
     'an lstat follows the last link' =>
