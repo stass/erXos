@@ -7,7 +7,8 @@ require_relative '../programs'
 
 # Native programs of root's session, under HVF at each CPU count
 # (tools/lib/erx/programs.rb), booted from a test image whose session release holds
-# test/guest/programs/ and erx-lvgl in bin/: at root_1's Erlang shell, erx_program:start/1
+# test/guest/programs/, toybox and erx-lvgl in bin/ and a small corpus in /bench: at
+# root_1's Erlang shell, erx_program:start/1
 # runs each program of Programs' case list, from exit42, which reports
 # {exit_status, 42}, to erx-lvgl, which ends with status 1 when it finds no window
 # buffer to map. The shell answers node() after each. Run raises on the first disagreement, which the gate

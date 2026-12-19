@@ -11,6 +11,7 @@ require_relative 'lvgl'
 require_relative 'medium_boot'
 require_relative 'native_root'
 require_relative 'native_runtime'
+require_relative 'posix_bench'
 require_relative 'production_image'
 require_relative 'qemu'
 require_relative 'qemu_cells'
@@ -24,7 +25,8 @@ module Erx
   # release, runs it in a sub-space the session made, and gives its owner the program's
   # end. The suite's test image is the production image with the static programs
   # of test/guest/programs/ in the domain release's bin/ (PROGRAMS), each a musl program
-  # whose entry, program_task.c, stops its space with main's return. It keeps the
+  # whose entry, program_task.c, stops its space with main's return, and the posix
+  # benchmark's toybox and a small corpus at /bench (PosixBench.bench_parts). It keeps the
   # development manifest's session template, so the console logs root in at boot and
   # root's session, root_1, takes the line; it boots without a disk, since nothing here
   # reads /data.
@@ -109,6 +111,12 @@ module Erx
 #   files relative to its working directory, /tmp, which the core keeps, so those opens
 #   too go through the gate and the copy reaches the handler with no file request
 #   (docs/design-file-requests.md, "The working directory has one keeper, the core").
+# * untar runs the posix benchmark's toybox tar (PosixBench, in the release's bin/) on
+#   an archive in the release's /bench of UNTAR_DIRS directories of UNTAR_FILES files,
+#   made as the benchmark's corpus is (BenchCorpus), into /tmp/untar from the working
+#   directory /, as the benchmark's untar row does; every file comes out the same, and
+#   the shell counts the file requests the handler takes, as stdio does, and fails
+#   above UNTAR_REQUESTS (docs/design-file-requests.md, "Counting tests").
 # * tmppool runs tmppool three times over /tmp/pool: see the case.
 # * pathcalls runs test/guest/programs/pathcalls.c over the session's /tmp: its mkdir,
 #   stat, lstat, rename, unlink, rmdir, remove, access, chmod and truncate are path
@@ -149,6 +157,12 @@ module Erx
     # for it, which no domain of the suite boots.
     PROGRAMS = %w[exit42 fault spin args bigargs note pipeio fileio mapfile heldio pathcalls dirio rcio spawnio tmppool].to_h { |name| [name, "test/guest/programs/#{name}.c"] }.freeze
     TOOLKIT_BOOT = ProductionImage.domain_boot('client')
+    # The untar case's archive, BenchCorpus's shape made small: UNTAR_DIRS directories of
+    # UNTAR_FILES files, so UNTAR_DIRS * (UNTAR_FILES + 1) members. UNTAR_REQUESTS is the
+    # most file requests the extraction may take of the handler: 29 a member.
+    UNTAR_DIRS = 3
+    UNTAR_FILES = 4
+    UNTAR_REQUESTS = 435
     # How many rounds many runs: more than the 32 programs the gate worker's 64
     # registrations hold at once, for each way a program ends.
     MANY_RUNS = 50
@@ -622,6 +636,36 @@ Case.new(name: 'stdio', seconds: 120, answer: '{stdio,{exited,0},same,0,{exited,
      {stdio, AbsStatus, AbsSame, length(Absolute), RelStatus, RelSame, length(Relative)}
    end)().
 ERLANG
+Case.new(name: 'untar', seconds: 120, answer: "{untar,{exited,0},#{UNTAR_DIRS * UNTAR_FILES},true,within}",
+         expression: line(<<~ERLANG)),
+  (fun() ->
+     {module, _} = code:ensure_loaded(erx_prog_handler_core),
+     Count = fun Count(N) ->
+                 receive
+                   {trace, _, call, {_, _, [_, {erx_prog, _, _, Request}]}} when element(1, Request) =:= file -> Count(N + 1);
+                   {trace, _, call, _} -> Count(N)
+                 after 0 -> N
+                 end
+             end,
+     ok = file:make_dir("/tmp/untar"),
+     1 = erlang:trace_pattern({erx_prog_handler_core, from_program, 2}, true, [local]),
+     _ = erlang:trace(all, true, [call]),
+     Status = try
+                {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec(PosixBench::TOYBOX, argv: '[<<"toybox">>, <<"tar">>, <<"xf">>, <<"/bench/tree.tar">>, <<"-C">>, <<"/tmp/untar">>]')}),
+                receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end
+              after
+                _ = erlang:trace(all, false, [call]),
+                _ = erlang:trace_pattern({erx_prog_handler_core, from_program, 2}, false, [local])
+              end,
+     Delivered = erlang:trace_delivered(all),
+     receive {trace_delivered, all, Delivered} -> ok after #{WAIT_MS} -> ok end,
+     Requests = Count(0),
+     Files = filelib:wildcard("*/*", "/tmp/untar"),
+     Same = lists:all(fun(F) -> {ok, B} = file:read_file("/tmp/untar/" ++ F), {ok, B} =:= file:read_file("/bench/tree/" ++ F) end, Files),
+     ok = file:del_dir_r("/tmp/untar"),
+     {untar, Status, length(Files), Same, case Requests =< #{UNTAR_REQUESTS} of true -> within; false -> {over, Requests} end}
+   end)().
+ERLANG
 # The file core's pool (docs/design-file-requests.md, "Descriptions"): tmppool a and b each
 # open /tmp/pool files, alternately relative, which the handler resolves, and absolute,
 # which the gate answers, until EMFILE at prog_fds_max; together they hold the programs'
@@ -996,12 +1040,16 @@ ERLANG
       private
 
       # The suite's test image (Programs.test_image): PROGRAMS under the development
-      # manifest, session template and all, and with the client script (TOOLKIT_BOOT),
-      # whose erx_ui brings erx-lvgl into the release's bin/.
+      # manifest, session template and all, the untar case's toybox and corpus, and the client
+      # script (TOOLKIT_BOOT), whose erx_ui brings erx-lvgl into the release's bin/.
       def image(fiasco)
+        untar = PosixBench.bench_parts(root: @root, runner: @runner, compiler: @compiler, linker: @linker,
+                                       platform: @machine.platform, fiasco: fiasco, directory: File.join(@build, 'bench'),
+                                       tree: BenchCorpus.tree(dirs: UNTAR_DIRS, files: UNTAR_FILES))
         built, _programs = Programs.test_image(root: @root, runner: @runner, compiler: @compiler, linker: @linker,
                                                machine: @machine, fiasco: fiasco, build: @build, programs: PROGRAMS,
-                                               manifest_source: @manifest, domains: [TOOLKIT_BOOT])
+                                               manifest_source: @manifest, domains: [TOOLKIT_BOOT],
+                                               added: untar.fetch(:added))
         built
       end
 

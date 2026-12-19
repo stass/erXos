@@ -159,15 +159,16 @@ module Erx
     # (docs/design-bench.md, "How erXos runs the program"): toybox (BenchToybox) as the
     # program TOYBOX of the release's /bin, the one place a session's program starts
     # programs from, as PosixBench.toybox builds it and attributed whole under toybox's
-    # license (ProductionImage::Archive); and BenchCorpus's tree and archive under CORPUS, read-only.
-    # Answers the parts (ProductionImage::Added) and the toybox program's path.
-    def bench_parts(root:, runner:, compiler:, linker:, platform:, fiasco:, directory:)
+    # license (ProductionImage::Archive); and tree, BenchCorpus's by default, and its archive
+    # under CORPUS, read-only. Answers the parts (ProductionImage::Added) and the toybox
+    # program's path.
+    def bench_parts(root:, runner:, compiler:, linker:, platform:, fiasco:, directory:, tree: BenchCorpus.tree)
       codec = ABI::Codec.new(ABI::Generator.plan(root: root).schema)
       runtime = NativeRuntime.new(root: root, runner: runner, compiler: compiler, linker: linker, fiasco: fiasco,
                                   platform: platform).build
       program, library = toybox(root: root, runner: runner, compiler: compiler, linker: linker, platform: platform,
                                 fiasco: fiasco, libc: runtime.libc, headers: runtime.headers, directory: directory)
-      corpus = corpus_entries(root: root, directory: File.join(directory, 'corpus'), codec: codec)
+      corpus = corpus_entries(root: root, directory: File.join(directory, 'corpus'), codec: codec, tree: tree)
       attributed = ProductionImage::Archive.new(path: library, label: 'toybox libbenchtoybox.a', license: BenchToybox::LICENSE,
                                                 status: DependencyStatus::PERMANENT, notices: BenchToybox::NOTICES)
       { added: ProductionImage::Added.new(entries: [ProductionImage.program_entry(TOYBOX, program, codec: codec), *corpus].freeze,
@@ -201,11 +202,10 @@ module Erx
                                headers: headers, directory: File.join(directory, 'toybox-objects'))
     end
 
-    # BenchCorpus's tree and archive written under directory, each a file entry under
-    # CORPUS with a receipt naming the generator, BenchCorpus::SOURCE, as its source.
-    def corpus_entries(root:, directory:, codec:)
+    # tree, BenchCorpus's by default, and its archive written under directory, each a file
+    # entry under CORPUS with a receipt naming the generator, BenchCorpus::SOURCE, as its source.
+    def corpus_entries(root:, directory:, codec:, tree: BenchCorpus.tree)
       FileUtils.rm_rf(directory)
-      tree = BenchCorpus.tree
       files = [*tree.map { |entry| ["tree/#{entry.path}", entry.bytes] }, ['tree.tar', BenchCorpus.archive(tree)]]
       reference = ->(path) { { 'path' => path.delete_prefix("#{root}/"), 'sha256' => Digest::SHA256.file(path).hexdigest } }
       generator = reference.call(File.join(root, BenchCorpus::SOURCE))

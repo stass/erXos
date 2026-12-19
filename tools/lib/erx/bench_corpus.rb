@@ -40,11 +40,12 @@ module Erx
 
     module_function
 
-    # The tree from seed: every file, directory by directory, named dNN/fNN, a quarter of them holding KEY.
-    def tree(seed: SEED)
+    # The tree from seed, dirs directories of files files each: every file, directory by
+    # directory, named dNN/fNN, a quarter of them holding KEY.
+    def tree(seed: SEED, dirs: DIRS, files: FILES)
       random = Random.new(seed)
-      (0...DIRS).flat_map do |dir|
-        (0...FILES).map do |file|
+      (0...dirs).flat_map do |dir|
+        (0...files).map do |file|
           text = Array.new(random.rand(SIZES)) { LETTERS[random.rand(LETTERS.size)] }.join
           text[random.rand(text.size - KEY.size), KEY.size] = KEY if random.rand(4).zero?
           Entry.new(path: format('d%02d/f%02d', dir, file), bytes: text.b.freeze)
