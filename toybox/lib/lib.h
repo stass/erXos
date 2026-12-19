@@ -4,7 +4,8 @@
  *
  * Modified by erXos: declares xspawn_stdin (lib/xwrap.c); a build for erXos
  * (-D__erxos__), which has no exec or vfork, does not declare xvdaemon,
- * xexec, xvforkwrap or XVFORK, so a call to one fails to build.
+ * xexec, xvforkwrap or XVFORK, so a call to one fails to build; FLAGS_NODASH
+ * is an unsigned shift, since a signed shift into the sign bit is undefined.
  */
 
 // llist.c
@@ -44,7 +45,7 @@ struct double_list *dlist_add(struct double_list **list, char *data);
 void *dlist_terminate(void *list);
 
 // args.c
-#define FLAGS_NODASH (1LL<<63)
+#define FLAGS_NODASH (1ULL<<63)
 void get_optflags(void);
 
 // dirtree.c
