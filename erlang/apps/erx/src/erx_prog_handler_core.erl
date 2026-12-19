@@ -133,8 +133,7 @@ refuses is dropped, so a session bug cannot end the program with
 
 **Files** (docs/design-programs.md, "Descriptors and files"). The core
 holds the program's namespace, narrowed from its starter's
-(docs/design-files.md, "Narrowing for a program"), its working directory,
-its open table, from each open to the open-file description that serves
+(docs/design-files.md, "Narrowing for a program"), its open table, from each open to the open-file description that serves
 it, and its pending file requests by reply slot. A request is relayed as
 an action and its answer comes back as an event, so the handler goes on
 taking the program's other frames, a kill included, while a file request
@@ -292,6 +291,8 @@ session code and the program's own driver.
                | {file_opened, slot(), {ok, description(), kind()} | {error, atom()}
                                        | {handed, erx_path:place(), [binary()], non_neg_integer(), none | non_neg_integer()}}
                | {core_opened, slot(), file_lopen | file_lcreate, {ok, {core, non_neg_integer(), pos_integer()}} | {error, atom()}}
+               | {placed, slot(), {ok, erx_path:place()} | {error, atom()}}
+               | {cwd_set, slot(), binary(), ok | {error, atom()}}
                | {file_done, slot() | {record, record_tag()}, {ok, binary()} | eof | ok | {error, atom()}}
                | {file_record, record_tag(), binary()}
                | {file_copied, slot(), ok | {error, atom()}}
@@ -331,7 +332,10 @@ session code and the program's own driver.
 %% write its count, and for a read the data slot its bytes go to.
 %% A read's answer is copied into its data slot (copy), then answered with
 %% the count copied (copied); a write's is answered with its count (count).
+%% A request whose path starts at the working directory waits for the core's
+%% (placing), then goes on as Then says.
 -type pending() :: {open_reply, file_lopen | file_lcreate, access()} | file_clunk | local_seek | path_call()
+                 | {placing, atom(), [{cwd | {dir, 0..65535}, binary()}], fun((core(), [erx_path:place()]) -> {core(), [action()]})}
                  | {record, record_tag(), tuple(), non_neg_integer()}
                  | open_call()
                  | {copy, file_read | file_pread | file_readdir, pos_integer(), slot()}
@@ -361,6 +365,8 @@ session code and the program's own driver.
                 | {window, atom()}
                 | {first_window, none | binary()}
                 | {open_core, slot(), file_lopen | file_lcreate, erx_path:place(), [binary()], non_neg_integer(), none | non_neg_integer()}
+                | {place, slot()}
+                | {set_cwd, slot(), erx_path:place(), binary()}
                 | {start, [program_fd()]}
                 | {table, erx_ns:table()}
                 | {answer, {ok, [{0..1023, non_neg_integer()}]} | {error, atom()}}
@@ -453,9 +459,10 @@ resolve carries.".
                %% Where the names of the program's /dev come from: own once
                %% window_dev/2 put its window's /dev in the table.
                dev = shared :: dev(),
-               %% The program's narrowed namespace and working directory.
+               %% The program's narrowed namespace, and the working directory it
+               %% starts in, which the core keeps from the start on (place/1).
                table = [] :: erx_path:table(),
-               cwd = [] :: erx_path:place(),
+               start_cwd = [] :: erx_path:place(),
                slots = 1 :: 1..?ERX_PROG_DATA_SLOTS_MAX,
                opens = #{} :: #{0..65535 => open()},
                pending = #{} :: #{slot() | {record, record_tag()} => pending()},
@@ -525,7 +532,7 @@ new(Pid, Fds, #{table := Table, within := Within, cwd := Cwd, slots := Slots} = 
         {_, error, _} -> {error, einval};
         {_, _, {error, _} = Refused} -> Refused;
         {true, {ok, Place}, {ok, Narrowed}} ->
-            C = #core{pid = Pid, todo = Fds, window = Window, table = Narrowed, cwd = Place,
+            C = #core{pid = Pid, todo = Fds, window = Window, table = Narrowed, start_cwd = Place,
                       slots = Slots, first = first(Window, Fds, Files),
                       spawn = maps:get(spawn, Files, false) =:= true},
             case Files of
@@ -766,7 +773,7 @@ docs/design-file-requests.md, One resolver): its narrowed table and its
 working directory as plain names.
 """.
 -spec file_start(core()) -> #{table := erx_ns:table(), place := erx_path:place()}.
-file_start(#core{table = Table, cwd = Cwd}) ->
+file_start(#core{table = Table, start_cwd = Cwd}) ->
     #{table => Table, place => Cwd}.
 
 %% C with its window's /dev, the grant DevGrant, in its table (window_dev/2), from
@@ -1019,6 +1026,22 @@ step(#core{phase = running} = C, {core_opened, Slot, Case, {ok, {core, Index, Ge
     file_reply(C, Case, Slot, {core, Index, Generation});
 step(#core{phase = running} = C, {core_opened, Slot, Case, {error, Errno}}) when is_atom(Errno) ->
     file_reply(C, Case, Slot, {error, Errno});
+%% The core's working directory, read for a request whose path starts there.
+step(#core{phase = running, pending = Pending} = C, {placed, Slot, Result}) ->
+    case {maps:take(Slot, Pending), Result} of
+        {{{placing, Case, Starts, Then}, Rest}, {ok, Cwd}} ->
+            at_places(C#core{pending = Rest}, Slot, Case, Starts, Cwd, Then);
+        {{{placing, Case, _Starts, _Then}, Rest}, {error, Errno}} when is_atom(Errno) ->
+            file_reply(C#core{pending = Rest}, Case, Slot, {error, Errno});
+        _ ->
+            {C, []}
+    end;
+%% The core's answer to a chdir's place set in it: the chdir answers only
+%% once the core keeps it, so the program's next call resolves from it.
+step(#core{phase = running} = C, {cwd_set, Slot, Text, ok}) ->
+    file_reply(C, local_chdir, Slot, {ok, Text});
+step(#core{phase = running} = C, {cwd_set, Slot, _Text, {error, Errno}}) when is_atom(Errno) ->
+    file_reply(C, local_chdir, Slot, {error, Errno});
 step(#core{phase = running, pending = Pending} = C, {file_done, Slot, Result}) ->
     case maps:take(Slot, Pending) of
         {{copy, _, _, _} = Waiting, Rest} -> done(C#core{pending = Rest}, Slot, Waiting, Result);
@@ -1075,9 +1098,9 @@ from_program(C, {erx_prog, _, Slot, {probe, Target}}) ->
         _Reached -> reply(C, probe, Slot, ok)
     end;
 from_program(C, {erx_prog, _, Slot, {file, lopen, Base, Path, Flags}}) ->
-    at(C, Slot, file_lopen, [Base], fun([Place]) -> open(C, Slot, file_lopen, Place, Path, Flags, none) end);
+    at(C, Slot, file_lopen, [{Base, Path}], fun(C1, [Place]) -> open(C1, Slot, file_lopen, Place, Path, Flags, none) end);
 from_program(C, {erx_prog, _, Slot, {file, lcreate, Base, Path, Flags, Mode}}) ->
-    at(C, Slot, file_lcreate, [Base], fun([Place]) -> open(C, Slot, file_lcreate, Place, Path, Flags, Mode) end);
+    at(C, Slot, file_lcreate, [{Base, Path}], fun(C1, [Place]) -> open(C1, Slot, file_lcreate, Place, Path, Flags, Mode) end);
 from_program(C, {erx_prog, _, Slot, {file, read, Open, Count, Data}}) ->
     on_open(C, Slot, file_read, Open, Data,
             fun(Desc) -> {{copy, file_read, Count, Data}, {read, Desc, Slot, Count}} end);
@@ -1099,8 +1122,8 @@ from_program(C, {erx_prog, _, Slot, {file, mkdir, Base, Path, Mode}}) ->
 from_program(C, {erx_prog, _, Slot, {file, unlinkat, Base, Path, Flags}}) ->
     path_call(C, Slot, file_unlinkat, Base, {unlinkat, Path, Flags});
 from_program(C, {erx_prog, _, Slot, {file, renameat, FromBase, From, ToBase, To}}) ->
-    at(C, Slot, file_renameat, [FromBase, ToBase],
-       fun([Place, ToPlace]) -> relay_path_call(C, Slot, file_renameat, {renameat, From, ToPlace, To}, Place) end);
+    at(C, Slot, file_renameat, [{FromBase, From}, {ToBase, To}],
+       fun(C1, [Place, ToPlace]) -> relay_path_call(C1, Slot, file_renameat, {renameat, From, ToPlace, To}, Place) end);
 from_program(C, {erx_prog, _, Slot, {file, readlink, Base, Path}}) ->
     path_call(C, Slot, file_readlink, Base, {readlink, Path});
 from_program(C, {erx_prog, _, Slot, {file, stat, Base, Path, Link}}) ->
@@ -1166,29 +1189,46 @@ open(#core{opens = Opens, pending = Pending, first = First} = C, Slot, Case, Pla
     end.
 
 %% A path call, relayed to be resolved over the program's namespace from where Base
-%% says its path starts, as an open is.
+%% says its path starts, as an open is. Every path call names its path second.
 path_call(C, Slot, Case, Base, Call) ->
-    at(C, Slot, Case, [Base], fun([Place]) -> relay_path_call(C, Slot, Case, Call, Place) end).
+    at(C, Slot, Case, [{Base, element(2, Call)}], fun(C1, [Place]) -> relay_path_call(C1, Slot, Case, Call, Place) end).
 
 relay_path_call(C, Slot, Case, Call, Place) ->
     relay(C, Slot, Case, {path_call, Slot, Call, program(C), Place}).
 
-%% The places where a request's paths start, its Bases (path_base of
-%% abi/protocols/prog.txt), handed to Then: the working directory for cwd, and for
-%% {dir, Open} the place the directory's open reached; or the request answered ebadf
-%% for an open the table does not hold and enotdir for a file's. An open keeps its
-%% place alone, never the table it was reached over, so a path is resolved over the
-%% requesting program's own table, whoever opened the directory.
-at(C, Slot, Case, Bases, Then) ->
-    Places = [base_place(C, Base) || Base <- Bases],
+%% The places where a request's paths start, each path paired with its base
+%% (path_base of abi/protocols/prog.txt), handed to Then with the core: / for an
+%% absolute path from cwd, which starts there whatever its base; the working
+%% directory for a relative one, which the core alone keeps and the handler reads
+%% with place first (docs/design-file-requests.md, "The working directory has one
+%% keeper, the core"); and for {dir, Open} the place the directory's open reached; or the
+%% request answered ebadf for an open the table does not hold and enotdir for a
+%% file's. An open keeps its place alone, never the table it was reached over, so
+%% a path is resolved over the requesting program's own table, whoever opened the
+%% directory.
+at(#core{pending = Pending} = C, Slot, Case, Starts, Then) ->
+    case lists:any(fun from_cwd/1, Starts) of
+        true -> {C#core{pending = Pending#{Slot => {placing, Case, Starts, Then}}}, [{place, Slot}]};
+        false -> at_places(C, Slot, Case, Starts, none, Then)
+    end.
+
+%% Whether a path starts at the working directory: a relative path from cwd.
+from_cwd({cwd, <<"/", _/binary>>}) -> false;
+from_cwd({Base, _Path}) -> Base =:= cwd.
+
+%% at/5 once the working directory is Cwd, or none when no path starts there.
+at_places(C, Slot, Case, Starts, Cwd, Then) ->
+    Places = [base_place(C, Cwd, Start) || Start <- Starts],
     case [Errno || {error, Errno} <- Places] of
-        [] -> Then([Place || {ok, Place} <- Places]);
+        [] -> Then(C, [Place || {ok, Place} <- Places]);
         [Errno | _] -> file_reply(C, Case, Slot, {error, Errno})
     end.
 
-base_place(#core{cwd = Cwd}, cwd) ->
+base_place(_C, _Cwd, {cwd, <<"/", _/binary>>}) ->
+    {ok, []};
+base_place(_C, Cwd, {cwd, _Path}) ->
     {ok, Cwd};
-base_place(#core{opens = Opens}, {dir, Open}) ->
+base_place(#core{opens = Opens}, _Cwd, {{dir, Open}, _Path}) ->
     case Opens of
         #{Open := {_, {dir, Place}, _}} -> {ok, Place};
         #{Open := _} -> {error, enotdir};
@@ -1337,7 +1377,7 @@ done(C, Slot, file_readlink, {ok, Text}) ->
     checked_reply(C, file_readlink, Slot, {ok, Text}, {error, eio});
 done(C, Slot, local_chdir, {cwd, Text}) ->
     case erx_path:cwd(Text) of
-        {ok, Place} -> file_reply(C#core{cwd = Place}, local_chdir, Slot, {ok, Text});
+        {ok, Place} -> {C, [{set_cwd, Slot, Place, Text}]};
         error -> file_reply(C, local_chdir, Slot, {error, einval})
     end;
 done(C, Slot, Case, ok) when Case =:= file_clunk; ?PATH_CALL(Case), Case =/= file_stat, Case =/= local_chdir,

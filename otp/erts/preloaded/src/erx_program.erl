@@ -29,7 +29,7 @@ frame it sends gives the program's credit, and reads how each step ended.
 """.
 
 -export([start/1, send/2, install/2, stop/3, slots/1, data_read/3, data_write/3, replace_table/2,
-         file_label/1, open_core/5]).
+         file_label/1, open_core/5, set_cwd/2, place/1]).
 
 %% The driver's port_control commands (?ERX_PROGRAM_CONTROL_*), the reply slot
 %% of a send that answers no request (?ERX_PROGRAM_SEND_NO_REPLY) and each
@@ -667,6 +667,34 @@ file_label(Port) when is_port(Port) ->
     case port_control(Port, ?ERX_PROGRAM_CONTROL_FILE_LABEL, []) of
         <<"ok", Label:64>> -> {ok, Label};
         <<$e, _/binary>> = Status -> {error, binary_to_atom(Status)}
+    end.
+
+-doc """
+Makes `Place`, plain names, the working directory of the program `Port` runs, which
+the session's file core alone keeps (docs/design-file-requests.md, The working
+directory has one keeper, the core): its later relative paths resolve from there,
+whichever way they go. `{error, einval}` for a program not running or names that
+are no place. Only the port's owner, the program's handler, sets it, for a chdir it
+resolved.
+""".
+-spec set_cwd(port(), [binary()]) -> ok | {error, atom()}.
+set_cwd(Port, Place) when is_port(Port), is_list(Place) ->
+    case port_control(Port, ?ERX_PROGRAM_CONTROL_CWD, names(Place)) of
+        <<"ok">> -> ok;
+        <<$e, _/binary>> = Refused -> {error, binary_to_atom(Refused)}
+    end.
+
+-doc """
+The working directory of the program `Port` runs, as the session's file core keeps
+it: `{ok, Place}`, plain names, or `{error, einval}` for a program not running. Only
+the port's owner, the program's handler, reads it, to resolve a path from it.
+""".
+-spec place(port()) -> {ok, [binary()]} | {error, atom()}.
+place(Port) when is_port(Port) ->
+    case port_control(Port, ?ERX_PROGRAM_CONTROL_PLACE, []) of
+        <<"ok">> -> {ok, []};
+        <<"ok", Names/binary>> -> {ok, binary:split(Names, <<"/">>, [global])};
+        <<$e, _/binary>> = Refused -> {error, binary_to_atom(Refused)}
     end.
 
 -doc """

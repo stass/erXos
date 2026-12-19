@@ -509,6 +509,20 @@ bool	erx_file_image_start(erx_file_core_t *, const erx_file_area_t *, uint32_t o
 ERX_FILE_EFFECTS	erx_file_ns_replace(erx_file_core_t *, uint64_t label, erx_file_ns_t *ns);
 
 /*
+ * The image's working directory, which the core alone keeps
+ * (docs/design-file-requests.md, "The working directory has one keeper,
+ * the core"): erx_file_cwd_set makes place, plain names, the working
+ * directory every later relative path of the image resolves from, for a
+ * chdir its handler resolved (the cwd control); erx_file_cwd_get copies
+ * it, plain names, to out and its length to *len, for its handler to
+ * resolve a path from (the place control).  ok false, nothing changed,
+ * when label names no live image or place is no place within
+ * ERX_PATH_MAX.
+ */
+ERX_FILE_EFFECTS	erx_file_cwd_set(erx_file_core_t *, uint64_t label, erx_ns_names_t place);
+ERX_FILE_EFFECTS	erx_file_cwd_get(erx_file_core_t *, uint64_t label, char out[ERX_PATH_MAX], size_t *len);
+
+/*
  * Ends the image with label: its records in flight lose their destination,
  * and their replies, when they come, are finished with nothing written; each
  * that has no cancel yet gets one, queued behind it, and the image's end is

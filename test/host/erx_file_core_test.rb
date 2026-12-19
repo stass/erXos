@@ -36,7 +36,7 @@ class ErxFileCoreTest < Minitest::Test
             'authority' => :address, 'shared' => :address, 'unlinked' => :address, 'tables' => :address,
             'short' => :address, 'owners' => :address, 'namespaces' => :address, 'starts' => :address,
             'gate' => :address, 'erlang' => :address, 'links' => :address, 'setattr' => :address, 'paths' => :address,
-            'gateopen' => :address }.freeze
+            'gateopen' => :address, 'cwd' => :address }.freeze
 
   # A seeded fault, the edit that plants it, the mode that must catch it, and the file it edits
   # when that is not liberx/erx_file_core.c.
@@ -180,6 +180,9 @@ class ErxFileCoreTest < Minitest::Test
     "a gate's time past the tree's nanoseconds wrapped" =>
       ['__builtin_mul_overflow((int64_t)sec, INT64_C(1000000000), &ns) ||', '((ns = (int64_t)(sec * 1000000000u)) & 0) ||',
        'gateopen', DESC],
+    "a chdir that takes a file for its working directory" =>
+      ["\tif (t.attr.kind != ERX_TMP_DIRECTORY)\n\t\treturn (ENOTDIR);\n", "", 'cwd', DESC],
+    "a chdir answered but not kept" => ["\terx_file_cwd_keep(im, place);\n\treturn (0);", "\treturn (0);", 'cwd', DESC],
     "a gate answer not kept for the record's retry" => ["\tpublish(im, index, &out, NULL);\n}\n", "\tim->slot[index].state = SLOT_KEPT;\n}\n", 'gate']
   }.freeze
 

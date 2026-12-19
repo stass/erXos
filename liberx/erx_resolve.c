@@ -538,6 +538,12 @@ erx_resolve_reached(const erx_resolve_t *r, const erx_resolve_reply_t *reply)
 	return (r->awaits == AWAITS_OPERATION && reached(r, land(r, reply)));
 }
 
+erx_ns_names_t
+erx_resolve_place(const erx_resolve_t *r)
+{
+	return (place_names(r, 0, r->place_n));
+}
+
 /*
  * Whether an operation's walk, landed, reached its target: whole, or at
  * the last name, which is no link the resolution follows.

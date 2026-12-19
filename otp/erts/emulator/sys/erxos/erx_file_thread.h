@@ -111,6 +111,17 @@ int	erx_file_thread_image_start(ErlDrvTermData owner, ErlDrvTermData port, uint6
 int	erx_file_thread_ns_replace(uint64_t label, struct erx_file_ns *ns);
 
 /*
+ * The working directory of the image with label, which the core alone keeps
+ * (docs/design-file-requests.md, "The working directory has one keeper, the core"), as
+ * plain names joined by '/': erx_file_thread_cwd_set makes the len bytes at place it,
+ * ERX_EINVAL when label names no live image or the bytes are no place within
+ * ERX_PATH_MAX; erx_file_thread_cwd_get copies it to out, ERX_PATH_MAX bytes, and its
+ * length to *len, ERX_EINVAL when label names no live image.
+ */
+int	erx_file_thread_cwd_set(uint64_t label, const char *place, size_t len);
+int	erx_file_thread_cwd_get(uint64_t label, char *out, size_t *len);
+
+/*
  * Shares the open number of the image with label from as a new open of the image with label
  * to, on the same description (docs/design-programs.md, "The startup message"): ERX_OK with
  * the new open's number in *open and the description's access, ERX_FILE_ACCESS_MODE_READ,

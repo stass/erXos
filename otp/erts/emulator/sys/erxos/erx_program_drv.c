@@ -1889,6 +1889,37 @@ table_replace(program_t *program, const char *buf, size_t len)
 }
 
 /*
+ * CWD: the working directory of the running image, which the core alone keeps
+ * (docs/design-file-requests.md, "The working directory has one keeper, the core"),
+ * set to the place len bytes at buf give, plain names joined by '/', for a chdir the
+ * handler resolved; einval for an image not started or bytes that are no place.
+ */
+static ErlDrvSSizeT
+cwd_set(program_t *program, const char *buf, size_t len, char **rbuf)
+{
+	if (program->start_error != ERX_OK || program->file_label == 0)
+		return (answer(ERX_EINVAL, NULL, 0, rbuf));
+	return (answer(erx_file_thread_cwd_set(program->file_label, buf, len), NULL, 0, rbuf));
+}
+
+/*
+ * PLACE: "ok" and the running image's working directory, plain names, for the handler
+ * to resolve a path from; einval for an image not started.
+ */
+static ErlDrvSSizeT
+place_read(program_t *program, char **rbuf)
+{
+	char place[ERX_PATH_MAX];
+	size_t len = 0;
+	int status;
+
+	if (program->start_error != ERX_OK || program->file_label == 0)
+		return (answer(ERX_EINVAL, NULL, 0, rbuf));
+	status = erx_file_thread_cwd_get(program->file_label, place, &len);
+	return (answer(status, (const uint8_t *)place, len, rbuf));
+}
+
+/*
  * OPEN: a /tmp open the handler resolved, installed in this image's table
  * (docs/design-file-requests.md, "The handler's places"). buf holds the open's
  * 9P2000.L flags, the mode a create gives or UINT64_MAX for an open that
@@ -2029,6 +2060,12 @@ program_control(ErlDrvData data, unsigned int command, char *buf, ErlDrvSizeT le
 		if (len < 3 * sizeof(uint64_t))
 			return (-1);
 		return (open_at(program, (const uint8_t *)buf, len, rbuf));
+	case ERX_PROGRAM_CONTROL_CWD:
+		return (cwd_set(program, buf, len, rbuf));
+	case ERX_PROGRAM_CONTROL_PLACE:
+		if (len != 0)
+			return (-1);
+		return (place_read(program, rbuf));
 	default:
 		return (-1);
 	}

@@ -315,7 +315,11 @@ word(text_cursor_t *t)
 	return (v);
 }
 
-/* Whether len bytes at text are a place: plain names joined by single '/', within the resolver's bounds. */
+/*
+ * Whether len bytes at text are a place: plain names joined by single '/',
+ * within the resolver's bounds, which hold a place's text with a leading '/'
+ * and a NUL to ERX_PATH_MAX (place_push in erx_resolve.c).
+ */
 static bool
 place_valid(const char *text, size_t len)
 {
@@ -323,7 +327,7 @@ place_valid(const char *text, size_t len)
 
 	if (len == 0)
 		return (true);
-	if (len >= ERX_PATH_MAX)
+	if (len + 2 > ERX_PATH_MAX)
 		return (false);
 	while (at <= len) {
 		const char *slash = memchr(text + at, '/', len - at);
@@ -473,9 +477,7 @@ erx_file_image_start(erx_file_core_t *c, const erx_file_area_t *area, uint32_t o
 		c->image[i].uid = start->uid;
 		c->image[i].gid = start->gid;
 		c->image[i].opens = 0;
-		c->image[i].cwd_len = (uint32_t)start->cwd.len;
-		if (start->cwd.len > 0)
-			memcpy(c->image[i].cwd, start->cwd.text, start->cwd.len);
+		erx_file_cwd_keep(&c->image[i], start->cwd);
 		return (true);
 	}
 	return (false);
@@ -535,6 +537,37 @@ erx_file_ns_replace(erx_file_core_t *c, uint64_t label, erx_file_ns_t *ns)
 	old = im->ns;
 	im->ns = ns;
 	return (erx_file_leave(c, (done_t){ .ok = true, .let_go = erx_file_ns_let(old) }));
+}
+
+void
+erx_file_cwd_keep(image_t *im, erx_ns_names_t place)
+{
+	im->cwd_len = (uint32_t)place.len;
+	if (place.len > 0)
+		memcpy(im->cwd, place.text, place.len);
+}
+
+erx_file_effects_t
+erx_file_cwd_set(erx_file_core_t *c, uint64_t label, erx_ns_names_t place)
+{
+	image_t *im = erx_file_live_image(c, label);
+
+	if (im == NULL || !place_valid(place.text, place.len))
+		return (erx_file_leave(c, (done_t){ .ok = false }));
+	erx_file_cwd_keep(im, place);
+	return (erx_file_leave(c, (done_t){ .ok = true }));
+}
+
+erx_file_effects_t
+erx_file_cwd_get(erx_file_core_t *c, uint64_t label, char out[ERX_PATH_MAX], size_t *len)
+{
+	const image_t *im = erx_file_live_image(c, label);
+
+	if (im == NULL)
+		return (erx_file_leave(c, (done_t){ .ok = false }));
+	memcpy(out, im->cwd, im->cwd_len);
+	*len = im->cwd_len;
+	return (erx_file_leave(c, (done_t){ .ok = true }));
 }
 
 /* The gate's answer of a status alone: an i32 and four zero bytes. */

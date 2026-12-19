@@ -1,4 +1,4 @@
-item(id: :file_gate_first_program_calls, title: "files, a program's path calls other than an absolute stat and open still take the channel", severity: :high) {
+item(id: :file_gate_first_program_calls, title: "files, a program's path calls other than stat, open and chdir from / or the working directory still take the channel", severity: :high) {
   body(text: """
     The gate first, else the handler, is built for a program's `stat`, `lstat` and `fstatat`
     of an absolute path and for its `open` of one: each goes through the gate, the core
@@ -8,11 +8,14 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
     `futimens` and `close` of it are gate records the step answers (`fchown` is a `fstat`;
     a `futimens` of a time before the epoch is `EINVAL`, as on a handler's open, since a
     file's server and the record keep unsigned seconds), and a spawn hands it on as
-    `{core, Index, Generation}`. Still on
-    the channel alone: a relative path (the core's working directory is not kept current
-    until the handler's `cwd` control exists), a path from a directory open, `unlink`,
+    `{core, Index, Generation}`. The core keeps the working directory: a `chdir` from `/` or
+    the working directory goes through the gate first, and one the handler resolves it sets
+    in the core with the `cwd` control before it answers, so a relative `stat` and `open`
+    take the gate too, and the handler reads the working directory with the `place`
+    control for a path from it. Still on
+    the channel alone: a path from a directory open, `unlink`,
     `mkdir`, `rmdir`, `rename`, `link`, `readlink`, `access` and `chmod` by name. An open the
-    handler makes, of a relative path or a path from an open, stays a handler's open even
+    handler makes, of a path from an open, stays a handler's open even
     where it lands on `/tmp`, against the design's "every open that lands on `/tmp` is a
     core open". Directory opens on `/tmp` need the place their description holds, for
     `openat` and `fchdir` from them. Before the gate takes a create or a delete by name, the
@@ -20,17 +23,8 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
     sends it elsewhere: the handler's table places `/dev` and `/bin`. liberx has no exec or
     fork; when it has, they pass a core open as a spawn does.
     
-    The remainder lands in four steps, each one reviewed commit. G1: the core keeps the
-    working directory (the `chdir` record answered in the step, the handler's `cwd` control
-    for a `chdir` it resolves, `liberx`'s one `chdir` lock) and a relative `stat` and `open`
-    go through the gate first; its counting figure is the design's "`stat` of a path on
-    `/tmp`, from a working directory on `/tmp`" row, 1 gate call and 0 channel requests,
-    which the programs suite's `stdio` case checks as no file request for a copy by
-    relative paths, and its keeper check is `pathcalls`' step 38, a relative create after
-    a `chdir`, run from a start in `/tmp`. G1 needs the `place` control for the working
-    directory, since a call the gate answers `elsewhere` must start where the core keeps
-    the working directory once a `chdir` can be answered in the step; the half of `place`
-    for a directory open of the core stays with G3. G2: the step answers `mkdir`,
+    The remainder lands in three steps, each one reviewed commit; the half of the `place`
+    control for a directory open of the core comes with G3. G2: the step answers `mkdir`,
     `unlink`, `rmdir`, `readlink`, `chmod`, `chown` and `utimens` by path, `access`,
     `rename`, `link` and `symlink`, and `liberx` sends each through the gate first. G3:
     directory opens on `/tmp` are core descriptions that hold their place, for `openat`,
@@ -52,11 +46,10 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
     `erx_file_open_setattr` does. A number the image's table does not hold answers `EBADF`,
     but a number of generation 0, a handler's, goes on to the handler, since `fstat` of a
     handler's open still takes the gate (the channel's `{file, getattr, Open}` was deleted
-    for it). The core leaves to the handler a relative path, a path from an open, a create
+    for it). The core leaves to the handler a path from an open, a create
     ending in `/`, and a directory, whose description would need its place. The programs
     suite's `stdio` case counts the file requests the handler takes for a copy between two
-    `/tmp` files, 0 by absolute paths and 12 one-slot reads and 12 writes by paths relative
-    to `/tmp`, which the handler opens; the core's steps and the program's kernel calls of
+    `/tmp` files, 0 by absolute paths and 0 by paths relative to `/tmp`; the core's steps and the program's kernel calls of
     the counting rows are not counted on QEMU, since nothing reports a core's steps. End to
     end, the suite's rc points read back with `rcio cat`, by an absolute `/tmp` path the
     core answers, what rc's `>` wrote through the session's Erlang; that case does not
@@ -65,8 +58,8 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
     child cannot yet write through an inherited core open at the offset it shares with its
     parent, and that check of spawnio lands with the fix. An untar into `/tmp` is the posix
     benchmark's untar row, whose check compares every extracted file with the tree's; its
-    toybox `tar` extracts by paths relative to the directory it made, so those opens are
-    the handler's until relative paths take the gate.
+    toybox `tar` extracts by paths relative to the directory it made, whose opens take the
+    gate, and its `mkdir`s and `chmod`s the channel until G2.
     
     Before that too: fstat of a handler open back on the channel, so the gate never carries a
     handler's number. A program's image holds at most `prog_fds_max` core opens (the core

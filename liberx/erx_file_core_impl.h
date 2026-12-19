@@ -687,11 +687,13 @@ void		 erx_file_flight_finish(erx_file_core_t *, uint32_t entry);
 void		erx_file_image_opens_end(erx_file_core_t *, uint64_t label);
 /* The live image label names, or NULL. */
 image_t		*erx_file_live_image(erx_file_core_t *, uint64_t label);
+/* Makes place, plain names within ERX_PATH_MAX, the image's working directory: its one writer. */
+void		erx_file_cwd_keep(image_t *, erx_ns_names_t place);
 bool		erx_file_desc_handed(erx_file_core_t *, uint32_t index, erx_file_message_t *m);
 
 /*
  * The gate's answer, in the step at now, to a program's record
- * (erx_file_desc.c): a stat and an open by an absolute path, resolved over
+ * (erx_file_desc.c): a stat, an open and a chdir by path, resolved over
  * the image's table, answered when they land wholly on entries of the
  * core's tree and ERX_FILE_STATUS_ELSEWHERE, bare, otherwise; and an fstat,
  * a read, a write, an lseek and a close of an open of the image's table,

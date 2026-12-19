@@ -2485,7 +2485,8 @@ test_gateopen(void)
 	CHECK(gate_open(&wd, 0, "/tmp/l", rw, creat, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE, "a link out of /tmp");
 	CHECK(gate_open(&wd, 0, "/newname", wo, creat, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE,
 	    "a create in the empty root answered EROFS");
-	CHECK(gate_open(&wd, 0, "f", ro, 0, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE, "a relative path resolved");
+	CHECK(gate_open(&wd, 0, "f", ro, 0, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE,
+	    "a relative path from home, which no entry places, resolved");
 	CHECK(gate_open(&wd, 0, "/tmp/g/", wo, creat, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE, "a create of a directory");
 	/* A handler's number, of generation 0, goes on to the handler. */
 	ans = gate_send(&wd, 1, ERX_FILE_OP_GETATTR, 5, 12);
@@ -2494,6 +2495,112 @@ test_gateopen(void)
 	tree_whole(&wd);
 	world_free(&wd);
 	printf("ok gateopen\n");
+}
+
+/* A program's chdir of path through the gate on slot 0, record number: the gate's answer, its text in the slot. */
+static erx_file_answer_t
+gate_chdir(world_t *wd, const char *path, uint32_t number)
+{
+	erx_file_chdir_head_t h;
+
+	memset(&h, 0, sizeof(h));
+	h.op = ERX_FILE_OP_CHDIR;
+	h.version = ERX_FILE_RECORD_VERSION;
+	h.place.number = ERX_FILE_PLACE_CWD;
+	h.place.u.cwd.f0 = (uint32_t)strlen(path);
+	h.place.u.cwd.f1 = ERX_FILE_LINK_FOLLOW;
+	memcpy(wd->area[0]->slots, path, strlen(path));
+	return (gate_head(wd, 0, &h, sizeof(h), number));
+}
+
+/* A chdir's status through the gate, 0 only when it answered want as its text. */
+static int32_t
+chdir_status(world_t *wd, const char *path, const char *want, uint32_t number)
+{
+	const erx_file_answer_t ans = gate_chdir(wd, path, number);
+	erx_file_chdir_reply_t r;
+
+	if (gate_status(&ans) != 0)
+		return (gate_status(&ans));
+	memcpy(&r, ans.head, sizeof(r));
+	CHECK(want != NULL && r.path == strlen(want) && memcmp(wd->area[0]->slots, want, r.path) == 0,
+	    "the chdir of %s answered %.*s", path, (int)r.path, (const char *)wd->area[0]->slots);
+	return (0);
+}
+
+/* Whether the image's working directory, as the place control reads it, is want. */
+static bool
+cwd_is(world_t *wd, const char *want)
+{
+	char out[ERX_PATH_MAX];
+	size_t len = 0;
+
+	return (erx_file_cwd_get(wd->core, wd->label[0], out, &len).ok && len == strlen(want) &&
+	    memcmp(out, want, len) == 0);
+}
+
+/*
+ * The core keeps the working directory (docs/design-file-requests.md, "The
+ * working directory has one keeper, the core"): a chdir that lands on a
+ * directory of /tmp's tree is answered in the step with its absolute text,
+ * links and ".." resolved, and every later relative stat and open resolves
+ * from there; a file is ENOTDIR, a directory without its search bit EACCES
+ * and a missing name ENOENT, and a chdir that leaves the core's entries goes
+ * elsewhere, each with the working directory where it was.  The handler's
+ * cwd control takes only a place, and the place control reads it back; a
+ * directory removed under it leaves a relative path ENOENT, the core's
+ * answer.
+ */
+static void
+test_cwd(void)
+{
+	static _Alignas(8) char mem[1 << 12];
+	char text[128];
+	erx_file_tmp_answer_t a;
+	erx_file_ns_t *ns;
+	uint32_t n = 0;
+	world_t wd;
+
+	tmp_world(&wd);
+	(void)snprintf(text, sizeof(text), "2 1 2 %llu 3 tmp 0  2 2 0 3 dev 0  ", (unsigned long long)TMP_DEV);
+	CHECK((ns = table_of(text, mem)) != NULL && erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "the table");
+	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d"), 0755, ERX_FILE_RW, NOW, &a));
+	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d/e"), 0755, ERX_FILE_RW, NOW, &a));
+	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("shut"), 0600, ERX_FILE_RW, NOW, &a));
+	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("k"), (erx_tmp_bytes_t){ (const uint8_t *)"d/e", 3 },
+	    ERX_FILE_RW, NOW, &a));
+	(void)opened(&wd, 0, "d/f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
+
+	CHECK(cwd_is(&wd, "home") && stat_mode(&wd, "f", true, ++n) == ERX_FILE_STATUS_ELSEWHERE,
+	    "a path from the start's home, which no entry places, answered");
+	CHECK(chdir_status(&wd, "/tmp/d", "/tmp/d", ++n) == 0 && cwd_is(&wd, "tmp/d"), "a chdir on /tmp not kept");
+	CHECK(stat_mode(&wd, "f", true, ++n) == S_IFREG, "a relative stat not from the working directory");
+	CHECK(gate_open(&wd, 0, "g", ERX_FILE_ACCESS_WRITE, ERX_FILE_OPEN_CREATE, true, ++n) > 0 &&
+	    stat_mode(&wd, "/tmp/d/g", true, ++n) == S_IFREG, "a relative create not made in the working directory");
+	CHECK(chdir_status(&wd, "e/..", "/tmp/d", ++n) == 0, "a relative chdir with .. not resolved");
+	CHECK(chdir_status(&wd, "../k", "/tmp/d/e", ++n) == 0 && cwd_is(&wd, "tmp/d/e"), "a link not followed to its place");
+	CHECK(chdir_status(&wd, "../f", NULL, ++n) == ENOTDIR, "a chdir to a file not ENOTDIR");
+	CHECK(chdir_status(&wd, "/tmp/shut", NULL, ++n) == EACCES, "a chdir without the search bit not EACCES");
+	CHECK(chdir_status(&wd, "nope", NULL, ++n) == ENOENT, "a chdir to a missing name not ENOENT");
+	CHECK(chdir_status(&wd, "/dev", NULL, ++n) == ERX_FILE_STATUS_ELSEWHERE, "a chdir off the core's entries answered");
+	CHECK(cwd_is(&wd, "tmp/d/e") && stat_mode(&wd, "../f", true, ++n) == S_IFREG,
+	    "a refused chdir moved the working directory");
+	/* The handler's cwd control, for a chdir it resolved. */
+	CHECK(erx_file_cwd_set(wd.core, wd.label[0], names("tmp/d")).ok && cwd_is(&wd, "tmp/d") &&
+	    stat_mode(&wd, "f", true, ++n) == S_IFREG, "the cwd control's place not kept");
+	CHECK(!erx_file_cwd_set(wd.core, wd.label[0], names("tmp/../d")).ok &&
+	    !erx_file_cwd_set(wd.core, wd.label[0], names("tmp//d")).ok &&
+	    !erx_file_cwd_set(wd.core, wd.label[0], names("/tmp")).ok && cwd_is(&wd, "tmp/d"),
+	    "the cwd control took names that are no place");
+	CHECK(erx_file_cwd_set(wd.core, wd.label[0], names("")).ok && cwd_is(&wd, ""), "the root not a place");
+	/* A directory removed under the working directory. */
+	CHECK(chdir_status(&wd, "/tmp/d/e", "/tmp/d/e", ++n) == 0, "a chdir to the directory to remove");
+	STEPPED(&wd, erx_file_tmp_unlink(wd.core, wd.label[0], names("d/e"), ERX_TMP_UNLINK_DIRECTORY, ERX_FILE_RW, NOW, &a));
+	CHECK(stat_mode(&wd, "x", true, ++n) == ENOENT && stat_mode(&wd, "..", true, ++n) == S_IFDIR,
+	    "a path from a removed directory not the core's ENOENT");
+	tree_whole(&wd);
+	world_free(&wd);
+	printf("ok cwd\n");
 }
 
 /*
@@ -2713,6 +2820,7 @@ main(int argc, char **argv)
 		{ "starts", test_starts },
 		{ "gate", test_gate },
 		{ "paths", test_paths },
+		{ "cwd", test_cwd },
 		{ "gateopen", test_gateopen },
 		{ "erlang", test_erlang },
 		{ "links", test_links },

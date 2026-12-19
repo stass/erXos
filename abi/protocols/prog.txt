@@ -497,8 +497,9 @@ protocol erx_prog
     # open's description (docs/design-programs.md, "The program protocol").
     case local =seek open seek_offset whence
     reply seek_reply
-    # chdir: the handler resolves Path as set_cwd does and keeps the place
-    # it reached as the program's working directory.
+    # chdir: the handler resolves Path as set_cwd does and sets the place it
+    # reached as the program's working directory in the session's file core,
+    # its one keeper, before it answers.
     case local =chdir path_base file_path
     reply cwd_reply
   union notice

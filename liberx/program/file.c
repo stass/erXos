@@ -59,13 +59,16 @@
 #define OPEN_IGNORED	(O_CLOEXEC | O_NOCTTY | O_NONBLOCK | LARGEFILE)
 
 /*
- * The working directory as the handler last answered it, NUL-terminated:
- * the startup message's, then each chdir's reply, "/" until the start sets
- * it.  The handler keeps the place every path resolves from; this copy is
- * what getcwd answers and what a spawn plans a child's from, guarded by
- * cwd_lock.  chdir_lock holds one chdir at a time from its request to its
- * reply, so the handler takes chdirs in the order their replies set the
- * copy and the copy is always the handler's place; getcwd never waits on it.
+ * The working directory's text as the last chdir's answer gave it,
+ * NUL-terminated: the startup message's, then each chdir's, "/" until the
+ * start sets it.  The session's file core keeps the place every path
+ * resolves from (docs/design-file-requests.md, "The working directory has
+ * one keeper, the core"); this copy is what getcwd answers and what a
+ * spawn plans a child's from, guarded by cwd_lock.  chdir_lock holds one
+ * chdir at a time, through the gate and on the channel alike, from its
+ * request to its answer, so the core takes chdirs in the order their
+ * answers set the copy and the copy always names the core's place; getcwd
+ * never waits on it.
  */
 static pthread_mutex_t chdir_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t cwd_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -297,8 +300,8 @@ gate_errno(int32_t status)
 }
 
 /*
- * An open of an absolute path through the image's file gate first
- * (docs/design-file-requests.md, "The handler's places"): 0 and the core's
+ * An open of a path from "/" or the working directory through the image's
+ * file gate first (docs/design-file-requests.md, "The handler's places"): 0 and the core's
  * open in *open, a negative errno the core answered, or 1 when it answered
  * elsewhere, and the caller sends the same open to the handler on the
  * channel.  flags were checked whole by open_plan, and mode is the plan's,
@@ -347,10 +350,11 @@ gate_open(const char *path, size_t len, int flags, uint16_t mode, uint64_t *open
 }
 
 /*
- * An absolute path goes through the gate first, and the core's answer makes
- * an open of the core; one the core answers elsewhere, and a relative one,
- * go to the handler, whose answer is a core open for one that lands on /tmp
- * and is no directory, and a handler's open for every other.
+ * A path from "/" or the working directory goes through the gate first, and
+ * the core's answer makes an open of the core; one the core answers
+ * elsewhere, and one from a directory open, go to the handler, whose answer
+ * is a core open for one that lands on /tmp and is no directory, and a
+ * handler's open for every other.
  */
 int
 erx_prog_file_openat(int dirfd, const char *path, int flags, mode_t mode)
@@ -372,7 +376,7 @@ erx_prog_file_openat(int dirfd, const char *path, int flags, mode_t mode)
 		return (fd);
 	}
 	if ((status = path_take(dirfd, path, &p)) == 0) {
-		status = path[0] == '/' ? gate_open(path, p.len, flags, plan.mode, &number) : 1;
+		status = p.dir == NULL ? gate_open(path, p.len, flags, plan.mode, &number) : 1;
 		if (status == 0)
 			way = ERX_PROG_FILE_CORE;
 		else if (status == 1)
@@ -959,7 +963,7 @@ erx_prog_file_getattr(erx_prog_file_t *file, struct stat *st)
 }
 
 /*
- * A stat of an absolute path through the image's file gate first
+ * A stat of a path from "/" or the working directory through the image's file gate first
  * (docs/design-file-requests.md, "The handler's places"): 0 or a negative
  * errno the core answered, or 1 when it answered elsewhere, and the caller
  * sends the same call to the handler on the channel.  Its path goes in the
@@ -1115,8 +1119,8 @@ erx_prog_file_fstatat(int dirfd, const char *path, struct stat *st, int flags)
 		return (erx_prog_fd_fstat(dirfd, st));
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
-	/* An absolute path goes through the gate first; a relative one starts where the handler keeps it. */
-	if (path[0] == '/' && (status = gate_stat(path, p.len, flags, st)) != 1) {
+	/* A path from "/" or the working directory goes through the gate first; one from a directory open, on the channel. */
+	if (p.dir == NULL && (status = gate_stat(path, p.len, flags, st)) != 1) {
 		path_put(&p);
 		return (status);
 	}
@@ -1335,7 +1339,52 @@ erx_prog_file_readlinkat(int dirfd, const char *path, char *buf, size_t size)
 	return (copy.result);
 }
 
-/* A chdir's answer, taken while its frame is alive: 0 once the place is the copy, or the negative errno. */
+/*
+ * A chdir of a path from "/" or the working directory through the image's
+ * file gate first (docs/design-file-requests.md, "The working directory has
+ * one keeper, the core"): 0 once the core keeps the directory the path
+ * reached and the copy is its text, which the answer leaves in the record's
+ * slot; a negative errno the core answered; or 1 when it answered
+ * elsewhere, and the caller sends the chdir to the handler on the channel.
+ * The caller holds chdir_lock.  The core keeps the directory in the step
+ * that answers, so a gate call that fails after it, which only a broken
+ * session makes, leaves the copy behind the core's place until the next
+ * chdir.
+ */
+static int
+gate_chdir(const char *path, size_t len)
+{
+	erx_file_chdir_reply_t reply = { 0 };
+	erx_file_chdir_head_t head;
+	uint32_t slot;
+	int status;
+
+	/* The core refuses a head whose padding is not zero, so every byte is set first. */
+	memset(&head, 0, sizeof(head));
+	head.op = ERX_FILE_OP_CHDIR;
+	head.version = ERX_FILE_RECORD_VERSION;
+	head.place.number = ERX_FILE_PLACE_CWD;
+	head.place.u.cwd.f0 = (uint32_t)len;
+	head.place.u.cwd.f1 = ERX_FILE_LINK_FOLLOW;
+	slot = erx_prog_data_take();
+	memcpy(erx_prog_data_bytes(slot), path, len);
+	status = erx_prog_data_call(slot, &head, sizeof(head), &reply, sizeof(reply));
+	if (status == 0 && reply.status == 0) {
+		/* The copy holds ERX_PROG_PATH_MAX bytes and its NUL. */
+		if (reply.path <= ERX_PROG_PATH_MAX)
+			erx_prog_file_cwd_set(erx_prog_data_bytes(slot), reply.path);
+		else
+			status = -EIO;
+	}
+	erx_prog_data_give(slot);
+	if (status != 0)
+		return (status);
+	if (reply.status == ERX_FILE_STATUS_ELSEWHERE)
+		return (1);
+	return (reply.status != 0 ? gate_errno(reply.status) : 0);
+}
+
+/* A chdir's answer on the channel, taken while its frame is alive: 0 once the place is the copy, or the negative errno. */
 static void
 cwd_reply(const erx_prog_reply_t *reply, void *arg)
 {
@@ -1349,27 +1398,46 @@ cwd_reply(const erx_prog_reply_t *reply, void *arg)
 	*(int *)arg = 0;
 }
 
-/* {local, chdir, Base, Path} from dirfd: 0 once the handler's place is the copy, or a negative errno. */
+/*
+ * {local, chdir, Base, Path} on the channel, which the handler resolves and
+ * sets in the core before it answers: 0 once the place is the copy, or a
+ * negative errno.  The caller holds chdir_lock.
+ */
 static int
-chdir_at(int dirfd, const char *path)
+channel_chdir(const path_arg_t *p)
 {
 	uint8_t value[VALUE_MAX];
 	erx_etf_writer_t w;
-	path_arg_t p;
 	size_t len;
+	int status;
+
+	value_start(&w, value, 4, "local", "chdir");
+	put_path(&w, p);
+	if (!erx_etf_writer_done(&w, &len))
+		return (-EIO);
+	if (erx_prog_channel_request(ERX_PROG_REQUEST_LOCAL_CHDIR, value, len, cwd_reply, &status) != ERX_OK)
+		return (-EIO);
+	return (status);
+}
+
+/*
+ * A chdir from dirfd: a path from "/" or the working directory through the
+ * gate first, and on the channel when the core answers elsewhere; one from
+ * a directory open, a handler's, on the channel alone.  0, or a negative
+ * errno.
+ */
+static int
+chdir_at(int dirfd, const char *path)
+{
+	path_arg_t p;
 	int status;
 
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
-	value_start(&w, value, 4, "local", "chdir");
-	put_path(&w, &p);
-	if (!erx_etf_writer_done(&w, &len)) {
-		path_put(&p);
-		return (-EIO);
-	}
 	pthread_mutex_lock(&chdir_lock);
-	if (erx_prog_channel_request(ERX_PROG_REQUEST_LOCAL_CHDIR, value, len, cwd_reply, &status) != ERX_OK)
-		status = -EIO;
+	status = p.dir == NULL ? gate_chdir(path, p.len) : 1;
+	if (status == 1)
+		status = channel_chdir(&p);
 	pthread_mutex_unlock(&chdir_lock);
 	path_put(&p);
 	return (status);

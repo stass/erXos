@@ -374,6 +374,14 @@ act({answer, Answer}, #h{reply = To} = H) ->
 act({open_core, Slot, Case, Point, Below, Flags, Mode}, #h{port = Port} = H) ->
     Answer = driver(Port, fun() -> erx_program:open_core(Port, Point, Below, Flags, Mode) end, {error, ebadf}),
     {event, {core_opened, Slot, Case, Answer}, H};
+%% The program's working directory, which the core alone keeps, read for a path
+%% that starts there; and a chdir's place set there before the chdir answers. A
+%% port that has closed answers ebadf, as the program's end does every call.
+act({place, Slot}, #h{port = Port} = H) ->
+    {event, {placed, Slot, driver(Port, fun() -> erx_program:place(Port) end, {error, ebadf})}, H};
+act({set_cwd, Slot, Place, Text}, #h{port = Port} = H) ->
+    Answer = driver(Port, fun() -> erx_program:set_cwd(Port, Place) end, {error, ebadf}),
+    {event, {cwd_set, Slot, Text, Answer}, H};
 %% A table the driver refuses leaves the image on its old one: the program's
 %% next resolution over it reaches no window's /dev, which the handler still
 %% serves through the open it relays.

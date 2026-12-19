@@ -1238,15 +1238,66 @@ stat_path(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, erx
 }
 
 /*
- * An open by path from "/", resolved over the image's table: 0 with the new
- * open's number in *open, an errno, SHORT or ELSEWHERE.  Its authority and
- * dev are the entry's the path resolved through, in the core's copy of the
- * image's table, never a field of the record.  The core leaves to the
- * handler a relative path, since it keeps no working directory current until
- * the handler's cwd control exists, a path from an open, a create whose path
- * ends in '/', and a directory, whose description would need the place it
- * holds for openat and fchdir from it.  O_CREAT with O_EXCL follows no last
- * link, as FreeBSD's vn_open_cred clears FOLLOW for it.
+ * A chdir by path, from the image's working directory or from "/", resolved
+ * over its table (docs/design-file-requests.md, "The working directory has
+ * one keeper, the core"): 0 once the working directory is the place the
+ * path reached, its absolute text in slot and that text's length in *len;
+ * ENOTDIR for a place that is no directory and EACCES for a directory
+ * without its search bit, as erx_core_file:set_cwd answers; else an errno,
+ * SHORT or ELSEWHERE, as a stat by path answers.  Nothing changes unless it
+ * answers 0.
+ */
+static int
+chdir_path(erx_file_core_t *c, image_t *im, const erx_file_record_t *r, uint8_t *slot, uint32_t *len,
+    uint32_t *lack)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
+	erx_file_chdir_head_t h;
+	erx_ns_names_t target, place;
+	erx_tmp_reply_t t;
+	const erx_file_span_t *path;
+	size_t entry;
+	int error;
+
+	memcpy(&h, r->head, sizeof(h));
+	if (h.place.number != ERX_FILE_PLACE_CWD || r->tail.nspans < 1 || r->tail.copy == NULL)
+		return (ELSEWHERE);
+	path = &r->tail.span[0];
+	if (path->copy == ERX_FILE_NOT_COPIED)
+		return (ELSEWHERE);
+	error = resolve(c, im, (const char *)r->tail.copy + path->copy, path->len, ERX_RESOLVE_LOOKUP,
+	    h.place.u.cwd.f1 == ERX_FILE_LINK_FOLLOW, &target, &entry, lack);
+	if (error != 0)
+		return (error);
+	if ((error = look_up(c, target.text, target.len, 0, &q.u.node.ino, lack)) != 0 ||
+	    (error = tree_step(c, &q, 0, &t, lack)) != 0)
+		return (error);
+	if (t.attr.kind != ERX_TMP_DIRECTORY)
+		return (ENOTDIR);
+	/* /tmp keeps one owner, so the search bit is the owner's, as erx_core_file:set_cwd reads it. */
+	if ((t.attr.mode & S_IXUSR) == 0)
+		return (EACCES);
+	/* The resolver's place is plain names within ERX_PATH_MAX, so "/" and it fit a slot. */
+	place = erx_resolve_place(&c->resolve);
+	slot[0] = '/';
+	memcpy(slot + 1, place.text, place.len);
+	*len = (uint32_t)place.len + 1;
+	erx_file_cwd_keep(im, place);
+	return (0);
+}
+
+_Static_assert(ERX_PATH_MAX + 1 <= ERX_PROG_DATA_SLOT_BYTES, "a chdir's answer fits its slot");
+
+/*
+ * An open by path, from the image's working directory or from "/", resolved
+ * over the image's table: 0 with the new open's number in *open, an errno,
+ * SHORT or ELSEWHERE.  Its authority and dev are the entry's the path
+ * resolved through, in the core's copy of the image's table, never a field
+ * of the record.  The core leaves to the handler a path from an open, a
+ * create whose path ends in '/', and a directory, whose description would
+ * need the place it holds for openat and fchdir from it.  O_CREAT with
+ * O_EXCL follows no last link, as FreeBSD's vn_open_cred clears FOLLOW for
+ * it.
  */
 static int
 open_path(erx_file_core_t *c, uint32_t image, const erx_file_record_t *r, int64_t now, uint64_t *open,
@@ -1274,7 +1325,7 @@ open_path(erx_file_core_t *c, uint32_t image, const erx_file_record_t *r, int64_
 	text = (const char *)r->tail.copy + r->tail.span[0].copy;
 	len = r->tail.span[0].len;
 	create = (h.flags & ERX_FILE_OPEN_CREATE) != 0;
-	if (len == 0 || text[0] != '/' || (create && text[len - 1] == '/'))
+	if (len == 0 || (create && text[len - 1] == '/'))
 		return (ELSEWHERE);
 	follow = h.place.u.cwd.f1 == ERX_FILE_LINK_FOLLOW && !(create && (h.flags & ERX_FILE_OPEN_EXCL) != 0);
 	error = resolve(c, im, text, len, create ? ERX_RESOLVE_CREATE : ERX_RESOLVE_LOOKUP, follow, &target, &entry,
@@ -1555,8 +1606,9 @@ by_path(const erx_file_record_t *r)
 }
 
 /*
- * The step's answer to a program's record, in a: a stat and an open by path
- * resolved over the image's table, answered or elsewhere; an fstat, a read, a
+ * The step's answer to a program's record, in a: a stat, an open and a chdir
+ * by path resolved over the image's table, answered or elsewhere, a chdir's
+ * working directory in slot; an fstat, a read, a
  * write, an lseek, an fsync, a setattr (fchmod, ftruncate, futimens) and a
  * close of an open of the image's table on /tmp's tree,
  * the bytes in slot, the record's data slot.  A number the image's table does
@@ -1579,6 +1631,7 @@ erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t
 	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
 	erx_tmp_reply_t t;
 	uint64_t dev = 0, open = 0, count = 0, at = 0;
+	uint32_t cwd_len = 0;
 	int32_t status = 0;
 
 	*lack = 0;
@@ -1586,6 +1639,8 @@ erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t
 		status = stat_path(c, &c->image[image], r, &t.attr, &dev, lack);
 	} else if (r->op->number == ERX_FILE_OP_OPEN) {
 		status = open_path(c, image, r, now, &open, lack);
+	} else if (r->op->number == ERX_FILE_OP_CHDIR) {
+		status = chdir_path(c, &c->image[image], r, slot, &cwd_len, lack);
 	} else if (named == 0) {
 		return (false);
 	} else if (o == NULL && named >> 32 == 0) {
@@ -1638,6 +1693,9 @@ erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t
 		break;
 	case ERX_FILE_OP_SEEK:
 		reply_set(a, offsetof(erx_file_seek_reply_t, offset), &at, sizeof(at));
+		break;
+	case ERX_FILE_OP_CHDIR:
+		reply_set(a, offsetof(erx_file_chdir_reply_t, path), &cwd_len, sizeof(cwd_len));
 		break;
 	default:
 		break;

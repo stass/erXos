@@ -375,6 +375,8 @@ limit program_cap_limit u32 16
 # the session's file core, which a child's start shares the image's core
 # opens from (docs/design-programs.md#the-startup-message), and a /tmp open
 # the handler resolved, which the core installs in the image's own table
+# (docs/design-file-requests.md#the-handlers-places), and the image's
+# working directory set and read, which the core alone keeps
 # (docs/design-file-requests.md#the-handlers-places).
 enum program_control u8
   value started 1
@@ -387,6 +389,8 @@ enum program_control u8
   value table 8
   value file_label 9
   value open 10
+  value cwd 11
+  value place 12
 # What serves an entry of a program's namespace table as the program
 # driver carries it to the session's file core: a tree of the core, or an
 # owner (docs/design-file-requests.md#one-resolver).

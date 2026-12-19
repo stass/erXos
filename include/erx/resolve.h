@@ -163,6 +163,12 @@ void	erx_resolve_walked(erx_resolve_t *, const erx_resolve_reply_t *,
  * link.
  */
 bool	erx_resolve_reached(const erx_resolve_t *, const erx_resolve_reply_t *);
+/*
+ * The namespace place the resolution has reached, as names; once
+ * erx_resolve_reached answers true, the target's.  Valid until the
+ * resolution's next call.
+ */
+erx_ns_names_t	erx_resolve_place(const erx_resolve_t *);
 /* Goes on from a READ_LINK: error 0 and the link's text, or its errno. */
 void	erx_resolve_read(erx_resolve_t *, int error, const char *text,
 	    size_t len, erx_resolve_action_t *);
