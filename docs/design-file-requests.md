@@ -2743,8 +2743,8 @@ they do through a read-only entry.
   The core keeps the list for the session's life and never merges
   again: a lookup is one search of it and a listing reads it in order.
   A file of it has mode 0555, so `access` with `X_OK` finds it as
-  `posix_spawnp` searches, and a directory 0555 ([Open
-  decisions](#open-decisions)): a release program's file reads as the
+  `posix_spawnp` searches, and a directory 0555 ([decision
+  23](#decisions-taken)): a release program's file reads as the
   same program reads in the release slice, and an Erlang command's file
   has no bytes, size 0. A spawn's or an exec's path that resolves into it
   names a command or a release program, which the handler starts by
@@ -2789,7 +2789,7 @@ an open of `/dev/draw` that would otherwise reach the session's shared
 gives the program a window
 ([design-files.md](design-files.md#a-programs-window)). Each is an
 entry of the kind `handler` in the program's whole table, at exactly
-that name ([Open decisions](#open-decisions)), and the step sees it
+that name ([decision 22](#decisions-taken)), and the step sees it
 only for an open whose path ends there: every other call, every other
 path through the name and every listing resolves as if the table had no
 entry there, as the `windows` rule leaves a display's facet out
@@ -5484,7 +5484,7 @@ recorded number must state.
   (`fstat_gate_legs`). Local owners would need the binary record and
   `erx_file:reply/2` before package 5 gives them both, and the
   handler's own names, `/dev/tty` and a program's first `/dev/draw`,
-  a route back to it from the core ([Open decisions](#open-decisions)).
+  a route back to it from the core ([decision 22](#decisions-taken)).
 * **Every record off `/tmp` handed to the program's handler through
   the core's port**, as package 4's first step hands the handler
   every record. It keeps one way for every call, but a call carried so
@@ -5706,92 +5706,44 @@ recorded number must state.
    the controls `place`, `open` and `table` reaching a program's table
    for a start, the filler and `ns`. EROFS images stay with the export's Erlang reader.
 
-## Open decisions
-
-Every other decision this design needed is taken
-([Decisions taken](#decisions-taken)). Two are open, and block only
-package 5's session half
-([plan.md](plan.md#order-of-work-file-requests)), not `/tmp` in the
-core:
-
-1. **How the names a program's handler serves reach it once grants
-   are the core's.** From package 5 a place on a grant goes to its
-   owner, but two opens of the export's `/dev` are the handler's own:
-   an open of `/dev/tty`, which the handler makes into a terminal's
-   description at the relay
-   ([design-programs.md](design-programs.md#the-terminal)), and an open
-   of `/dev/draw` that would reach the session's shared `/dev`, or a
-   facet the session mounts at exactly `/dev`, at which the handler
-   gives the program a window and replaces its table
-   ([design-programs.md](design-programs.md#the-handler), "A window at
-   the first open of `/dev/draw`"; [design-files.md](design-files.md#a-programs-window)).
-   Any other entry at `/dev` takes `draw` as an ordinary name and
-   opens no window. Before package 5 both reach the handler, as every
-   place off the core's trees does. The options:
-   * **(a)** An entry of the kind `handler` at `/dev/tty`, and at
-     `/dev/draw` only where an open of it gives a window, seen by the
-     step only for an open that ends there; the step answers that open
-     `elsewhere` with the name, and the handler resolves nothing.
-     `liberx` sends the `tty` open by name, a handler open, and for
-     `draw` the request `window`, after whose `ok` it opens `/dev/draw`
-     through the gate, on the window's tree. Every other call at
-     the two names is the export's. Every `draw` descriptor is then a
-     core open of the window's tree, the first included; the channel
-     loses every path request but those two; `link` and `symlink`
-     need no channel request, since they never reach the handler; and
-     the window's open costs one gate call more, once in a program's
-     life.
-   * **(b)** As (a), but the handler answers the first open of
-     `/dev/draw` with a handler open of its own, relaying the draw
-     connection, so no open is made twice. A program then holds two
-     kinds of descriptor for one file, the first open the handler's and
-     every later one, and its children's, the window tree's, and the
-     handler relays `draw` beside the tree's owner.
-   * **(c)** The export's owner passes those opens to the program's
-     handler. The export would need to know each record's image, and a
-     second route from an owner to a handler would be made.
-
-   **Recommendation:** (a). It adds no authority, since the handler
-   makes those opens today under F3 of
-   [design-files.md](design-files.md#invariants), it keeps the trigger
-   conditions of [design-programs.md](design-programs.md#the-handler)
-   as a fact of the table that `joined/3` decides once, and it gives
-   one resolution and one kind of descriptor for each call. The design
-   text of [The handler's places](#the-handlers-places) is written for
-   it; (b) changes only the first open of `/dev/draw`, and (c) only
-   how the two opens reach the handler.
-2. **The mode of `/bin`'s files.** The export serves them as mode 0111,
-   which opens for nothing, but the rights function gives a regular
-   file `exec` only with the owner's `r` bit as well as its `x` bit
-   ([design-authority-ux.md](design-authority-ux.md#the-rights-function)),
-   so by it `access("/bin/grep", X_OK)` answers `EACCES`, against
-   [design-programs.md](design-programs.md#what-a-program-can-start)'s
-   `test -x /bin/grep` and `posix_spawnp`'s search. Once the core
-   answers `/bin` with the one rights function, the mode decides it.
-   The options:
-   * **(a)** Mode 0555 for every file of `/bin`: a release program's
-     file reads its image, as the same program reads in the release
-     slice, and an Erlang command's file has no bytes. What it adds: a
-     program may read, and through `/bin`'s `rx` entry map as code, a
-     release program it may already start, code of the boot image,
-     which no program can write (P10 of
-     [design-programs.md](design-programs.md#invariants)), even where
-     its entry at `/` is read-only. What it breaks: `cat /bin/ls` of an
-     Erlang command prints nothing where it fails with 0111.
-   * **(b)** Mode 0111, with a case of the rights function of its own
-     for `/bin`, keeps a file unreadable that has nothing to read, but
-     adds policy to the one rights function and gains no isolation of
-     writes, since no program can write `/bin` either way.
-
-   **Recommendation:** (a), on one condition: 0555 is sound for
-   immutable release programs only while an executable mapping keeps
-   the sealed object's path and the authority check of each request,
-   cache hits included, which the design gives: every map for code goes
-   through the `open` control's image check on every request whatever
-   the code cache holds, and an object is always a sealed copy
-   ([The handler's places](#the-handlers-places), "What the session
-   resolves for a program"; [Fixed trees](#fixed-trees)). The design
-   text of [Fixed trees](#fixed-trees) is written for it.
+22. **The handler's two names reach it as entries the step sees only
+   for an open.** An entry of the kind `handler` at `/dev/tty`, and at
+   `/dev/draw` only where an open of it gives a window, ends an open
+   whose path ends there with `elsewhere` and the name; the handler
+   resolves nothing. `liberx` sends the `tty` open by name, a handler
+   open, and for `draw` the request `window`, after whose `ok` it opens
+   `/dev/draw` through the gate, on the window's tree
+   ([The handler's places](#the-handlers-places)). It adds no
+   authority, since the handler makes those opens under F3 of
+   [design-files.md](design-files.md#invariants), and it keeps the
+   trigger of [design-programs.md](design-programs.md#the-handler) a
+   fact of the table that `joined/3` decides once. What it gains: one
+   resolution and one kind of descriptor for each call, every `draw`
+   descriptor a core open of the window's tree, the first included, and
+   a channel with no path request but those two. What it costs: the
+   window's open takes one gate call more, once in a program's life.
+   Weighed against it: the handler answering the first open of
+   `/dev/draw` with a relayed open of its own, which gives one file two
+   kinds of descriptor, and the export passing those opens to the
+   handler, which needs the export to know each record's image and adds
+   a second route from an owner to a handler.
+23. **Every file of `/bin` has mode 0555, and its directory 0555**, so
+   the one rights function gives `access("/bin/grep", X_OK)` and
+   `posix_spawnp`'s search the answer
+   [design-programs.md](design-programs.md#what-a-program-can-start)
+   states ([Fixed trees](#fixed-trees)). A release program's file reads
+   its image, as the same program reads in the release slice, and an
+   Erlang command's file has no bytes. What it adds: a program may read,
+   and through `/bin`'s `rx` entry map as code, a release program it may
+   already start, code of the boot image that no program can write (P10
+   of [design-programs.md](design-programs.md#invariants)). It is sound
+   because every map for code goes through the `open` control's image
+   check on every request, whatever the code cache holds, and an object
+   is always a sealed copy. What it breaks: `cat /bin/ls` of an Erlang
+   command prints nothing. Weighed against it: mode 0111 with a case of
+   the rights function of its own for `/bin`, which adds policy to the
+   one rights function and isolates no write, since no program can write
+   `/bin` either way.
 
 ## What changes in the owning documents
 

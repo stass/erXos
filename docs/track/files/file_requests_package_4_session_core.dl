@@ -28,7 +28,7 @@ item(id: :file_requests_package_4_session_core, title: "files, file requests pac
     """).
   see(target: "docs/design-file-requests.md#the-file-record").
   see(target: "docs/design-file-requests.md#the-records-binary-form").
-  see(target: "docs/design-file-requests.md#open-decisions").
+  see(target: "docs/design-file-requests.md#decisions-taken").
   see(target: "docs/design-file-requests.md#security").
   see(target: "docs/design-file-requests.md#tests").
   see(target: "docs/design-fiasco.md#message-gates").

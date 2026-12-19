@@ -21,7 +21,7 @@ item(id: :file_core_whole_program_table, title: "files, the core resolves each p
     """).
   see(target: "docs/design-file-requests.md#fixed-trees").
   see(target: "docs/design-file-requests.md#the-handlers-places").
-  see(target: "docs/design-file-requests.md#open-decisions").
+  see(target: "docs/design-file-requests.md#decisions-taken").
   see(target: "docs/plan.md#order-of-work-file-requests").
   tag(name: :planned_feature).
 }
