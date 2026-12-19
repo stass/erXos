@@ -884,8 +884,11 @@ export_names_test_() ->
     [?_assertEqual({error, einval}, Start([Bind([<<"dev">>, <<"null">>])], all)),
      ?_assertEqual({error, einval}, Start([Bind([<<"dev">>, <<"tty">>, <<"x">>])], all)),
      ?_assertEqual({error, einval}, Start([Bind([<<"etc">>, <<"passwd">>])], all)),
+     ?_assertEqual({error, einval}, Start([Bind([<<"etc">>, <<"group">>, <<"x">>])], all)),
      ?_assertEqual({error, einval}, Start([Bind([<<"dev">>, <<"tty">>, <<"x">>])], [{<<"/dev">>, ro}])),
-     %% Beside the export's names, and at /dev itself, an entry stays.
+     %% Beside the export's names, and at /dev or /etc itself, an entry stays.
+     ?_assertEqual(?PROGRAM(?TABLE ++ [Bind([<<"etc">>, <<"app">>])]), Start([Bind([<<"etc">>, <<"app">>])], all)),
+     ?_assertEqual(?PROGRAM(?TABLE ++ [Bind([<<"etc">>])]), Start([Bind([<<"etc">>])], all)),
      ?_assertEqual(?PROGRAM(?TABLE ++ [Bind([<<"dev">>, <<"draw">>])]), Start([Bind([<<"dev">>, <<"draw">>])], all)),
      ?_assertEqual(?PROGRAM(?TABLE ++ [Bind([<<"dev">>])]), Start([Bind([<<"dev">>])], all))].
 %% A program's window (docs/design-files.md, "A program's window"): after the
@@ -1021,42 +1024,71 @@ first_window_test_() ->
 
 %% Where the export and a grant meet (docs/design-files.md, "Narrowing for a
 %% program"): joined/3 joins a program's table with the session's export, Export,
-%% at each resolution. With no entry at exactly /dev, /dev is the export's; with a
-%% grant there, the export's devices stand before it and every other name, draw
-%% among them, reaches the grant; a program's own /dev, and a domain with no export,
-%% join nothing.
+%% at each resolution. With no entry at exactly /dev or /etc, the place is the
+%% export's; with a grant there, the export's names stand before it and every
+%% other name, draw among them, reaches the grant; /etc's entries are read-only
+%% whatever the grant's rights. A program's own /dev joins no
+%% /dev but keeps the export's /etc, a table narrowed away from / keeps both, and
+%% a domain with no export joins nothing.
 joined_test_() ->
     Export = list_to_pid("<0.4343.0>"),
     Handle = {Export, 1, <<"export">>, rw},
     On = fun(Point) -> #{point => Point, provider => {grant, {Export, 1}, <<"export">>}, root => Point, rights => rw} end,
+    Dev = On([<<"dev">>]),
+    Etc = (On([<<"etc">>]))#{rights := ro},
     Devices = [<<"null">>, <<"tty">>, <<"urandom">>, <<"zero">>],
     %% The device service's tree as an administrator's session mounts it.
     DeviceDev = #{point => [<<"dev">>], provider => {facet, dev}, root => [], rights => ro},
     Below = #{point => [<<"dev">>, <<"usb">>], provider => {facet, usb}, root => [], rights => rw},
-    Joined = ?TABLE ++ [DeviceDev] ++ [On([<<"dev">>, Name]) || Name <- Devices],
-    Reached = fun(Path) ->
+    %% The start service's etc tree as a session holding its grant mounts it,
+    %% narrowed read-only, and an entry below /etc beside the export's names.
+    StartEtc = #{point => [<<"etc">>], provider => {facet, start}, root => [<<"etc">>], rights => ro},
+    EtcApp = #{point => [<<"etc">>, <<"app">>], provider => {facet, app}, root => [], rights => rw},
+    %% A table narrowed to /tmp alone, with no entry at its root.
+    Tmp = #{point => [<<"tmp">>], provider => {grant, {self(), 1}, <<"t">>}, root => [], rights => rw},
+    Joined = ?TABLE ++ [DeviceDev, StartEtc] ++ [On([<<"dev">>, Name]) || Name <- Devices]
+        ++ [(On([<<"etc">>, Name]))#{rights := ro} || Name <- [<<"group">>, <<"passwd">>]],
+    Reached = fun(Path, Table) ->
                       Walk = fun(_Entry, Walked) -> {[directory || _ <- Walked], ok} end,
                       {target, Entry, Walked, _} =
-                          erx_path:resolve(Path, lookup, #{follow => true, willbedir => false}, Joined, [],
+                          erx_path:resolve(Path, lookup, #{follow => true, willbedir => false}, Table, [],
                                            #{walk => Walk, read_link => Walk}),
-                      {maps:get(provider, Entry), Walked}
+                      {maps:get(provider, Entry), maps:get(rights, Entry), Walked}
               end,
-    [%% With no entry at /dev, /dev is the export's, below the release slice's root
-     %% and beside an entry below /dev.
-     ?_assertEqual(?TABLE ++ [On([<<"dev">>])], erx_prog_handler_core:joined(?TABLE, shared, ?DEV(Handle))),
-     ?_assertEqual(?TABLE ++ [Below, On([<<"dev">>])], erx_prog_handler_core:joined(?TABLE ++ [Below], shared, ?DEV(Handle))),
-     %% A grant at /dev is joined: the export's devices stand before it.
-     ?_assertEqual(Joined, erx_prog_handler_core:joined(?TABLE ++ [DeviceDev], shared, ?DEV(Handle))),
-     [?_assertEqual({{grant, {Export, 1}, <<"export">>}, [<<"dev">>, Name]}, Reached(<<"/dev/", Name/binary>>))
+    Export1 = {grant, {Export, 1}, <<"export">>},
+    [%% With no entry at /dev or /etc, each is the export's, below the release
+     %% slice's root and beside an entry below it.
+     ?_assertEqual(?TABLE ++ [Dev, Etc], erx_prog_handler_core:joined(?TABLE, shared, ?DEV(Handle))),
+     ?_assertEqual(?TABLE ++ [Below, Dev, Etc], erx_prog_handler_core:joined(?TABLE ++ [Below], shared, ?DEV(Handle))),
+     ?_assertEqual(?TABLE ++ [EtcApp, Dev, Etc], erx_prog_handler_core:joined(?TABLE ++ [EtcApp], shared, ?DEV(Handle))),
+     ?_assertEqual({Export1, ro, [<<"etc">>, <<"passwd">>]},
+                   Reached(<<"/etc/passwd">>, erx_prog_handler_core:joined(?TABLE ++ [EtcApp], shared, ?DEV(Handle)))),
+     ?_assertEqual({{facet, app}, rw, [<<"x">>]},
+                   Reached(<<"/etc/app/x">>, erx_prog_handler_core:joined(?TABLE ++ [EtcApp], shared, ?DEV(Handle)))),
+     %% A grant at /dev or /etc is joined: the export's names stand before it.
+     ?_assertEqual(Joined, erx_prog_handler_core:joined(?TABLE ++ [DeviceDev, StartEtc], shared, ?DEV(Handle))),
+     [?_assertEqual({Export1, rw, [<<"dev">>, Name]}, Reached(<<"/dev/", Name/binary>>, Joined))
       || Name <- Devices],
-     ?_assertEqual({{facet, dev}, [<<"virtio0">>, <<"status">>]}, Reached(<<"/dev/virtio0/status">>)),
-     ?_assertEqual({{facet, dev}, [<<"draw">>]}, Reached(<<"/dev/draw">>)),
-     %% A listing of /dev shows the grant's names and the export's, each once.
+     [?_assertEqual({Export1, ro, [<<"etc">>, Name]}, Reached(<<"/etc/", Name/binary>>, Joined))
+      || Name <- [<<"group">>, <<"passwd">>]],
+     ?_assertEqual({{facet, dev}, ro, [<<"virtio0">>, <<"status">>]}, Reached(<<"/dev/virtio0/status">>, Joined)),
+     ?_assertEqual({{facet, dev}, ro, [<<"draw">>]}, Reached(<<"/dev/draw">>, Joined)),
+     %% Every other name of /etc reaches the grant, within its root and rights.
+     ?_assertEqual({{facet, start}, ro, [<<"etc">>, <<"start.conf">>]}, Reached(<<"/etc/start.conf">>, Joined)),
+     %% A listing shows the grant's names and the export's, each once.
      ?_assertEqual([<<"virtio0">>, <<"null">>, <<"tty">>, <<"urandom">>, <<"zero">>],
                    erx_path:listing({target, DeviceDev, [], none}, [<<"virtio0">>, <<"null">>], Joined)),
-     %% A program's own /dev, and a domain with no export, join nothing.
-     ?_assertEqual(?TABLE ++ [DeviceDev], erx_prog_handler_core:joined(?TABLE ++ [DeviceDev], own, ?DEV(Handle))),
-     ?_assertEqual(?TABLE, erx_prog_handler_core:joined(?TABLE, shared, ?DEV(none)))].
+     ?_assertEqual([<<"start.conf">>, <<"group">>, <<"passwd">>],
+                   erx_path:listing({target, StartEtc, [<<"etc">>], none}, [<<"start.conf">>], Joined)),
+     %% A program's own /dev joins no /dev, and its /etc is the export's.
+     ?_assertEqual(?TABLE ++ [DeviceDev, Etc], erx_prog_handler_core:joined(?TABLE ++ [DeviceDev], own, ?DEV(Handle))),
+     %% A table narrowed away from / keeps the export's /dev and /etc.
+     ?_assertEqual([Tmp, Dev, Etc], erx_prog_handler_core:joined([Tmp], shared, ?DEV(Handle))),
+     ?_assertEqual({Export1, ro, [<<"etc">>, <<"group">>]},
+                   Reached(<<"/etc/group">>, erx_prog_handler_core:joined([Tmp], shared, ?DEV(Handle)))),
+     %% A domain with no export joins nothing.
+     ?_assertEqual(?TABLE, erx_prog_handler_core:joined(?TABLE, shared, ?DEV(none))),
+     ?_assertEqual(?TABLE, erx_prog_handler_core:joined(?TABLE, own, ?DEV(none)))].
 
 %% The session's rx grant stands at /bin, rooted at the export's bin, whatever the
 %% program's /dev, where the table reaches /bin from its root and has no entry at

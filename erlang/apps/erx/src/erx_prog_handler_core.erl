@@ -752,7 +752,7 @@ room_for_dev({window, _}, Table) -> length(without_dev(Table)) < ?ERX_NS_MOUNTS_
 writes_dev(none, _Table) -> true;
 writes_dev({window, _}, Table) -> lists:all(fun(Rights) -> Rights =:= rw end, dev_rights(Table)).
 
-dev_rights(Table) -> [Rights || #{rights := Rights} <- at_dev(Table)].
+dev_rights(Table) -> [Rights || #{rights := Rights} <- at([<<"dev">>], Table)].
 
 %% The program's table with its own /dev tree's grant at /dev, on the tree and with
 %% the rights its handle carries, in place of every entry at /dev itself
@@ -764,8 +764,8 @@ window_dev(Table, {Owner, No, Tree, Rights}) ->
 
 without_dev(Table) -> [Entry || #{point := Point} = Entry <- Table, Point =/= [<<"dev">>]].
 
-%% The entries at exactly /dev.
-at_dev(Table) -> [Entry || #{point := [<<"dev">>]} = Entry <- Table].
+%% The entries at exactly Point.
+at(Point, Table) -> [Entry || #{point := At} = Entry <- Table, At =:= Point].
 
 -doc """
 What the program's file calls start with (erx_program:start/1,
@@ -793,33 +793,48 @@ at exactly `/bin`, `/bin` is the `rx` grant's `bin` directory, where a spawn
 finds the session's programs (erx_session_export:bin_image/2), whatever the
 program's `/dev`; an entry there, such as a narrowing's, takes its place, and
 a table narrowed to paths that leave out `/` and `/bin` gets none, so the
-narrowing decides whether a program has `/bin`. With no entry at exactly `/dev`,
-`/dev` is the export's; with one, such as a grant the session mounts
-there, each of the export's devices is an entry of its own at
-`/dev/NAME`, which the resolver, taking the longest mount point, reaches
-before that entry, and a listing of `/dev` shows them beside the entry's
-names, each once
+narrowing decides whether a program has `/bin`. `/dev` and `/etc` are the
+`rw` grant's, whatever the program's narrowing: at each of the two with no
+entry at exactly that place, the export's directory there; with one, such
+as a grant the session mounts there, each of the export's names in it
+(exported/0) is an entry of its own at `/dev/NAME` or `/etc/NAME`, which
+the resolver, taking the longest mount point, reaches before that entry,
+and a listing shows them beside the entry's names, each once
 (erx_path:listing/3). `draw` is none of those names: a facet at `/dev`
 gives a first open of `/dev/draw` up to the program's window, and any
 other entry there takes it (shared_dev/1). A program whose own
-`/dev` stands at `/dev`, `own`, joins nothing: its tree serves the
-export's names itself.
+`/dev` stands at `/dev`, `own`, joins no `/dev`: its tree serves the
+export's devices itself, and its `/etc` is joined as any program's.
 """.
 -spec joined(erx_path:table(), dev(), export()) -> erx_path:table().
 joined(Table, Dev, #{dev := Shared, bin := Bin}) ->
-    bin_joined(dev_joined(Table, Dev, Shared), Bin).
+    bin_joined(shared_joined(Table, Dev, Shared), Bin).
 
-dev_joined(Table, own, _Shared) ->
+%% Each directory of exported/0 the program joins, on the shared grant: at the
+%% directory itself where the table has no entry there, else at each of its
+%% names, which hides_export/2 keeps every table the program starts on free of.
+shared_joined(Table, _Dev, none) ->
     Table;
-dev_joined(Table, shared, none) ->
-    Table;
-dev_joined(Table, shared, {Owner, No, Tree, Rights}) ->
-    Points = case at_dev(Table) of
-                 [] -> [[<<"dev">>]];
-                 [_ | _] -> [[<<"dev">>, Name] || Name <- map_get(dev, exported())]
-             end,
-    Table ++ [#{point => Point, provider => {grant, {Owner, No}, Tree}, root => Point, rights => Rights}
-              || Point <- Points].
+shared_joined(Table, Dev, {Owner, No, Tree, Rights}) ->
+    Table ++ [#{point => Point, provider => {grant, {Owner, No}, Tree}, root => Point,
+                rights => shared_rights(Dir, Rights)}
+              || {Dir, Names} <- lists:sort(maps:to_list(exported())), joins(Dir, Dev),
+                 Point <- shared_points([atom_to_binary(Dir)], Names, Table)].
+
+%% A program whose /dev is its own joins no `dev`: its tree serves the devices.
+joins(dev, own) -> false;
+joins(_Dir, _Dev) -> true.
+
+%% /etc's files are read-only whatever the grant allows, so no program writes them
+%% through the entry, whichever calls the export answers.
+shared_rights(etc, Rights) -> erx_path:lesser(ro, Rights);
+shared_rights(dev, Rights) -> Rights.
+
+shared_points(Top, Names, Table) ->
+    case at(Top, Table) of
+        [] -> [Top];
+        [_ | _] -> [Top ++ [Name] || Name <- Names]
+    end.
 
 bin_joined(Table, none) ->
     Table;

@@ -767,18 +767,22 @@ tree of `/bin` (the session's commands), `/dev` (`null`, `zero`,
 `urandom` and `tty`) and `/etc` (`passwd` and `group`). Every session
 starts it as two grants of its own domain: an `rx` grant for `/bin`
 and an `rw` grant for `/dev` and `/etc`. A program's handler joins
-the export's `/dev` with the program's table each time it resolves
-one of the program's paths: with nothing mounted at `/dev`, `/dev` is
-the export's, and with an entry there, such as the device catalogue
-root's session mounts, the export's four devices stand before the
-entry, which takes every other name. `draw` is the one exception for
+the export's `/dev` and `/etc` with the program's table each time it
+resolves one of the program's paths, whatever the program was narrowed
+to: with nothing mounted at `/dev`, `/dev` is the export's, and with an
+entry there, such as the device catalogue root's session mounts, the
+export's four devices stand before the entry, which takes every other
+name; `/etc` is joined the same way, its `passwd` and `group` before
+an entry such as the start service's `etc` tree. A program with a
+window of its own has its own `/dev` and the export's `/etc`.
+`draw` is the one exception for
 the catalogue: a mounted facet serves no window, so a program's first
 open of `/dev/draw` opens the program a window of its own, whose `/dev`
 then takes the catalogue's place in the program's table
 ([chapter 22](22-display.md#2213-a-present-end-to-end)). A windowed
 program's own `/dev` keeps `draw`, so its children share its window.
-That much is built. Two parts are designed and not built: the same join at
-`/etc`, and the export serving the session's local providers as well.
+That much is built. One part is designed and not built: the export
+serving the session's local providers as well.
 
 ### 14.3.2 Shared mappings
 

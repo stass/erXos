@@ -589,6 +589,7 @@ net          -          -
 # 4131 fetch: a program of alice_1
 /bin               r-x  export:bin
 /dev               rw-  export:dev
+/etc               r--  export:etc
 /home/alice/notes  r-x  home:/notes
 net                -    -
 file:1             -w-  tmp:/

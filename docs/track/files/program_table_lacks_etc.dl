@@ -16,4 +16,5 @@ item(id: :program_table_lacks_etc, title: "files, a program's table joins the se
     """).
   see(target: "docs/design-programs.md").
   see(target: "docs/design-files.md").
+  closed(as: :done, note: "erx_prog_handler_core:joined/3 joins every directory of exported/0, dev and etc, on the session shared grant: with no entry at exactly /etc an entry there on the export etc, read-only; with one, an entry at /etc/passwd and /etc/group before it. Every program gets it, a window program and a table without / among them (design-files.md, Where the export and a grant meet). The programs suite idlookup case, 1-CPU HVF cell: exited 1 on 293eb9c630 with the case and no join; exited 5 (ENOSYS at the first absent name) with the join and musl nscd client restored; passes with both changes, the whole cell passed").
 }

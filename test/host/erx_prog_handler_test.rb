@@ -96,10 +96,20 @@ class ErxProgHandlerTest < Minitest::Test
                               'case deepest_entry(Table, [<<"dev">>]) of #{rights := rw} -> true; _ -> false end.',
                  caught_by: 'window_test_'),
     'a program whose table is not joined with the export' =>
-      Mutant.new(file: CORE, original: '|| Point <- Points].',
-                 replacement: '|| Point <- Points, Point =:= none].', caught_by: 'joined_test_'),
-    'a grant at /dev that stands before the export devices' =>
-      Mutant.new(file: CORE, original: '[_ | _] -> [[<<"dev">>, Name] || Name <- map_get(dev, exported())]',
+      Mutant.new(file: CORE, original: 'Point <- shared_points([atom_to_binary(Dir)], Names, Table)].',
+                 replacement: 'Point <- shared_points([atom_to_binary(Dir)], Names, Table), Point =:= none].',
+                 caught_by: 'joined_test_'),
+    'a program whose table is not joined with the export etc' =>
+      Mutant.new(file: CORE, original: 'joins(_Dir, _Dev) -> true.',
+                 replacement: 'joins(Dir, _Dev) -> Dir =/= etc.', caught_by: 'joined_test_'),
+    'a window whose own /dev still joins the export dev' =>
+      Mutant.new(file: CORE, original: 'joins(dev, own) -> false;', replacement: 'joins(dev, own) -> true;',
+                 caught_by: 'joined_test_'),
+    'a program whose /etc entries carry the grant write right' =>
+      Mutant.new(file: CORE, original: 'shared_rights(etc, Rights) -> erx_path:lesser(ro, Rights);',
+                 replacement: 'shared_rights(etc, Rights) -> Rights;', caught_by: 'joined_test_'),
+    'a grant at /dev or /etc that stands before the export names' =>
+      Mutant.new(file: CORE, original: '[_ | _] -> [Top ++ [Name] || Name <- Names]',
                  replacement: '[_ | _] -> []', caught_by: 'joined_test_'),
     'a window whose own /dev is still joined with the export' =>
       Mutant.new(file: CORE, original: 'C#core{table = window_dev(Table, DevGrant), dev = own}.',

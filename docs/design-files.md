@@ -2349,7 +2349,14 @@ one given the grant read-only reaches its files read-only. For a program
 started with a window, its own `/dev` tree stands where the export's
 `dev` does, and the names it takes at `/dev` are the export's four and
 its window's ([A program's window](#a-programs-window)), and nothing is
-joined with it. The export's `bin`, the commands a program may start
+joined with it there; that tree serves no `etc`, so the program's `/etc`
+is joined as any program's. The export's `dev` and `etc` reach every
+program whatever its narrowing, a table that leaves out `/` among them,
+because they give no right: `passwd` and `group` are read-only and hold
+only the session's principal's name and number and `nobody`'s
+([design-programs.md](design-programs.md#the-posix-lite-personality),
+"Users and files"), and the devices are the four every program reaches.
+The export's `bin`, the commands a program may start
 ([design-programs.md](design-programs.md#what-a-program-can-start)),
 stands at `/bin` of a program whose table has an entry at its root and
 none at exactly `/bin`; a program narrowed to paths that leave out `/`
@@ -2358,12 +2365,18 @@ the right to start commands, decides whether a program has one
 ([design-shell.md](design-shell.md#starting-programs)).
 The handler makes the join from the program's table at each resolution,
 with the export's handle as the session holds it then: with no entry at
-exactly `/dev`, an entry there on the export's `dev`, and with a grant
-at `/dev` or `/etc`, one entry on the export at each of the export's
-names below it, so the longest mount point decides as for any entry
-([Resolving a path](#resolving-a-path)) and the table it keeps holds
-neither. A listing of `/dev` gives the grant's names and then the
-export's that the grant lacks, each once, as for any mount point below
+exactly `/dev` or `/etc`, an entry there on the export's `dev` or `etc`,
+and with any entry there, one entry on the export at each of the
+export's names below it, so the longest mount point decides as for any
+entry ([Resolving a path](#resolving-a-path)) and the table it keeps
+holds neither. The entries at `/etc` carry read-only rights whatever the
+grant's, so nothing a program does through them writes `passwd` or
+`group`. The release slice at `/` holds no `/etc`, so the joined
+directory hides nothing of it. An entry below either place beside the
+export's names, such as one at `/etc/app`, stays below the joined
+directory, and the longest mount point reaches it. A listing of `/dev`
+or `/etc` gives the grant's names and then the export's that the grant
+lacks, each once, as for any mount point below
 a directory ([Resolving a path](#resolving-a-path), "Listings across
 mounts"), so every name a listing shows is the file a walk of it
 reaches. `draw` is none of the export's names: a facet the session

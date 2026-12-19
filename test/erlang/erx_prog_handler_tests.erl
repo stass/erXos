@@ -667,15 +667,17 @@ a_path_call_walks_the_export_as_it_stands(_) ->
                                           after ?WAIT -> none
                                           end
                                   end,
-                         At = fun(Export) -> #{point => [<<"dev">>], provider => {grant, {Export, 1}, <<"export">>},
-                                               root => [<<"dev">>], rights => rw}
+                         At = fun(Export) ->
+                                      [#{point => [Dir], provider => {grant, {Export, 1}, <<"export">>},
+                                         root => [Dir], rights => Rights}
+                                       || {Dir, Rights} <- [{<<"dev">>, rw}, {<<"etc">>, ro}]]
                               end,
                          [First, Second] = [list_to_pid("<0.4545.0>"), list_to_pid("<0.4546.0>")],
                          Tables = try [Called(First, 4), Called(Second, 5), Opened(First, 6)]
                                   after persistent_term:erase({erx_session_export, shared})
                                   end,
-                         ?_assertEqual([[?RELEASE_ENTRY, At(First)], [?RELEASE_ENTRY, At(Second)],
-                                        [?RELEASE_ENTRY, At(First)]], Tables)
+                         ?_assertEqual([[?RELEASE_ENTRY | At(First)], [?RELEASE_ENTRY | At(Second)],
+                                        [?RELEASE_ENTRY | At(First)]], Tables)
                  end).
 
 %% A path call waits on its server in a process of its own (P3): while the server

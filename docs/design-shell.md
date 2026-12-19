@@ -1056,11 +1056,13 @@ program its process id and records it in the stage's job
 program's grants from the session's namespace, unless the line narrows it:
 `within /data/logs -- find /data/logs -name '*.err'` starts `find` with
 one grant, rooted at `/data/logs` and read-only, and no `/bin`, so `find`
-reaches nothing else and can start nothing
+reaches nothing else and can start nothing, apart from the export's `/dev`
+and `/etc`, which every program has and which give no right
 ([design-files.md](design-files.md#narrowing-for-a-program)); its
 namespace has no `/`, so the paths above its grant read as an empty root
-that lists only the names leading to the grant, and every other path fails
-with `ENOENT` ([design-files.md](design-files.md#resolving-a-path));
+that lists only the names leading to the grant, `/dev` and `/etc`, and
+every other path fails with `ENOENT`
+([design-files.md](design-files.md#resolving-a-path));
 naming `/bin` among `within`'s paths keeps the program commands, and `-f`
 names a right the session holds, as in `within -f inspect -- ps` or
 `within -f signal /bin /tmp -- xargs kill`, where `xargs` needs `/bin` to

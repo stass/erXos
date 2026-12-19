@@ -3919,7 +3919,9 @@ define it.
   `ENOTSUP`: only the loader maps code (P10).
 * **Users and files.** `getuid`, `getgid` and their relatives return the
   principal's number, the startup message's `uid`, never 0. `/etc/passwd` and `/etc/group`, which the
-  session's export serves, hold the session's principal and `nobody`
+  session's export serves every program whatever its narrowing
+  ([design-files.md](design-files.md#narrowing-for-a-program)), hold the
+  session's principal and `nobody`
   (65534), the owner a file shows when its server records none. musl's
   `getpwnam`, `getgrgid`, `getgrouplist` and their relatives read those
   two files and nothing else: erXos's musl leaves out its client of

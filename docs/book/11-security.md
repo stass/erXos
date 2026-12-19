@@ -610,10 +610,12 @@ session also runs a file server of its own, its export
 (`erx_session_export`), with a fixed tree of `/bin`, `/dev` and
 `/etc`, as two file grants of its own domain: an `rx` grant for `/bin`
 and an `rw` grant for `/dev` and `/etc`. A program's handler joins the
-export's `/dev` with the program's table at each resolution, so a
-native program reaches `/dev/null` and the export's other devices
-whatever it was narrowed to; the same join at `/etc` is designed and
-not built ([chapter 14](14-files.md)).
+export's `/dev` and `/etc` with the program's table at each resolution,
+so a native program reaches `/dev/null`, `/etc/passwd` and the export's
+other names whatever it was narrowed to ([chapter 14](14-files.md)).
+They give no right: the devices are the four every program reaches,
+and the two files are read-only and hold only the session's principal
+and `nobody`.
 
 A drive's raw sectors show what inheriting the session's grants
 gives a person. The media domain serves them as files of a tree of
