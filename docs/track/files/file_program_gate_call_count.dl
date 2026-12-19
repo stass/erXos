@@ -1,0 +1,20 @@
+item(id: :file_program_gate_call_count, title: "files, the counting rows count a program's gate calls, but nothing counts them", severity: :medium) {
+  body(text: """
+    The counting rows of [design-file-requests.md](design-file-requests.md#counting-tests)
+    count "the program's kernel calls" and "the program's gate calls", but no mechanism
+    counts them: the programs suite counts only what the session's handler takes, by a call
+    trace of `erx_prog_handler_core:from_program/2` (the stdio and untar cases), and the one
+    per-call count of a program, the profile of 2026-12-18
+    (~/erxos-history/bench/2026-12-18-untar-profile/README.md), came from a throwaway patch.
+    So a change that sends a call through the gate and then the channel, or makes two gate
+    calls where one would do, passes every counting test.
+
+    Needs design text first: where the count lives and how the suite reads it. The
+    suggestion is that `liberx` counts the program's `erx_prog_data_call`s (with those
+    answered `elsewhere` and `WAIT` apart) and reports them at its exit, for a test to read,
+    as the profile's patch did at `exit_group`.
+    """).
+  tag(name: :planned_feature).
+  see(target: "docs/design-file-requests.md").
+  see(target: "liberx/program/data.c").
+}

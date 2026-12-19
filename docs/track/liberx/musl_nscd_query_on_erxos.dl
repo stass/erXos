@@ -1,0 +1,21 @@
+item(id: :musl_nscd_query_on_erxos, title: "a passwd or group lookup of an absent name fails with ENOSYS on erXos instead of finding no entry", severity: :medium) {
+  improves(criterion: "bench").
+  body(text: """
+    After a name or number `/etc/passwd` or `/etc/group` lacks, musl's `__getpw_a` and
+    `__getgr_a` ask nscd (`musl/src/passwd/nscd_query.c`): `socket(PF_UNIX)` answers `ENOSYS`
+    on erXos (`liberx/backend/fiasco/program_task.c`, the default for a call it lacks), which
+    is none of the errors musl takes as "no nscd" (`EAFNOSUPPORT` at `socket`, `EACCES`,
+    `ECONNREFUSED` or `ENOENT` at `connect`), so `getpwnam_r` and the rest return `ENOSYS`
+    where they should report no entry. A program that treats the error as fatal fails on a
+    missing owner, and toybox's miss cache (`toybox/lib/lib.c`, `bufmiss`), which keeps
+    only a lookup that found no entry, keeps none: the untar case's figure stays 349
+    handler requests for 15 members, where reading `/etc/passwd` and `/etc/group` once a
+    second would save about 2 a member. erXos has no nscd; the smallest fix is a musl
+    whose nscd query on erXos answers "not found" at once, a documented difference with a
+    test, or `socket` answering `EAFNOSUPPORT` for a family erXos does not offer, which
+    makes musl open `/dev/null` instead (one more handler open and close a miss).
+    """).
+  tag(name: :bug).
+  see(target: "musl/src/passwd/nscd_query.c").
+  see(target: "toybox/lib/lib.c").
+}

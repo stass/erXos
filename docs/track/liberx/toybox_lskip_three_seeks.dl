@@ -1,0 +1,12 @@
+item(id: :toybox_lskip_three_seeks, title: "toybox's lskip makes three lseeks for one skip", severity: :low) {
+  body(text: """
+    `lskip` (`toybox/lib/lib.c`) asks the position, then the end, then seeks: three `lseek`
+    calls, each a handler request when the descriptor is a handler's open, as `/bench` is.
+    `tar` no longer calls it for a member's padding, which its block buffer takes, but still
+    does for a skip past the buffered bytes (an excluded or unknown member larger than the
+    buffer). One `lseek` to the target, falling back to reading only where the descriptor
+    cannot seek, would do; measure a skip-heavy extraction first.
+    """).
+  tag(name: :bug).
+  see(target: "toybox/lib/lib.c").
+}

@@ -3,14 +3,31 @@ item(id: :bench_board_untar_slow, title: "on the Pi 4 toybox tar extracts the po
   body(text: """
     On the Pi 4 `toybox tar xf` of the posix corpus (1,000 files, 2.8 MB) into `/tmp` takes
     8.6 s at the p50 of `posix.untar` in the bench (8622 and 8544 ms in two boots, 1 warm-up and
-    20 samples) and 8.4 s typed at root's rc, against Linux's 132.3 and 131.1 ms: 65.2 times,
-    about 8.5 ms a member, against 0.23 ms for a create and unlink pair on the same board. The
-    cost is in what tar does per member beyond the create (its writes, mode, owner and time
-    calls into `/tmp`), not split. Settled by timing tar's per-member calls on the board one
-    kind at a time (open with create, writes, chmod, chown, utimensat, close) against the posix
-    set's figures. The records are ~/erxos-history/bench/2026-12-18-posix-1x20/README.md (the
-    figures) and ~/erxos-history/bench/2026-12-18-pipeline-probe/README.md.
+    20 samples) and 8.4 s typed at root's rc, against Linux's 132.3 and 131.1 ms: 65.2 times
+    (~/erxos-history/bench/2026-12-18-posix-1x20/README.md).
+
+    The cause, from the profile under HVF
+    (~/erxos-history/bench/2026-12-18-untar-profile/README.md): 95% of an extraction is
+    round trips to the session's Erlang program handler, 31.6 a member, because only an
+    absolute `stat` and `open` take the file gate; tar's relative paths, its path check's walk
+    by descriptors, `mkdir`, `unlink`, `chmod`, `lchown`, `utimensat` and `readlink` all go to
+    the handler, and `/etc`, `/` and `/bench` are the handler's places by design. tar also
+    multiplied the count: it looked each owner up twice, re-read `/etc/passwd` and
+    `/etc/group` for every member whose owner they lack, and read the archive a header and a
+    body at a time with three seeks for each member's padding.
+
+    The fix is two tracks. Track T, toybox: T1 drops the second owner lookup, T2 keeps a
+    lookup that found no entry for a second, T4 reads the archive through a 64 KiB block
+    buffer; T3, a cache of the parent `dirflush` resolves, waits for a re-measure after track
+    G (`toybox_tar_parent_cache`). Track G, the gate: the unbuilt part of
+    `file_gate_first_program_calls` (the working directory and relative paths, the path calls
+    by name, directory opens on the core, then deleting the handler's own core decision). The
+    programs suite's `untar` case counts the handler's requests a member at each step. Settled
+    by the bench on the board after both tracks, against the plan's estimate of 0.15 to
+    0.25 s.
     """).
   tag(name: :bug).
-  see(target: "docs/track/liberx/toybox_untar_cost.dl").
+  see(target: "docs/track/files/file_gate_first_program_calls.dl").
+  see(target: "docs/track/liberx/toybox_tar_parent_cache.dl").
+  see(target: "tools/lib/erx/programs.rb").
 }

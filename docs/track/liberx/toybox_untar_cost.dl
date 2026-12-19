@@ -8,4 +8,5 @@ item(id: :toybox_untar_cost, title: "The posix untar row takes about a hundred t
     it into legs before choosing a fix (CLAUDE.md, "Diagnose before you prescribe").
     """).
   see(target: "bench/peer/erx_peer_bench.c").
+  closed(as: :superseded, note: "split by the profile of 2026-12-18 (~/erxos-history/bench/2026-12-18-untar-profile/README.md): 95 percent of an extraction is handler round trips, 31.6 a member; the cause and the fix are bench_board_untar_slow").
 }

@@ -1,0 +1,34 @@
+item(id: :toybox_tar_parent_cache, title: "toybox tar resolves each member's parent directory again, about 11 handler requests a member", severity: :medium) {
+  improves(criterion: "bench").
+  body(text: """
+    For every member `tar x` checks that the member's path stays under the directory it
+    extracts into (`dirflush`, `toybox/toys/posix/tar.c`), and that check resolves the
+    member's parent with `xabspath`, a walk of descriptors from `/` that reaches the
+    session's handler for each component. In the profile of 2026-12-18
+    (~/erxos-history/bench/2026-12-18-untar-profile/README.md) these are most of the
+    `openat`, `readlinkat` and `close` requests of a member. Keeping the last regular
+    member's resolved parent would remove them for a run of members in one directory
+    (step T3 of the untar plan; the proposal estimated 23.6 to 12.8 handler requests a member).
+
+    Deferred: re-measure after the gate takes relative and directory-relative paths on `/tmp`
+    (`file_gate_first_program_calls`, its directory-open step above all), which moves most of
+    the walk to the file core; build the cache only if the walk still costs more than a
+    member's whole extraction on Linux. The path check guards against an archive writing
+    outside the destination, so a cache there is security-sensitive. It is safe only under
+    four conditions: it replaces only the `xabspath` of the parent and keeps the comparison
+    with `TT.cwd`; it applies only to a plain relative parent (no `..`, no absolute name, no
+    symlink component); every member except a regular file without a link target drops it,
+    since directories, symlinks, hard links and devices can change what a parent name means;
+    and the check of the member's own leaf stays. Concurrent changes to the tree by another
+    program are outside what the archive's types can establish, so the containment argument
+    must not rest on member types alone.
+
+    Containment tests land with it, each failing under a seeded removal of the cache's
+    invalidation or of the parent check: a parent of mode 0555, a parent replaced by a
+    symlink that leads outside the destination, a later member under that parent refused,
+    hard links, `..` components, absolute names, and a parent changed between two members.
+    """).
+  tag(name: :planned_feature).
+  see(target: "toybox/toys/posix/tar.c").
+  see(target: "docs/track/files/file_gate_first_program_calls.dl").
+}
