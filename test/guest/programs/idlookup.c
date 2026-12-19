@@ -19,7 +19,9 @@
  * members, so each user's list is its own group alone.  Step 12 checks
  * that no lookup made a socket: the program defines socket itself,
  * failing as liberx's does with ENOSYS and counting each call, so a libc
- * that asks nscd shows here.  It ends with 0, or with the number of the
+ * that asks nscd shows here.  Step 13 checks that getuid and its relatives
+ * answer the session principal's number, never 0, the user /etc/passwd lists
+ * with that number and its group.  It ends with 0, or with the number of the
  * first step that does not agree.
  */
 
@@ -31,6 +33,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 int socket(int, int, int);
 static int is_member(const struct group *, const char *);
@@ -148,5 +151,12 @@ main(void)
 	fclose(users);
 	if (step != 0)
 		return step;
-	return socket_calls == 0 ? 0 : 12;
+	if (socket_calls != 0)
+		return 12;
+
+	if (getuid() == 0 || geteuid() != getuid() ||
+	    getpwuid_r(getuid(), &pw, text, sizeof(text), &pwr) != 0 || pwr != &pw ||
+	    getgid() != pw.pw_gid || getegid() != getgid())
+		return 13;
+	return 0;
 }

@@ -135,8 +135,10 @@ module Erx
 # * idlookup runs test/guest/programs/idlookup.c: musl finds nobody, user and group 65534,
 #   by name and by number, answers 0 with a NULL result for a name or number neither
 #   /etc/passwd nor /etc/group lists, and gives getgrouplist the user's group and those
-#   /etc/group lists the user in, all from the two files alone with no socket call, and
-#   it ends with 0 (docs/design-programs.md, "Users and files").
+#   /etc/group lists the user in, all from the two files alone with no socket call;
+#   getuid and its relatives answer the session principal's number, never 0, which
+#   /etc/passwd lists with its group; and it ends with 0 (docs/design-programs.md, "Users
+#   and files").
 # * tmpcore runs no program: the shell's own Erlang stats, chmods, links, opens and
 #   closes in /tmp through prim_file's core kind and through a read-only bind of it, and
 #   answers the checks whose answer is not stock's or FreeBSD's.
