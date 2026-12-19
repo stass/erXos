@@ -121,6 +121,11 @@ module Erx
 #   (docs/design-file-requests.md, "Counting tests").
 # * untar_size writes an archive whose member's size is UNTAR_SIZE to /tmp and runs the
 #   same tar on it, which exits with status 1, a bad header, rather than faulting.
+# * untar_sparse and untar_oldsparse run the same tar on an archive whose sparse map
+#   overflows, a GNU sparse member's pair of offset and length and an old GNU sparse
+#   map's count (see untar_sparse_archive and untar_oldsparse_iodata); tar exits with
+#   status 1 rather than faulting, the first member keeps only the byte before the
+#   overflowing pair, and the second archive's members are not extracted.
 # * tmppool runs tmppool three times over /tmp/pool: see the case.
 # * pathcalls runs test/guest/programs/pathcalls.c over the session's /tmp: its mkdir,
 #   stat, lstat, rename, unlink, rmdir, remove, access, chmod and truncate are path
@@ -172,6 +177,14 @@ module Erx
     # 512 bytes from the archive's first header, before its block buffer, and fault on the
     # next header's read; tar refuses it as a bad header.
     UNTAR_SIZE = "\x80\0\0\0\xff\xff\xff\xff\xff\xff\xfe\0".b.freeze
+    # Where a GNU sparse member's map starts in its header's prefix field: byte 386 of the
+    # header, the field's byte 41.
+    UNTAR_SPARSE_MAP_AT = 386 - 345
+    # How much archive the untar_sparse case's member is followed by: more than tar's
+    # 64 KiB block buffer, so a tar that skipped back over it would leave the buffer.
+    UNTAR_SPARSE_TAIL = 1 << 20
+    # How many bytes of data the untar_oldsparse case's member has, all of them its map.
+    UNTAR_MAP_BYTES = 1 << 20
     # How many rounds many runs: more than the 32 programs the gate worker's 64
     # registrations hold at once, for each way a program ends.
     MANY_RUNS = 50
@@ -208,6 +221,43 @@ module Erx
     def untar_size_archive
       BenchCorpus.header('member', size_field: UNTAR_SIZE, mode: 0o644, type: 'Z') + ("\0" * (2 * BenchCorpus::BLOCK))
     end
+
+    # The untar_sparse case's archive: a GNU sparse member ('S') of one byte whose map has
+    # two pairs of offset and length, (0, 1) and (0, LLONG_MAX), the last base-256, then
+    # UNTAR_SPARSE_TAIL bytes of archive. Each pair ends within LLONG_MAX, but the second
+    # length and the byte the first used add up past it: a tar that added them took the
+    # sum as negative, so in range, copied the rest of the archive into the member and
+    # skipped back by what it copied past the member's size, before its block buffer. tar
+    # refuses the second pair, so the member keeps its one byte.
+    def untar_sparse_archive
+      map = [0, 1, 0].map { |value| tar_octal(value) }.join + "\x80\0\0\0".b + [(2**63) - 1].pack('Q>')
+      BenchCorpus.header('sparse', size_field: tar_octal(1), mode: 0o644, type: 'S',
+                                   prefix: ("\0" * UNTAR_SPARSE_MAP_AT) + map) +
+        'x'.ljust(BenchCorpus::BLOCK, "\0") + ("\0" * UNTAR_SPARSE_TAIL)
+    end
+
+    # The untar_oldsparse case's archive as the Erlang iodata that writes it: a pax header
+    # ('x') whose GNU.sparse.realsize marks the next member as an old GNU sparse file, and
+    # that member ('0'), whose UNTAR_MAP_BYTES of data are its map in decimal: a count of
+    # pairs, 2^32 - 1, and then newlines, each ending an empty entry. A tar that kept the
+    # count in an int took it as -1, allocated room for no entries and stored each
+    # newline's entry past the allocation and went on to the member after it, 'after';
+    # tar refuses the count, which no int of entries holds, and extracts neither member.
+    def untar_oldsparse_iodata
+      body = " GNU.sparse.realsize=1\n"
+      record = "#{body.bytesize + 2}#{body}"
+      count = ((1 << 32) - 1).to_s
+      after = BenchCorpus.header('after', size_field: tar_octal(1), mode: 0o644, type: '0') +
+              'y'.ljust(BenchCorpus::BLOCK, "\0")
+      head = BenchCorpus.header('PaxHeader', size_field: tar_octal(record.bytesize), mode: 0o644, type: 'x') +
+             record.ljust(BenchCorpus::BLOCK, "\0") +
+             BenchCorpus.header('oldsparse', size_field: tar_octal(UNTAR_MAP_BYTES), mode: 0o644, type: '0') + count
+      "[#{erlang_binary(head)}, binary:copy(<<\"\\n\">>, #{UNTAR_MAP_BYTES - count.bytesize}), " \
+        "#{erlang_binary(after + ("\0" * (2 * BenchCorpus::BLOCK)))}]"
+    end
+
+    # value as a 12-byte tar number field: octal, NUL-ended.
+    def tar_octal(value) = format("%011o\0", value)
 
     # bytes as an Erlang binary expression, short enough to type: each run of zeros a
     # 0:N/unit:8 segment, every other byte an integer.
@@ -696,6 +746,30 @@ Case.new(name: 'untar_size', seconds: 60, answer: '{untar_size,{exited,1}}',
      Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
      ok = file:delete("/tmp/untar_size.tar"),
      {untar_size, Status}
+   end)().
+ERLANG
+Case.new(name: 'untar_sparse', seconds: 60, answer: '{untar_sparse,{exited,1},1}',
+         expression: line(<<~ERLANG)),
+  (fun() ->
+     ok = file:write_file("/tmp/untar_sparse.tar", #{erlang_binary(untar_sparse_archive)}),
+     {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec(BenchParts::TOYBOX, argv: '[<<"toybox">>, <<"tar">>, <<"xf">>, <<"/tmp/untar_sparse.tar">>, <<"-C">>, <<"/tmp">>]')}),
+     Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
+     Size = filelib:file_size("/tmp/sparse"),
+     ok = file:delete("/tmp/untar_sparse.tar"),
+     _ = file:delete("/tmp/sparse"),
+     {untar_sparse, Status, Size}
+   end)().
+ERLANG
+Case.new(name: 'untar_oldsparse', seconds: 60, answer: '{untar_oldsparse,{exited,1},[]}',
+         expression: line(<<~ERLANG)),
+  (fun() ->
+     ok = file:write_file("/tmp/untar_oldsparse.tar", #{untar_oldsparse_iodata}),
+     {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec(BenchParts::TOYBOX, argv: '[<<"toybox">>, <<"tar">>, <<"xf">>, <<"/tmp/untar_oldsparse.tar">>, <<"-C">>, <<"/tmp">>]')}),
+     Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
+     ok = file:delete("/tmp/untar_oldsparse.tar"),
+     Made = [F || F <- ["/tmp/oldsparse", "/tmp/after"], filelib:is_regular(F)],
+     _ = [file:delete(F) || F <- Made],
+     {untar_oldsparse, Status, Made}
    end)().
 ERLANG
 # The file core's pool (docs/design-file-requests.md, "Descriptions"): tmppool a and b each

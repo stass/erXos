@@ -1,0 +1,15 @@
+item(id: :toybox_tar_sparse_to_stdout, title: "toybox tar -O writes a sparse member's holes and drops its data", severity: :low) {
+  body(text: """
+    `sendfile_sparse` in `toybox/toys/posix/tar.c` writes a hole by `lseek` and, where the
+    output cannot seek (`-O`, standard output on a pipe), by writing zeros instead; that
+    branch writes as many zeros as the pair's offset, not the gap from the bytes already
+    written, and then leaves the pair's length 0, so none of the member's data is sent.
+    A one-pair member of data `z` at offset 2 extracts to the three bytes `\0\0z` but
+    `tar xOf` prints only `\0\0`. Not a memory error, but a wrong answer, an unbounded
+    write of zeros for an offset near LLONG_MAX, and an archive read out of step: the
+    data left unread is taken as the next header. Fix: keep the count of bytes written,
+    refuse a pair whose offset is behind it, write the gap, then send the pair's length.
+    """).
+  tag(name: :bug).
+  see(target: "toybox/toys/posix/tar.c").
+}

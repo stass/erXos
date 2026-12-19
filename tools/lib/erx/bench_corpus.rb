@@ -117,12 +117,13 @@ module Erx
     end
 
     # A member's ustar header, owned by 0 and dated 0: size_field is its 12-byte size field,
-    # octal (octal(size, 12)) or, as a test of a reader writes it, base-256.
-    def header(name, size_field:, mode:, type:)
+    # octal (octal(size, 12)) or, as a test of a reader writes it, base-256, and prefix its
+    # 155-byte prefix field, where a GNU sparse member keeps its map.
+    def header(name, size_field:, mode:, type:, prefix: '')
       raise Error, "bench corpus: #{name} is too long for a ustar name" if name.bytesize > 100
 
       fields = [name, octal(mode, 8), octal(0, 8), octal(0, 8), size_field, octal(0, 12), ' ' * 8, type,
-                '', "ustar\0", '00', 'root', 'root', octal(0, 8), octal(0, 8), '']
+                '', "ustar\0", '00', 'root', 'root', octal(0, 8), octal(0, 8), prefix]
       block = fields.pack('a100a8a8a8a12a12a8a1a100a6a2a32a32a8a8a155').ljust(BLOCK, "\0")
       sum = block.bytes.sum
       block[148, 8] = format("%06o\0 ", sum)

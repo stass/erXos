@@ -8,6 +8,8 @@
  * of it. tar reads the archive through a 64 KiB block buffer (tarfill), so a
  * member's header, data and padding need no read or seek of their own, and a
  * base-256 number past LLONG_MAX is a bad header rather than a negative size.
+ * A sparse map whose numbers, sums or count overflow is a bad header too, and
+ * no length moves the buffer's position out of the buffer (tarused).
  *
  * For the command, see
  *   http://pubs.opengroup.org/onlinepubs/007908799/xcu/tar.html
@@ -149,6 +151,29 @@ static unsigned long long otoi(char *str, unsigned len)
 }
 #define OTOI(x) otoi(x, sizeof(x))
 
+// Append decimal digit c to val, a number of the archive's: past LLONG_MAX
+// is a bad header, not a negative number.
+static long long adddigit(long long val, char c)
+{
+  if (val > (LLONG_MAX-(c-'0'))/10) error_exit("bad header");
+
+  return 10*val+c-'0';
+}
+
+// The sum of two of the archive's numbers, neither negative: past LLONG_MAX
+// is a bad header, not a negative number.
+static long long addnum(long long a, long long b)
+{
+  if (a > LLONG_MAX-b) error_exit("bad header");
+
+  return a+b;
+}
+
+// The most entries (offsets and lengths) a sparse map may have: an int,
+// TT.sparselen, counts them, and their array's bytes stay within INT_MAX,
+// so its size fits a size_t of 32 bits too.
+#define SPARSE_MAX (INT_MAX/(int)sizeof(long long))
+
 static void write_prefix_block(char *data, int len, char type)
 {
   struct tar_hdr tmp;
@@ -248,6 +273,21 @@ static int tarfill(void)
   return TT.inlen = xread(TT.fd, TT.inbuf, TARBUF);
 }
 
+// Use up to len bytes of what the buffer holds: their count. Every use of
+// the buffer moves its position here, and a negative len, which no header
+// gives once its numbers are checked, is refused, so the position never
+// leaves the buffer.
+static int tarused(long long len)
+{
+  int got;
+
+  if (len<0) error_exit("bad header");
+  got = minof(len, (long long)(TT.inlen-TT.inat));
+  TT.inat += got;
+
+  return got;
+}
+
 // Use up to len bytes of the buffer, refilling it once it is used up: where
 // they are, and their count in *got, which is 0 only at the archive's end.
 static char *tartake(long long len, int *got)
@@ -257,8 +297,7 @@ static char *tartake(long long len, int *got)
 
     return 0;
   }
-  *got = minof(len, (long long)(TT.inlen-TT.inat));
-  TT.inat += *got;
+  *got = tarused(len);
 
   return TT.inbuf+TT.inat-*got;
 }
@@ -306,10 +345,9 @@ static long long tarsend(int fd, long long len, long long *used)
 // Skip len bytes of the archive: what the buffer holds, then the rest by lskip.
 static void skippy(long long len)
 {
-  int got = minof(len, (long long)(TT.inlen-TT.inat));
+  long long rest = len-tarused(len);
 
-  TT.inat += got;
-  if (len-got && lskip(TT.fd, len-got)) perror_exit("EOF");
+  if (rest && lskip(TT.fd, rest)) perror_exit("EOF");
 }
 
 // allocate and read data from the archive
@@ -662,7 +700,9 @@ static int dirflush(char *name, int isdir)
   return 0;
 }
 
-// write data to file
+// Write the member's data to fd. used, the bytes of its data used so far,
+// never passes TT.hdr.size: a pair's length is checked against what is left
+// before it is sent, so the skip of the rest is never negative.
 static void sendfile_sparse(int fd)
 {
   long long len, used = 0, sent;
@@ -684,7 +724,7 @@ static void sendfile_sparse(int fd)
         if (!(len = TT.sparse[i*2+1]) && ftruncate(fd, sent))
           perror_msg("ftruncate");
       }
-      if (len+used>TT.hdr.size) error_exit("sparse overflow");
+      if (len>TT.hdr.size-used) error_exit("sparse overflow");
     } else len = TT.hdr.size;
 
     len -= tarsend(fd, len, &sent);
@@ -835,7 +875,8 @@ static void unpack_tar(char *first)
           // legacy sparse format circa 2005
           else if (strstart(&pp, "GNU.sparse.name=")) freedup(&TT.hdr.name, pp);
           else if (strstart(&pp, "GNU.sparse.realsize="))
-            TT.hdr.oldsparse = atoll(pp);
+            for (TT.hdr.oldsparse = 0; isdigit(*pp); pp++)
+              TT.hdr.oldsparse = adddigit(TT.hdr.oldsparse, *pp);
         }
         free(buf);
       }
@@ -855,8 +896,10 @@ static void unpack_tar(char *first)
       *sparse = i = 0;
 
       for (;;) {
-        if (!(TT.sparselen&511))
+        if (!(TT.sparselen&511)) {
+          if (TT.sparselen>SPARSE_MAX-512) error_exit("bad header");
           TT.sparse = xrealloc(TT.sparse, (TT.sparselen+512)*sizeof(long long));
+        }
 
         // If out of data in block check continue flag, stop or load next block
         if (++i>max || !*s) {
@@ -873,7 +916,8 @@ static void unpack_tar(char *first)
       // Odd number of entries (from corrupted tar) would be dropped here
       TT.sparselen /= 2;
       if (TT.sparselen)
-        TT.hdr.ssize = TT.sparse[2*TT.sparselen-1]+TT.sparse[2*TT.sparselen-2];
+        TT.hdr.ssize =
+          addnum(TT.sparse[2*TT.sparselen-1], TT.sparse[2*TT.sparselen-2]);
     } else {
       TT.hdr.ssize = TT.hdr.size;
 
@@ -889,17 +933,22 @@ static void unpack_tar(char *first)
             xtarread(s = sparse, 512);
             TT.hdr.size -= 512;
           } else if (!(c = *s++)) break;
-          else if (isdigit(c)) ll = (10*ll)+c-'0';
+          else if (isdigit(c)) ll = adddigit(ll, c);
           else {
-            if (!TT.sparselen)
+            // The map's first number counts its pairs: room for them and
+            // for the pair the real size may add.
+            if (!TT.sparselen) {
+              if (ll>SPARSE_MAX/2-1) error_exit("bad header");
+              free(TT.sparse);
               TT.sparse = xzalloc(((TT.sparselen = ll)+1)*2*sizeof(long long));
-            else TT.sparse[i++] = ll;
+            } else TT.sparse[i++] = ll;
             ll = 0;
             if (i == TT.sparselen*2) break;
           }
         }
         if (TT.sparselen) {
-          ll = TT.sparse[2*(TT.sparselen-1)]+TT.sparse[2*TT.sparselen-1];
+          ll = addnum(TT.sparse[2*(TT.sparselen-1)],
+                      TT.sparse[2*TT.sparselen-1]);
           if (TT.hdr.oldsparse>ll)
             TT.sparse[2*TT.sparselen++] = TT.hdr.oldsparse;
         }

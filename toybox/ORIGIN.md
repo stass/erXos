@@ -21,7 +21,12 @@ over `posix_spawnp`, and `lib/portability.h`, which builds for erXos
 `toys/posix/tar.c`, whose extraction looks each member's owner and group
 up once, not twice, and which reads the archive through a 64 KiB block
 buffer instead of a read for each header and body and three seeks for each
-member's padding, and `lib/lib.c`, whose `bufgetpwnamuid` and `bufgetgrnamgid`
+member's padding, and which refuses as a bad header a sparse map whose
+numbers, sums or count overflow (a GNU sparse member's pair whose length
+passes what is left of the member, a pair's end past `LLONG_MAX`, an old GNU
+sparse map's decimal number past `LLONG_MAX` or count past what an `int` of
+entries holds) and any length that would move the block buffer's position
+before the buffer (`tarused`), and `lib/lib.c`, whose `bufgetpwnamuid` and `bufgetgrnamgid`
 keep a lookup that found no entry, by name and by number apart, for one
 second by `CLOCK_MONOTONIC`, and keep no lookup that failed. The trade-off: a
 user or group added to `/etc/passwd` or `/etc/group` may go unseen by a

@@ -16,4 +16,5 @@ item(id: :toybox_tar_sparse_overflow, title: "toybox tar: an archive's sparse ma
     """).
   tag(name: :bug).
   see(target: "toybox/toys/posix/tar.c").
+  closed(as: :done, note: "tar.c refuses both as a bad header: sendfile_sparse compares a pair's length with what is left of the member (len > TT.hdr.size-used), and tarused, the one place the block buffer's position moves, refuses a negative length; the old GNU map's numbers go through adddigit, its count is bounded by SPARSE_MAX, which an int of entries and a size_t of bytes hold, and the sums of a pair's offset and length through addnum. The programs suite's untar_sparse case pins the comparison and the funnel (without them, {signaled,sigsegv} on the 1-CPU HVF cell) and untar_oldsparse the count bound (without it, a member extracted past an overflowed map); adddigit and addnum were checked by host ASan and UBSan builds of tar, which showed the heap overflow and the signed overflows of the digits and sums without them and clean refusals with them (toybox_tar_header_residuals adds a case for adddigit).").
 }

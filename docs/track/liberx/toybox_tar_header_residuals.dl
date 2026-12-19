@@ -1,0 +1,21 @@
+item(id: :toybox_tar_header_residuals, title: "toybox tar: archive numbers that still pass unchecked or put the archive out of step", severity: :medium) {
+  body(text: """
+    Found by the review of the sparse overflow fix (toybox_tar_sparse_overflow); none is a
+    memory error. `lskip` (`toybox/lib/lib.c`) adds a skip to the position when the fd is
+    at its end, which overflows for a size near LLONG_MAX and reports a skip past the end
+    as done, so a truncated archive extracts with status 0; fix: seek only when
+    `end >= 0 && end < offset` fails. `sendfile_sparse` leaves unread the data a sparse
+    map's lengths do not cover, which the next header read takes as headers another tar
+    never sees; fix: skip or refuse what is left. An old GNU map's count is bounded only
+    by SPARSE_MAX, so a 512-byte map can ask for 2 GiB and 134 million empty pairs; fix:
+    grow the array as entries arrive, as the 'S' loop does, and refuse a map that ends
+    before its count. `otoi`'s base-256 test `val<<8 < val` misses some lost top bytes;
+    fix: refuse `val>>56` before the shift. The 'x' record length's `sscanf("%u")` wraps
+    silently (bounded by `len>i`). `TT.hdr.oldsparse` carries over past an 'S' member.
+    The untar_oldsparse case pins the count bound but not `adddigit` (a count of 2^64-1
+    is caught only by it): add that count as a second archive.
+    """).
+  tag(name: :bug).
+  see(target: "toybox/toys/posix/tar.c").
+  see(target: "toybox/lib/lib.c").
+}
