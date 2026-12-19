@@ -115,8 +115,10 @@ module Erx
 #   an archive in the release's /bench of UNTAR_DIRS directories of UNTAR_FILES files,
 #   made as the benchmark's corpus is (BenchCorpus), into /tmp/untar from the working
 #   directory /, as the benchmark's untar row does; every file comes out the same, and
-#   the shell counts the file requests the handler takes, as stdio does, and fails
-#   above UNTAR_REQUESTS (docs/design-file-requests.md, "Counting tests").
+#   the shell counts every request the handler takes of the program, whatever its kind
+#   (a file call, a seek, a chdir), by stdio's call trace, one for each channel request
+#   (liberx's erx_prog_channel_request), and fails above UNTAR_REQUESTS
+#   (docs/design-file-requests.md, "Counting tests").
 # * untar_size writes an archive whose member's size is UNTAR_SIZE to /tmp and runs the
 #   same tar on it, which exits with status 1, a bad header, rather than faulting.
 # * tmppool runs tmppool three times over /tmp/pool: see the case.
@@ -161,10 +163,10 @@ module Erx
     TOOLKIT_BOOT = ProductionImage.domain_boot('client')
     # The untar case's archive, BenchCorpus's shape made small: UNTAR_DIRS directories of
     # UNTAR_FILES files, so UNTAR_DIRS * (UNTAR_FILES + 1) members. UNTAR_REQUESTS is the
-    # most file requests the extraction may take of the handler: 23.2 a member.
+    # most requests of any kind the extraction may take of the handler: 23.3 a member.
     UNTAR_DIRS = 3
     UNTAR_FILES = 4
-    UNTAR_REQUESTS = 348
+    UNTAR_REQUESTS = 349
     # The untar_size case's size field: base-256 (the first byte's high bit set), 2^64 - 512,
     # past LLONG_MAX, so -512 where tar keeps a size. A tar that took it would skip back
     # 512 bytes from the archive's first header, before its block buffer, and fault on the
@@ -662,7 +664,7 @@ Case.new(name: 'untar', seconds: 120, answer: "{untar,{exited,0},#{UNTAR_DIRS * 
      {module, _} = code:ensure_loaded(erx_prog_handler_core),
      Count = fun Count(N) ->
                  receive
-                   {trace, _, call, {_, _, [_, {erx_prog, _, _, Request}]}} when element(1, Request) =:= file -> Count(N + 1);
+                   {trace, _, call, {_, _, [_, {erx_prog, _, _, _}]}} -> Count(N + 1);
                    {trace, _, call, _} -> Count(N)
                  after 0 -> N
                  end
