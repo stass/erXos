@@ -4,6 +4,7 @@
 
 require_relative 'abi'
 require_relative 'bench_corpus'
+require_relative 'bench_parts'
 require_relative 'compiler_rt'
 require_relative 'error'
 require_relative 'fiasco'
@@ -11,7 +12,6 @@ require_relative 'generated_abi'
 require_relative 'lvgl'
 require_relative 'medium_boot'
 require_relative 'native_root'
-require_relative 'posix_bench'
 require_relative 'production_image'
 require_relative 'qemu'
 require_relative 'qemu_cells'
@@ -26,7 +26,7 @@ module Erx
   # end. The suite's test image is the production image with the static programs
   # of test/guest/programs/ in the domain release's bin/ (PROGRAMS), each a musl program
   # whose entry, program_task.c, stops its space with main's return, and the posix
-  # benchmark's toybox and a small corpus at /bench (PosixBench.bench_parts). It keeps the
+  # benchmark's toybox and a small corpus at /bench (BenchParts.build). It keeps the
   # development manifest's session template, so the console logs root in at boot and
   # root's session, root_1, takes the line; it boots without a disk, since nothing here
   # reads /data.
@@ -111,7 +111,7 @@ module Erx
 #   files relative to its working directory, /tmp, which the core keeps, so those opens
 #   too go through the gate and the copy reaches the handler with no file request
 #   (docs/design-file-requests.md, "The working directory has one keeper, the core").
-# * untar runs the posix benchmark's toybox tar (PosixBench, in the release's bin/) on
+# * untar runs the posix benchmark's toybox tar (BenchParts, in the release's bin/) on
 #   an archive in the release's /bench of UNTAR_DIRS directories of UNTAR_FILES files,
 #   made as the benchmark's corpus is (BenchCorpus), into /tmp/untar from the working
 #   directory /, as the benchmark's untar row does; every file comes out the same, and
@@ -673,7 +673,7 @@ Case.new(name: 'untar', seconds: 120, answer: "{untar,{exited,0},#{UNTAR_DIRS * 
      1 = erlang:trace_pattern({erx_prog_handler_core, from_program, 2}, true, [local]),
      _ = erlang:trace(all, true, [call]),
      Status = try
-                {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec(PosixBench::TOYBOX, argv: '[<<"toybox">>, <<"tar">>, <<"xf">>, <<"/bench/tree.tar">>, <<"-C">>, <<"/tmp/untar">>]')}),
+                {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec(BenchParts::TOYBOX, argv: '[<<"toybox">>, <<"tar">>, <<"xf">>, <<"/bench/tree.tar">>, <<"-C">>, <<"/tmp/untar">>]')}),
                 receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end
               after
                 _ = erlang:trace(all, false, [call]),
@@ -692,7 +692,7 @@ Case.new(name: 'untar_size', seconds: 60, answer: '{untar_size,{exited,1}}',
          expression: line(<<~ERLANG)),
   (fun() ->
      ok = file:write_file("/tmp/untar_size.tar", #{erlang_binary(untar_size_archive)}),
-     {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec(PosixBench::TOYBOX, argv: '[<<"toybox">>, <<"tar">>, <<"xf">>, <<"/tmp/untar_size.tar">>, <<"-C">>, <<"/tmp">>]')}),
+     {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec(BenchParts::TOYBOX, argv: '[<<"toybox">>, <<"tar">>, <<"xf">>, <<"/tmp/untar_size.tar">>, <<"-C">>, <<"/tmp">>]')}),
      Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
      ok = file:delete("/tmp/untar_size.tar"),
      {untar_size, Status}
@@ -1075,9 +1075,9 @@ ERLANG
       # manifest, session template and all, the untar case's toybox and corpus, and the client
       # script (TOOLKIT_BOOT), whose erx_ui brings erx-lvgl into the release's bin/.
       def image(fiasco)
-        untar = PosixBench.bench_parts(root: @root, runner: @runner, compiler: @compiler, linker: @linker,
-                                       platform: @machine.platform, fiasco: fiasco, directory: File.join(@build, 'bench'),
-                                       tree: BenchCorpus.tree(dirs: UNTAR_DIRS, files: UNTAR_FILES))
+        untar = BenchParts.build(root: @root, runner: @runner, compiler: @compiler, linker: @linker,
+                                  platform: @machine.platform, fiasco: fiasco, directory: File.join(@build, 'bench'),
+                                  tree: BenchCorpus.tree(dirs: UNTAR_DIRS, files: UNTAR_FILES))
         built, _programs = Programs.test_image(root: @root, runner: @runner, compiler: @compiler, linker: @linker,
                                                machine: @machine, fiasco: fiasco, build: @build, programs: PROGRAMS,
                                                manifest_source: @manifest, domains: [TOOLKIT_BOOT],

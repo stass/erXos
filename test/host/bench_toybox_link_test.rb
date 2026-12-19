@@ -4,10 +4,10 @@
 
 require 'English'
 require 'minitest/autorun'
-require_relative '../../tools/lib/erx/posix_bench'
+require_relative '../../tools/lib/erx/bench_parts'
 
 # The bench's toybox links for erXos: compiled and linked as the bench's erXos image
-# builds it (PosixBench.toybox), it calls nothing erXos's first-tier C library leaves out,
+# builds it (BenchParts.toybox), it calls nothing erXos's first-tier C library leaves out,
 # such as fork and exec (docs/design-programs.md, toybox and "The POSIX-lite
 # personality"). The first case compiles toybox's archive against musl's headers, which
 # it generates itself, and finds none of those calls among the archive's undefined
@@ -31,7 +31,7 @@ class BenchToyboxLinkTest < Minitest::Test
     headers = musl.merge_headers(directory: built, sysroot: File.join(directory, 'sysroot'))
     native = Erx::NativeRoot.new(root: ROOT, runner: runner, compiler: compiler, linker: linker,
                                  platform: Erx::Platform.development(ROOT))
-    archive = Erx::PosixBench.toybox_archive(root: ROOT, runner: runner, native: native, headers: headers,
+    archive = Erx::BenchParts.toybox_archive(root: ROOT, runner: runner, native: native, headers: headers,
                                              directory: directory)
     listing = IO.popen([File.join(File.dirname(compiler), 'llvm-nm'), '--undefined-only', '--format=just-symbols', archive],
                        &:read)
@@ -48,7 +48,7 @@ class BenchToyboxLinkTest < Minitest::Test
 
     headers = Erx::Musl.headers(File.join(ROOT, Erx::NativeRoot::LIBC_SYSROOT))
     program, = begin
-      Erx::PosixBench.toybox(root: ROOT, runner: runner, compiler: compiler, linker: linker,
+      Erx::BenchParts.toybox(root: ROOT, runner: runner, compiler: compiler, linker: linker,
                              platform: Erx::Platform.development(ROOT), fiasco: fiasco, libc: LIBC, headers: headers,
                              directory: OUTPUT)
     rescue Erx::CommandError => error

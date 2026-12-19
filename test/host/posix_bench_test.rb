@@ -109,7 +109,7 @@ end
   def test_the_corpus_entries_hold_the_tree_and_archive_under_bench
     codec = Erx::ABI::Codec.new(Erx::ABI::Generator.plan(root: ROOT).schema)
     Dir.mktmpdir('posix-corpus-', File.join(ROOT, 'build')) do |directory|
-      entries = Erx::PosixBench.corpus_entries(root: ROOT, directory: directory, codec: codec)
+      entries = Erx::BenchParts.corpus_entries(root: ROOT, directory: directory, codec: codec)
       tree = Erx::BenchCorpus.tree
       assert_equal tree.size + 1, entries.size
       assert_equal "domains/erxos/bench/tree/#{tree.first.path}", entries.first.fetch('path')
