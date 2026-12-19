@@ -21,6 +21,17 @@ item(id: :release_02_doom_evidence, title: "0.2: no record shows Doom's title an
     commit to be tagged, type `doom` at root's `rc`, and keep a history record with the
     title's screenshot, a virtio key's effect on QEMU and the demo loop on the board. The QEMU
     half can run now; the board half needs the Pi 4, which is disconnected.
+
+    A board dry run on 2026-12-18 (~/erxos-history/doom/2026-12-18-pi4-dryrun/README.md, the
+    published build netbooted, and the card build too) left the board half unmet: `doom` at
+    root's `rc` ended within 0.5 s with no status, `{shutdown,{window,eio}}`, because the
+    firmware gave the kernel no framebuffer (`erx: device tree: /chosen: framebuffer absent`,
+    `erx_fb: no display device record; no screen`), so the window open failed. No demo loop and
+    no frame rate came out. Whether an HDMI monitor was connected and on is unconfirmed: with no
+    sink detected the firmware leaves the framebuffer out, which would give exactly this log.
+    The rerun needs a boot with the display known to be connected, then frames or tics a second
+    (Doom's own report of them is unverified; a counter of draw requests a second at `erx_fb`
+    if it prints none).
     """).
   see(target: "docs/plan.md").
   see(target: "test/host/doom_program_test.rb").

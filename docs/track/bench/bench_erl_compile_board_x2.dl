@@ -4,6 +4,14 @@ item(id: :bench_erl_compile_board_x2, title: "erl-compile on the board is 2.15 t
     On the Pi 4 erXos's erl-compile is 2.15 times Linux's, Linux at four schedulers. `erl`
     declares a second `compile` cell at `schedulers-online` 1 (docs/design-bench.md, "compile at
     one scheduler"); a three-boot `erl` walk of each system on the board gives the matched ratio. The record is ~/erxos-history/bench/2026-12-13-02-rows/README.md (erxos-history commit 824df229).
+
+    The matched walk is ~/erxos-history/bench/2026-12-18-erl-compile-matched/README.md (three
+    boots a side, 20 samples a cell): at one scheduler online on both systems the compile is
+    27.1 s on erXos against 13.2 s on Linux, 2.05 times, and the default rows (erXos one
+    scheduler, Linux four) give 2.12. The scheduler count barely matters to the compile on
+    Linux (13.2 s at one, 13.0 s at four), so the earlier 2.15 was nearly the like-for-like
+    figure. Whether 2 times is acceptable is a criterion decision, not a measurement.
     """).
   see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+  closed(as: :done, note: "the like-for-like cell ran on both systems on the Pi 4: 2.05 times Linux's at one scheduler online, 27.1 s against 13.2 s (~/erxos-history/bench/2026-12-18-erl-compile-matched/README.md)").
 }

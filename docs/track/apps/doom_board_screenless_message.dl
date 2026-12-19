@@ -1,0 +1,13 @@
+item(id: :doom_board_screenless_message, title: "doom prints nothing at root's rc when the window open fails", severity: :low) {
+  improves(criterion: "doom").
+  body(text: """
+    On the Pi 4 with no framebuffer from the firmware, `doom` typed at root's `rc` ends within
+    half a second and prints nothing: `erx_prog_handler` logs `{shutdown,{window,eio}}` only at
+    debug level, so the user sees the command return with no reason. `doom` should say plainly
+    that the board has no screen. Settled by deciding who words it (the program's own error or
+    the handler) and a test that a failed window open prints it. The record is
+    ~/erxos-history/doom/2026-12-18-pi4-dryrun/README.md.
+    """).
+  tag(name: :planned_feature).
+  see(target: "docs/track/release/release_02_doom_evidence.dl").
+}

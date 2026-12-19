@@ -1,0 +1,17 @@
+item(id: :bench_erl_kv_fsync_tar_board_x2_8, title: "on the Pi 4 the erl rows kv-fsync and tar-extract are 2.85 and 2.80 times Linux's", severity: :medium) {
+  improves(criterion: "bench").
+  body(text: """
+    On the Pi 4 at the same tree (three boots a side, `force_turbo=1`, fixed `arm_freq`) the `erl`
+    row `kv-fsync` takes 17.57 ms on erXos against 6.18 ms on Linux (2.85 times), and
+    `tar-extract` 92.4 ms against 33.1 ms (2.80 times); the compile row at one scheduler is
+    2.05 times (bench_erl_compile_board_x2). The two rows run through storage and fsync, the
+    compile through CPU and memory, so they have a different path. Settled by splitting the
+    storage legs (card read and write, F2FS fsync) one at a time as the diagnose-before-prescribe
+    rule asks, building on the kv-fsync legs of bench_kv_fsync_board_x5, or by deciding in
+    docs/design-bench.md that these rows have thresholds of their own. The record is
+    ~/erxos-history/bench/2026-12-18-erl-compile-matched/README.md.
+    """).
+  see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+  see(target: "docs/track/bench/bench_kv_fsync_board_x5.dl").
+  see(target: "docs/track/bench/bench_erl_compile_board_x2.dl").
+}

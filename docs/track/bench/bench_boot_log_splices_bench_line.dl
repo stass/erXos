@@ -1,0 +1,15 @@
+item(id: :bench_boot_log_splices_bench_line, title: "a driver's log line splices a BENCH line on the console, so the posix read-seq cell is refused every boot", severity: :medium) {
+  improves(criterion: "bench").
+  body(text: """
+    On the Pi 4 erXos's `posix.read-seq` (16 MiB) was rejected in both boots of the 1 warm-up,
+    20 sample run with "a line of the boot was refused": the cell's BENCH line, serial log line
+    396 in both boots, has a log line spliced into it ("#65 24.21 debug space 1: notice: dhcp:
+    wlan0 bound to 192.168.8.174" arriving in the middle of it), so the harness's reader refuses
+    the line and the cell is lost, 2 of 2 boots. Linux measures it (8.42 ms). Settled by a boot
+    in which the cell measures, either by holding the debug log while a cell runs or by framing
+    the BENCH line atomically on the console. The record is
+    ~/erxos-history/bench/2026-12-18-posix-1x20/README.md.
+    """).
+  see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+  tag(name: :bug).
+}

@@ -10,7 +10,12 @@ item(id: :bench_posix_workloads_board, title: "the untar and pipeline workloads 
     ~/erxos-history/bench/pi4-4gb-linux/20261218T182333Z-9900f90ce910-3d564e2900ac. erXos's walk of
     ~/erxos-history/bench/2026-12-18-board-rows/README.md reached every same-CPU cell and timed out in `pipeline` in each boot
     (bench_board_posix_pipeline_slow, bench_board_untar_slow, bench_posix_applet_cells_deadline), which blocks erXos's figures.
+
+    ~/erxos-history/bench/2026-12-18-posix-1x20/README.md has them (two boots each side, 1
+    warm-up and 20 samples): pipeline 2214 ms against Linux's 74.0 ms (29.9 times), untar 8622
+    and 8544 ms against 132.3 and 131.1 ms (65.2 times).
     """).
   see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
   see(target: "docs/track/liberx/toybox_untar_cost.dl").
+  closed(as: :done, note: "the figures exist: on the Pi 4 at 1.5 GHz pipeline is 2214 ms against Linux's 74.0 ms (29.9 times) and untar 8622 and 8544 ms against 132.3 and 131.1 ms (65.2 times), two boots each: ~/erxos-history/bench/2026-12-18-posix-1x20/README.md; the slow cells stay open as bench_board_posix_pipeline_slow and bench_board_untar_slow").
 }

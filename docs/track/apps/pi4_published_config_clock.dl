@@ -1,0 +1,15 @@
+item(id: :pi4_published_config_clock, title: "the published Pi 4 config.txt fixes no arm clock, so a Doom frame rate would be taken at the firmware's dynamic clock", severity: :low) {
+  improves(criterion: "doom").
+  body(text: """
+    The published card's `boot/config.txt` has no `force_turbo` and no `arm_freq` (it sets
+    `core_freq=500` and `core_freq_fixed=1`), and the netboot served exactly that file. A Doom
+    frame rate measured on such a boot would be at the firmware's default dynamic arm clock,
+    which the bench rows avoid by fixing it (`force_turbo=1`, a fixed `arm_freq`). Whether the
+    HTTP-boot EEPROM adds either setting is unverified. Settled by deciding whether a Doom
+    frame-rate record is taken at the lab's fixed clock, and where that setting is applied for a
+    netboot. The record is ~/erxos-history/doom/2026-12-18-pi4-dryrun/README.md.
+    """).
+  tag(name: :planned_feature).
+  see(target: "docs/track/release/release_02_doom_evidence.dl").
+  see(target: "docs/track/apps/doom_on_pi_4_is_very_slow.dl").
+}

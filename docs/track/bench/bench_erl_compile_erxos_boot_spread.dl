@@ -1,0 +1,14 @@
+item(id: :bench_erl_compile_erxos_boot_spread, title: "on the Pi 4 erXos's one-scheduler erl compile varies 13 percent from boot to boot, Linux's 0.3", severity: :low) {
+  improves(criterion: "bench").
+  body(text: """
+    On the Pi 4 the `erl` row `compile` at `schedulers-online` 1 has boot medians of 26.1, 27.1
+    and 29.7 s on erXos (13.3 percent from lowest to highest; the samples of all three boots
+    range 25.99 to 29.90 s), and 13.22, 13.23 and 13.26 s on Linux (0.3 percent). The default
+    row spreads 5.3 percent on erXos and 0.5 on Linux. The cause is not investigated. Settled by
+    three more boots with a timestamp on every sample, to see whether a whole boot is slow or
+    its samples are noisy, then by the kernel or board state that differs between a fast and a
+    slow boot. The record is ~/erxos-history/bench/2026-12-18-erl-compile-matched/README.md.
+    """).
+  see(target: "docs/track/bench/bench_board_stream_out_boot_spread.dl").
+  see(target: "docs/track/bench/bench_erl_compile_board_x2.dl").
+}

@@ -1,15 +1,19 @@
-item(id: :bench_board_posix_pipeline_slow, title: "on the Pi 4 posix.pipeline takes 12 to 20 s an operation inside erx_peer_bench, Linux 73.4 ms", severity: :high) {
+item(id: :bench_board_posix_pipeline_slow, title: "on the Pi 4 posix.pipeline takes 2.2 s an operation, Linux 74 ms (29.9 times)", severity: :high) {
   improves(criterion: "bench").
   body(text: """
     On the Pi 4 erXos's `posix.pipeline` (toybox find | xargs grep -l | wc -l over the
-    1,000-file corpus) does not stall: inside `erx_peer_bench` it takes about 12 to 20 s an
-    operation, estimated from program-handler pid changes, so the cell's 110 operations need
-    about 27 minutes. The same three commands typed at root's rc take 2.25 s, and Linux's
-    cell takes 73.4 ms. The bench's own pipeline therefore adds 5 to 9 times on top of the
-    applets' cost: the same-CPU placement or a wake the program's `poll` on its two pipes
-    misses, unverified which. Settled by timing the cell alone, same-CPU against unpinned
-    (`posix 4 unpinned`): if unpinned matches rc's 2.25 s the cost is the placement,
-    otherwise the `poll` wake. The record is ~/erxos-history/bench/2026-12-18-pipeline-probe/README.md.
+    1,000-file corpus) measures 2214 ms at its p50 in both boots of a 1 warm-up, 20 sample run
+    (samples 2190 to 2215 ms), against Linux's 74.0 ms in both boots: 29.9 times. The same three
+    commands typed at root's rc take 2.25 s, so the cell inside `erx_peer_bench` costs what the
+    commands cost: the 12 to 20 s an operation that the earlier probe estimated from
+    program-handler pid changes was wrong, and the bench adds nothing to the applets' cost (the
+    placement and `poll`-wake guesses are not needed). The cost is in the three applets, one
+    find, many greps through xargs and a wc, on a board where `spawn-wait` runs 25 to 44 times
+    and `create-unlink` 12 times Linux's. Settled by splitting an operation's legs (spawns, pipe
+    traffic, file reads) one at a time, as the diagnose-before-prescribe rule asks.
+
+    The records are ~/erxos-history/bench/2026-12-18-posix-1x20/README.md (the figures) and
+    ~/erxos-history/bench/2026-12-18-pipeline-probe/README.md (the earlier estimate).
     """).
   tag(name: :bug).
   see(target: "docs/track/bench/bench_board_toybox_grep_per_file.dl").

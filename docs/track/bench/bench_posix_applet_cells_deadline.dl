@@ -15,9 +15,16 @@ item(id: :bench_posix_applet_cells_deadline, title: "posix's applet cells on the
     samples for these cells, is re-run at the new sizes. The records are
     ~/erxos-history/bench/2026-12-18-pipeline-probe/README.md and
     ~/erxos-history/bench/2026-12-18-board-rows/README.md.
+
+    The walk of ~/erxos-history/bench/2026-12-18-posix-1x20/README.md settled it: two boots,
+    every erXos cell measured (41 of 44; read-seq rejected, spawn-main and tcp-stream
+    unsupported), none timed out, and each boot ended `done` about 8 minutes after it booted.
+    The 770 s estimate was high: `pipeline` costs 2.2 s an act and `untar` 8.5 s, so the two
+    cells' 21 acts take about 230 s together. Linux's record was re-run at the same sizes.
     """).
   see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
   see(target: "docs/track/bench/bench_board_posix_pipeline_slow.dl").
   see(target: "docs/track/bench/bench_board_untar_slow.dl").
   see(target: "docs/track/bench/bench_timed_out_run_discards_cells.dl").
+  closed(as: :done, note: "every cell of the posix run measured within the run on erXos, at 1 warm-up and 20 samples, in both boots (0 timed out; each boot ended done about 8 minutes in, inside the 900 s deadline), and Linux's record was re-run at the same sizes: ~/erxos-history/bench/2026-12-18-posix-1x20/README.md").
 }
