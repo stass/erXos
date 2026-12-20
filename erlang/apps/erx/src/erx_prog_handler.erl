@@ -352,6 +352,17 @@ perform([Action | Rest], H) ->
         H1 -> perform(Rest, H1)
     end.
 
+%% The place each of Bases holds in the core, read through Port: {ok, #{Base => Place}},
+%% or the first refusal.
+places(Port, Bases) ->
+    lists:foldl(fun(Base, {ok, Read}) ->
+                        case erx_program:place(Port, Base) of
+                            {ok, Place} -> {ok, Read#{Base => Place}};
+                            {error, _} = Refused -> Refused
+                        end;
+                   (_Base, Refused) -> Refused
+                end, {ok, #{}}, Bases).
+
 act({resolve, Program, Image}, H) ->
     {event, {resolved, image(Image, erx_facets:program_table(Program))}, H};
 act(holder, #h{spec = #{pid := Pid}} = H) ->
@@ -390,8 +401,8 @@ act({open_core, Slot, Case, Point, Below, Flags, Mode}, #h{port = Port} = H) ->
 %% The program's working directory, which the core alone keeps, read for a path
 %% that starts there; and a chdir's place set there before the chdir answers. A
 %% port that has closed answers ebadf, as the program's end does every call.
-act({place, Slot}, #h{port = Port} = H) ->
-    {event, {placed, Slot, driver(Port, fun() -> erx_program:place(Port) end, {error, ebadf})}, H};
+act({place, Slot, Bases}, #h{port = Port} = H) ->
+    {event, {placed, Slot, driver(Port, fun() -> places(Port, Bases) end, {error, ebadf})}, H};
 act({set_cwd, Slot, Place, Text}, #h{port = Port} = H) ->
     Answer = driver(Port, fun() -> erx_program:set_cwd(Port, Place) end, {error, ebadf}),
     {event, {cwd_set, Slot, Text, Answer}, H};

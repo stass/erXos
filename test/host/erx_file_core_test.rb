@@ -36,7 +36,7 @@ class ErxFileCoreTest < Minitest::Test
             'authority' => :address, 'shared' => :address, 'unlinked' => :address, 'tables' => :address,
             'short' => :address, 'owners' => :address, 'namespaces' => :address, 'starts' => :address,
             'gate' => :address, 'erlang' => :address, 'links' => :address, 'setattr' => :address, 'paths' => :address,
-            'gateopen' => :address, 'cwd' => :address, 'names' => :address }.freeze
+            'gateopen' => :address, 'dirs' => :address, 'cwd' => :address, 'names' => :address }.freeze
 
   # A seeded fault, the edit that plants it, the mode that must catch it, and the file it edits
   # when that is not liberx/erx_file_core.c.
@@ -153,11 +153,20 @@ class ErxFileCoreTest < Minitest::Test
        "\tif ((rights & 0) != 0)\n\t\treturn (EROFS);\n\tq.u.setattr.changes = *changes;", 'setattr', DESC],
     'a hard link to the wrong node' => ["\tq.u.make.target = target;\n", "\tq.u.make.target = target + 1;\n", 'links', DESC],
     "a name no entry places answered ENOENT" =>
-      ['return (ELSEWHERE);	/* the handler', 'return (ENOENT);	/* the handler', 'paths', DESC],
+      ['return (RESEND);	/* the handler', 'return (ENOENT);	/* the handler', 'paths', DESC],
     'a target the core judges whole by its own walk' =>
       ['erx_resolve_reached(&c->resolve, &reply)', 'reply.end == 0', 'paths', DESC],
     "an owner's entry walked on /tmp's tree" =>
       ["kind != ERX_FILE_PROVIDER_TREE ||", "kind == 0 ||", 'paths', DESC],
+    "a path from an open looked up in the opener's table" =>
+      ['open_of(c, erx_file_caller_label(c, (uint32_t)(im - c->image)), w.open)', 'open_of(c, erx_file_caller_label(c, 0), w.open)', 'dirs', DESC],
+    'a path from an open resolved from the working directory' =>
+      ['*base = (erx_ns_names_t){ c->place_text, place_gather(d, c->place_text) };', '*base = (erx_ns_names_t){ im->cwd, im->cwd_len };', 'dirs', DESC],
+    'a place kept in its last cell alone' => ["\t\ttail = &cell->next;\n", "\t\ttail = &head;\n", 'dirs', DESC],
+    'a readdir that never advances the offset' =>
+      ['d->offset = rows[i - 1].seq;', 'd->offset = 0;', 'dirs', DESC],
+    'a mount point below a directory ignored' =>
+      ["p.text[place.len] == '/'", "p.text[place.len] == '!'", 'dirs', DESC],
     'a stale generation names the row' => ['o->generation == number >> 32 ?', 'true ?', 'gateopen', DESC],
     "another image's number names its open" => ['o->label != 0 && o->label == label &&', 'o->label != 0 && label != 0 &&', 'gateopen', DESC],
     "a gate's close leaves the open" => ["\t\topen_end(c, (uint32_t)(o - c->image_open), now);\n\t} else if (r->op->number == ERX_FILE_OP_READ",
@@ -165,7 +174,7 @@ class ErxFileCoreTest < Minitest::Test
     "an open wider than its entry's rights" =>
       ['if (entry.rights != ERX_FILE_RW && ((access & ERX_TMP_WRITE) != 0', 'if ((entry.rights & 0) != 0 && ((access & ERX_TMP_WRITE) != 0',
        'gateopen', DESC],
-    "a create's empty-root EROFS answered" => ['return (action.error == EROFS ? ELSEWHERE : action.error);', 'return (action.error);',
+    "a create's empty-root EROFS answered" => ['return (action.error == EROFS ? RESEND : action.error);', 'return (action.error);',
                                                'gateopen', DESC],
     "a gate's setattr wider than its entry's rights" =>
       ["if ((error = setattr_authority(d)) != 0)\n\t\treturn (error);\n\tq.u.setattr", "if ((error = 0) != 0)\n\t\treturn (error);\n\tq.u.setattr", 'gateopen', DESC],
@@ -203,7 +212,7 @@ class ErxFileCoreTest < Minitest::Test
     "X_OK of a file through an entry that allows no execution" =>
       ['(attr->kind != ERX_TMP_FILE || rights != ERX_FILE_RX)', '(attr->kind != ERX_TMP_FILE)', 'names', DESC],
     "a link's existing path followed past its own link" =>
-      ['ERX_RESOLVE_LOOKUP, link_flags(h.place.u.cwd.f1), &from', 'ERX_RESOLVE_LOOKUP, ERX_RESOLVE_FOLLOW, &from', 'names', DESC],
+      ['ERX_RESOLVE_LOOKUP, link_flags(WHERE(h.place).link), &from', 'ERX_RESOLVE_LOOKUP, ERX_RESOLVE_FOLLOW, &from', 'names', DESC],
     "a link's new name made through a link" =>
       ['ERX_RESOLVE_CREATE, 0, &to, &to_rights', 'ERX_RESOLVE_CREATE, ERX_RESOLVE_FOLLOW, &to, &to_rights', 'names', DESC],
     "a gate answer not kept for the record's retry" => ["\tpublish(im, index, &out, NULL);\n}\n", "\tim->slot[index].state = SLOT_KEPT;\n}\n", 'gate']

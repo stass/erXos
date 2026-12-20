@@ -132,8 +132,10 @@ open_plan(int flags, mode_t mode, uint16_t umask, open_plan_t *plan)
  * A path a request names and where it starts (path_base of
  * abi/protocols/prog.txt): the working directory, for AT_FDCWD and for every
  * absolute path, or dir, the file object of dirfd's slot, whose open the
- * request names.  The handler answers EBADF and ENOTDIR for an open that is
- * no directory; liberx answers ENOTDIR itself for an object that is no file.
+ * request names: an open of the core, whose description holds the
+ * directory's place, or a handler's.  The core or the handler answers EBADF
+ * and ENOTDIR for an open that is no directory; liberx answers ENOTDIR
+ * itself for an object that is no file.
  * dir's reference is held until the reply, as a read holds its file's, so a
  * close meanwhile cannot clunk the open and let a new open take its number
  * before the handler resolves from it.
@@ -175,10 +177,7 @@ path_take(int dirfd, const char *path, path_arg_t *p)
 		return (-EBADF);
 	switch (p->dir->kind) {
 	case ERX_PROG_OBJ_FILE:
-		/* No open of the core is a directory: the core leaves a directory's open to the handler. */
-		if (erx_prog_file_of(p->dir)->way == ERX_PROG_FILE_HANDLER)
-			return (0);
-		break;
+		return (0);
 	case ERX_PROG_OBJ_NULL:
 	case ERX_PROG_OBJ_PIPE:
 	case ERX_PROG_OBJ_MEM:
@@ -188,16 +187,31 @@ path_take(int dirfd, const char *path, path_arg_t *p)
 	return (-ENOTDIR);
 }
 
-/* Puts where p starts, cwd or {dir, Open}, then its path. */
+/* Whether p's path goes through the gate first: one from "/" or the working directory, or from an open of the core. */
+static bool
+gated(const path_arg_t *p)
+{
+	return (p->dir == NULL || erx_prog_file_of(p->dir)->way == ERX_PROG_FILE_CORE);
+}
+
+/* Puts where p starts, cwd, {core, Index, Generation} or {dir, Open}, then its path. */
 static void
 put_path(erx_etf_writer_t *w, const path_arg_t *p)
 {
+	const uint64_t open = p->dir != NULL ? erx_prog_file_of(p->dir)->open : 0;
+
 	if (p->dir == NULL) {
 		erx_etf_put_atom(w, "cwd", 3);
+	} else if (erx_prog_file_of(p->dir)->way == ERX_PROG_FILE_CORE) {
+		/* A core open's number is its generation in the high 32 bits and its index in the low. */
+		erx_etf_put_tuple(w, 3);
+		erx_etf_put_atom(w, "core", 4);
+		erx_etf_put_integer(w, open & UINT32_MAX);
+		erx_etf_put_integer(w, open >> 32);
 	} else {
 		erx_etf_put_tuple(w, 2);
 		erx_etf_put_atom(w, "dir", 3);
-		erx_etf_put_integer(w, erx_prog_file_of(p->dir)->open);
+		erx_etf_put_integer(w, open);
 	}
 	erx_etf_put_binary(w, p->path, p->len);
 }
@@ -310,11 +324,23 @@ static int	gate_readlink(const path_arg_t *, char *, size_t, ssize_t *);
 	(head).version = ERX_FILE_RECORD_VERSION;				\
 } while (0)
 
-/* Sets a head's place to a path from "/" or the working directory, len bytes, its last link followed when follow. */
-#define	PLACE_CWD(place, len, follow)	do {				\
-	(place).number = ERX_FILE_PLACE_CWD;					\
-	(place).u.cwd.f0 = (uint32_t)(len);					\
-	(place).u.cwd.f1 = (follow) ? ERX_FILE_LINK_FOLLOW : ERX_FILE_LINK_NOFOLLOW;	\
+/*
+ * Sets a head's place to p's path, from "/" or the working directory, or
+ * from p's open of the core, gated's, its last link followed when follow.
+ */
+#define	PLACE(place, p, follow)	do {					\
+	const uint8_t link_ = (follow) ? ERX_FILE_LINK_FOLLOW : ERX_FILE_LINK_NOFOLLOW;	\
+									\
+	if ((p)->dir == NULL) {						\
+		(place).number = ERX_FILE_PLACE_CWD;			\
+		(place).u.cwd.f0 = (uint32_t)(p)->len;			\
+		(place).u.cwd.f1 = link_;				\
+	} else {							\
+		(place).number = ERX_FILE_PLACE_AT;			\
+		(place).u.at.f0 = erx_prog_file_of((p)->dir)->open;	\
+		(place).u.at.f1 = (uint32_t)(p)->len;			\
+		(place).u.at.f2 = link_;				\
+	}								\
 } while (0)
 
 /*
@@ -323,7 +349,7 @@ static int	gate_readlink(const path_arg_t *, char *, size_t, ssize_t *);
  * whose varying fields are the n texts, in their order, each text[i] of
  * size[i] bytes and copied one after the other into the record's slot.
  * 0 or a negative errno the core answered, or 1 when it answered
- * elsewhere, and the caller sends the same call to the handler on the
+ * resend, and the caller sends the same call to the handler on the
  * channel.  An answer's fields past its status, a made node's qid, are
  * not read.
  */
@@ -349,7 +375,7 @@ gate_named(const void *head, size_t len, const char *const text[], const size_t 
 	erx_prog_data_give(slot);
 	if (status != 0)
 		return (status);
-	if (reply.status == ERX_FILE_STATUS_ELSEWHERE)
+	if (reply.status == ERX_FILE_STATUS_RESEND)
 		return (1);
 	return (reply.status != 0 ? gate_errno(reply.status) : 0);
 }
@@ -368,13 +394,13 @@ gate_path(const void *head, size_t len, const path_arg_t *p)
  * An open of a path from "/" or the working directory through the image's
  * file gate first (docs/design-file-requests.md, "The handler's places"): 0 and the core's
  * open in *open, a negative errno the core answered, or 1 when it answered
- * elsewhere, and the caller sends the same open to the handler on the
+ * resend, and the caller sends the same open to the handler on the
  * channel.  flags were checked whole by open_plan, and mode is the plan's,
  * less umask; the path, len bytes, at most ERX_PROG_PATH_MAX, which a slot
  * holds, goes in the record's slot.
  */
 static int
-gate_open(const char *path, size_t len, int flags, uint16_t mode, uint64_t *open)
+gate_open(const path_arg_t *p, int flags, uint16_t mode, uint64_t *open)
 {
 	const int access = flags & (O_WRONLY | O_RDWR);
 	const bool create = (flags & O_CREAT) != 0;
@@ -387,9 +413,7 @@ gate_open(const char *path, size_t len, int flags, uint16_t mode, uint64_t *open
 	memset(&head, 0, sizeof(head));
 	head.op = ERX_FILE_OP_OPEN;
 	head.version = ERX_FILE_RECORD_VERSION;
-	head.place.number = ERX_FILE_PLACE_CWD;
-	head.place.u.cwd.f0 = (uint32_t)len;
-	head.place.u.cwd.f1 = (flags & O_NOFOLLOW) != 0 ? ERX_FILE_LINK_NOFOLLOW : ERX_FILE_LINK_FOLLOW;
+	PLACE(head.place, p, (flags & O_NOFOLLOW) == 0);
 	head.access = access == O_RDWR ? ERX_FILE_ACCESS_RDWR :
 	    access == O_WRONLY ? ERX_FILE_ACCESS_WRITE : ERX_FILE_ACCESS_READ;
 	/* As open_plan's: O_EXCL only with O_CREAT, and O_DSYNC asks for the stronger sync. */
@@ -401,12 +425,12 @@ gate_open(const char *path, size_t len, int flags, uint16_t mode, uint64_t *open
 	    ((flags & (O_SYNC | O_DSYNC)) != 0 ? ERX_FILE_OPEN_SYNC : 0);
 	head.mode = mode;
 	slot = erx_prog_data_take();
-	memcpy(erx_prog_data_bytes(slot), path, len);
+	memcpy(erx_prog_data_bytes(slot), p->path, p->len);
 	status = erx_prog_data_call(slot, &head, sizeof(head), &reply, sizeof(reply));
 	erx_prog_data_give(slot);
 	if (status != 0)
 		return (status);
-	if (reply.status == ERX_FILE_STATUS_ELSEWHERE)
+	if (reply.status == ERX_FILE_STATUS_RESEND)
 		return (1);
 	if (reply.status != 0)
 		return (gate_errno(reply.status));
@@ -415,9 +439,10 @@ gate_open(const char *path, size_t len, int flags, uint16_t mode, uint64_t *open
 }
 
 /*
- * A path from "/" or the working directory goes through the gate first, and
- * the core's answer makes an open of the core; one the core answers
- * elsewhere, and one from a directory open, go to the handler, whose answer
+ * A path from "/", the working directory or a core directory open goes
+ * through the gate first, and the core's answer makes an open of the core;
+ * one the core answers resend, and one from a handler's directory open, go
+ * to the handler, whose answer
  * is a core open for one that lands on /tmp and is no directory, and a
  * handler's open for every other.
  */
@@ -441,7 +466,7 @@ erx_prog_file_openat(int dirfd, const char *path, int flags, mode_t mode)
 		return (fd);
 	}
 	if ((status = path_take(dirfd, path, &p)) == 0) {
-		status = p.dir == NULL ? gate_open(path, p.len, flags, plan.mode, &number) : 1;
+		status = gated(&p) ? gate_open(&p, flags, plan.mode, &number) : 1;
 		if (status == 0)
 			way = ERX_PROG_FILE_CORE;
 		else if (status == 1)
@@ -820,6 +845,37 @@ erx_prog_file_map_copy(erx_prog_file_t *file, size_t len, int prot, int flags, o
 	return (0);
 }
 
+/*
+ * A readdir of a directory's core open through the image's file gate, from
+ * and advancing the description's own offset, as lseek shares it
+ * (docs/design-file-requests.md, "Descriptions"): the entries the core
+ * packed in the record's slot, at most count bytes, converted into buf, len
+ * bytes; or a negative errno.
+ */
+static ssize_t
+gate_getdents(const erx_prog_file_t *file, uint32_t count, void *buf, size_t len)
+{
+	erx_file_readdir_reply_t reply = { 0 };
+	erx_file_readdir_head_t head;
+	uint32_t slot;
+	ssize_t result;
+
+	HEAD_START(head, ERX_FILE_OP_READDIR);
+	head.open = file->open;
+	head.offset = ERX_FILE_IO_OFFSET_HERE;
+	head.count = count;
+	slot = erx_prog_data_take();
+	result = erx_prog_data_call(slot, &head, sizeof(head), &reply, sizeof(reply));
+	if (result == 0 && reply.status != 0)
+		result = gate_errno(reply.status);
+	else if (result == 0 && reply.entries > count)
+		result = -EIO;
+	else if (result == 0)
+		result = erx_prog_dirents(erx_prog_data_bytes(slot), reply.entries, buf, len);
+	erx_prog_data_give(slot);
+	return (result);
+}
+
 ssize_t
 erx_prog_file_getdents(erx_prog_file_t *file, void *buf, size_t len)
 {
@@ -833,9 +889,8 @@ erx_prog_file_getdents(erx_prog_file_t *file, void *buf, size_t len)
 
 	if (count == 0)
 		return (-EINVAL);
-	/* The core leaves every directory's open to the handler. */
-	if (file->way != ERX_PROG_FILE_HANDLER)
-		return (-ENOTDIR);
+	if (file->way == ERX_PROG_FILE_CORE)
+		return (gate_getdents(file, count, buf, len));
 	slot = erx_prog_data_take();
 	value_start(&w, value, 5, "file", "readdir");
 	erx_etf_put_integer(&w, file->open);
@@ -1030,12 +1085,12 @@ erx_prog_file_getattr(erx_prog_file_t *file, struct stat *st)
 /*
  * A stat of a path from "/" or the working directory through the image's file gate first
  * (docs/design-file-requests.md, "The handler's places"): 0 or a negative
- * errno the core answered, or 1 when it answered elsewhere, and the caller
+ * errno the core answered, or 1 when it answered resend, and the caller
  * sends the same call to the handler on the channel.  Its path goes in the
  * record's slot, len bytes, at most ERX_PROG_PATH_MAX, which a slot holds.
  */
 static int
-gate_stat(const char *path, size_t len, int flags, struct stat *st)
+gate_stat(const path_arg_t *p, int flags, struct stat *st)
 {
 	erx_file_getattr_reply_t reply = { 0 };
 	erx_file_getattr_head_t head;
@@ -1046,16 +1101,14 @@ gate_stat(const char *path, size_t len, int flags, struct stat *st)
 	memset(&head, 0, sizeof(head));
 	head.op = ERX_FILE_OP_GETATTR;
 	head.version = ERX_FILE_RECORD_VERSION;
-	head.place.number = ERX_FILE_PLACE_CWD;
-	head.place.u.cwd.f0 = (uint32_t)len;
-	head.place.u.cwd.f1 = (flags & AT_SYMLINK_NOFOLLOW) != 0 ? ERX_FILE_LINK_NOFOLLOW : ERX_FILE_LINK_FOLLOW;
+	PLACE(head.place, p, (flags & AT_SYMLINK_NOFOLLOW) == 0);
 	slot = erx_prog_data_take();
-	memcpy(erx_prog_data_bytes(slot), path, len);
+	memcpy(erx_prog_data_bytes(slot), p->path, p->len);
 	status = erx_prog_data_call(slot, &head, sizeof(head), &reply, sizeof(reply));
 	erx_prog_data_give(slot);
 	if (status != 0)
 		return (status);
-	return (reply.status == ERX_FILE_STATUS_ELSEWHERE ? 1 : stat_of_record(&reply, st));
+	return (reply.status == ERX_FILE_STATUS_RESEND ? 1 : stat_of_record(&reply, st));
 }
 
 /* Puts a path call's link: follow, or with AT_SYMLINK_NOFOLLOW nofollow. */
@@ -1116,11 +1169,11 @@ erx_prog_file_mkdirat(int dirfd, const char *path, mode_t mode)
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
 	mode &= ~(mode_t)erx_prog_self()->umask & 07777;
-	if (p.dir == NULL) {
+	if (gated(&p)) {
 		erx_file_mkdir_head_t head;
 
 		HEAD_START(head, ERX_FILE_OP_MKDIR);
-		PLACE_CWD(head.place, p.len, false);
+		PLACE(head.place, &p, false);
 		head.mode = (uint32_t)mode;
 		if ((status = gate_path(&head, sizeof(head), &p)) != 1) {
 			path_put(&p);
@@ -1148,11 +1201,11 @@ erx_prog_file_unlinkat(int dirfd, const char *path, int flags)
 		return (-EINVAL);
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
-	if (p.dir == NULL) {
+	if (gated(&p)) {
 		erx_file_unlink_head_t head;
 
 		HEAD_START(head, ERX_FILE_OP_UNLINK);
-		PLACE_CWD(head.place, p.len, false);
+		PLACE(head.place, &p, false);
 		head.directory = (flags & AT_REMOVEDIR) != 0;
 		if ((status = gate_path(&head, sizeof(head), &p)) != 1) {
 			path_put(&p);
@@ -1184,12 +1237,12 @@ erx_prog_file_renameat(int fromfd, const char *from, int tofd, const char *to, u
 		path_put(&f);
 		return (status);
 	}
-	if (f.dir == NULL && t.dir == NULL) {
+	if (gated(&f) && gated(&t)) {
 		erx_file_rename_head_t head;
 
 		HEAD_START(head, ERX_FILE_OP_RENAME);
-		PLACE_CWD(head.place, f.len, false);
-		PLACE_CWD(head.to, t.len, false);
+		PLACE(head.place, &f, false);
+		PLACE(head.to, &t, false);
 		status = gate_named(&head, sizeof(head), (const char *const[]){ f.path, t.path },
 		    (const size_t[]){ f.len, t.len }, 2);
 		if (status != 1) {
@@ -1222,7 +1275,7 @@ erx_prog_file_fstatat(int dirfd, const char *path, struct stat *st, int flags)
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
 	/* A path from "/" or the working directory goes through the gate first; one from a directory open, on the channel. */
-	if (p.dir == NULL && (status = gate_stat(path, p.len, flags, st)) != 1) {
+	if (gated(&p) && (status = gate_stat(&p, flags, st)) != 1) {
 		path_put(&p);
 		return (status);
 	}
@@ -1280,12 +1333,12 @@ erx_prog_file_faccessat(int dirfd, const char *path, int amode, int flags)
 		return (-EINVAL);
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
-	if (p.dir == NULL) {
+	if (gated(&p)) {
 		erx_file_access_head_t head;
 
 		/* The domain's one user owns every file, so AT_EACCESS asks as the real user does. */
 		HEAD_START(head, ERX_FILE_OP_ACCESS);
-		PLACE_CWD(head.place, p.len, (flags & AT_SYMLINK_NOFOLLOW) == 0);
+		PLACE(head.place, &p, (flags & AT_SYMLINK_NOFOLLOW) == 0);
 		head.mode = ((amode & R_OK) != 0 ? ERX_FILE_ACCESS_MODE_READ : 0) |
 		    ((amode & W_OK) != 0 ? ERX_FILE_ACCESS_MODE_WRITE : 0) | ((amode & X_OK) != 0 ? ERX_FILE_ACCESS_MODE_EXEC : 0);
 		if ((status = gate_path(&head, sizeof(head), &p)) != 1) {
@@ -1315,7 +1368,7 @@ erx_prog_file_fchmodat(int dirfd, const char *path, mode_t mode, int flags)
 		return (-EINVAL);
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
-	if (p.dir == NULL) {
+	if (gated(&p)) {
 		erx_file_setattr_head_t head;
 
 		setattr_path(&head, &p, (flags & AT_SYMLINK_NOFOLLOW) == 0, ERX_FILE_SETATTR_SET_MODE);
@@ -1387,7 +1440,7 @@ erx_prog_file_utimensat(int dirfd, const char *path, const struct timespec times
 		return (erx_prog_fd_futimens(dirfd, times));
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
-	if (p.dir == NULL) {
+	if (gated(&p)) {
 		erx_file_setattr_head_t head;
 
 		setattr_path(&head, &p, (flags & AT_SYMLINK_NOFOLLOW) == 0, 0);
@@ -1467,8 +1520,8 @@ link_reply(const erx_prog_reply_t *reply, void *arg)
  * A readlink of p, from "/" or the working directory, through the gate
  * first: 0 with at most size bytes of the link's text, which the answer
  * leaves in the record's slot, copied into buf and their count in *got; a
- * negative errno the core answered; or 1 when it answered elsewhere.  The
- * count has its own place, since a text of 1 byte is no elsewhere.
+ * negative errno the core answered; or 1 when it answered resend.  The
+ * count has its own place, since a text of 1 byte is no resend.
  */
 static int
 gate_readlink(const path_arg_t *p, char *buf, size_t size, ssize_t *got)
@@ -1480,7 +1533,7 @@ gate_readlink(const path_arg_t *p, char *buf, size_t size, ssize_t *got)
 	int status;
 
 	HEAD_START(head, ERX_FILE_OP_READLINK);
-	PLACE_CWD(head.place, p->len, false);
+	PLACE(head.place, p, false);
 	slot = erx_prog_data_take();
 	memcpy(erx_prog_data_bytes(slot), p->path, p->len);
 	status = erx_prog_data_call(slot, &head, sizeof(head), &reply, sizeof(reply));
@@ -1497,7 +1550,7 @@ gate_readlink(const path_arg_t *p, char *buf, size_t size, ssize_t *got)
 	erx_prog_data_give(slot);
 	if (status != 0)
 		return (status);
-	if (reply.status == ERX_FILE_STATUS_ELSEWHERE)
+	if (reply.status == ERX_FILE_STATUS_RESEND)
 		return (1);
 	return (reply.status != 0 ? gate_errno(reply.status) : 0);
 }
@@ -1505,7 +1558,7 @@ gate_readlink(const path_arg_t *p, char *buf, size_t size, ssize_t *got)
 /*
  * symlink of a new name path from dirfd holding target: through the gate
  * first.  The handler has no request for it, so a name the core answers
- * elsewhere, and one from a directory open, are ENOSYS, as an *at call the
+ * resend, and one from a handler's directory open, are ENOSYS, as an *at call the
  * table does not offer answers.
  */
 int
@@ -1523,9 +1576,9 @@ erx_prog_file_symlinkat(const char *target, int dirfd, const char *path)
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
 	status = 1;
-	if (p.dir == NULL) {
+	if (gated(&p)) {
 		HEAD_START(head, ERX_FILE_OP_SYMLINK);
-		PLACE_CWD(head.place, p.len, false);
+		PLACE(head.place, &p, false);
 		head.target = (uint32_t)len;
 		status = gate_named(&head, sizeof(head), (const char *const[]){ p.path, target },
 		    (const size_t[]){ p.len, len }, 2);
@@ -1537,8 +1590,8 @@ erx_prog_file_symlinkat(const char *target, int dirfd, const char *path)
 /*
  * link of from, from fromfd, at the new name to, from tofd: through the
  * gate first, from's last link followed only with AT_SYMLINK_FOLLOW.  As
- * symlink, a call the core answers elsewhere, and one from a directory
- * open, are ENOSYS.
+ * symlink, a call the core answers resend, and one from a handler's
+ * directory open, are ENOSYS.
  */
 int
 erx_prog_file_linkat(int fromfd, const char *from, int tofd, const char *to, int flags)
@@ -1556,10 +1609,10 @@ erx_prog_file_linkat(int fromfd, const char *from, int tofd, const char *to, int
 		return (status);
 	}
 	status = 1;
-	if (f.dir == NULL && t.dir == NULL) {
+	if (gated(&f) && gated(&t)) {
 		HEAD_START(head, ERX_FILE_OP_LINK);
-		PLACE_CWD(head.place, f.len, (flags & AT_SYMLINK_FOLLOW) != 0);
-		PLACE_CWD(head.to, t.len, false);
+		PLACE(head.place, &f, (flags & AT_SYMLINK_FOLLOW) != 0);
+		PLACE(head.to, &t, false);
 		status = gate_named(&head, sizeof(head), (const char *const[]){ f.path, t.path },
 		    (const size_t[]){ f.len, t.len }, 2);
 	}
@@ -1580,7 +1633,7 @@ erx_prog_file_readlinkat(int dirfd, const char *path, char *buf, size_t size)
 
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
-	if (p.dir == NULL && (status = gate_readlink(&p, buf, size, &copy.result)) != 1) {
+	if (gated(&p) && (status = gate_readlink(&p, buf, size, &copy.result)) != 1) {
 		path_put(&p);
 		return (status != 0 ? status : copy.result);
 	}
@@ -1600,14 +1653,14 @@ erx_prog_file_readlinkat(int dirfd, const char *path, char *buf, size_t size)
  * one keeper, the core"): 0 once the core keeps the directory the path
  * reached and the copy is its text, which the answer leaves in the record's
  * slot; a negative errno the core answered; or 1 when it answered
- * elsewhere, and the caller sends the chdir to the handler on the channel.
+ * resend, and the caller sends the chdir to the handler on the channel.
  * The caller holds chdir_lock.  The core keeps the directory in the step
  * that answers, so a gate call that fails after it, which only a broken
  * session makes, leaves the copy behind the core's place until the next
  * chdir.
  */
 static int
-gate_chdir(const char *path, size_t len)
+gate_chdir(const path_arg_t *p)
 {
 	erx_file_chdir_reply_t reply = { 0 };
 	erx_file_chdir_head_t head;
@@ -1618,11 +1671,9 @@ gate_chdir(const char *path, size_t len)
 	memset(&head, 0, sizeof(head));
 	head.op = ERX_FILE_OP_CHDIR;
 	head.version = ERX_FILE_RECORD_VERSION;
-	head.place.number = ERX_FILE_PLACE_CWD;
-	head.place.u.cwd.f0 = (uint32_t)len;
-	head.place.u.cwd.f1 = ERX_FILE_LINK_FOLLOW;
+	PLACE(head.place, p, true);
 	slot = erx_prog_data_take();
-	memcpy(erx_prog_data_bytes(slot), path, len);
+	memcpy(erx_prog_data_bytes(slot), p->path, p->len);
 	status = erx_prog_data_call(slot, &head, sizeof(head), &reply, sizeof(reply));
 	if (status == 0 && reply.status == 0) {
 		/* The copy holds ERX_PROG_PATH_MAX bytes and its NUL. */
@@ -1634,7 +1685,7 @@ gate_chdir(const char *path, size_t len)
 	erx_prog_data_give(slot);
 	if (status != 0)
 		return (status);
-	if (reply.status == ERX_FILE_STATUS_ELSEWHERE)
+	if (reply.status == ERX_FILE_STATUS_RESEND)
 		return (1);
 	return (reply.status != 0 ? gate_errno(reply.status) : 0);
 }
@@ -1677,8 +1728,9 @@ channel_chdir(const path_arg_t *p)
 
 /*
  * A chdir from dirfd: a path from "/" or the working directory through the
- * gate first, and on the channel when the core answers elsewhere; one from
- * a directory open, a handler's, on the channel alone.  0, or a negative
+ * gate first, as is one from a core directory open, and on the channel when
+ * the core answers resend; one from a handler's directory open on the
+ * channel alone.  0, or a negative
  * errno.
  */
 static int
@@ -1690,7 +1742,7 @@ chdir_at(int dirfd, const char *path)
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
 	pthread_mutex_lock(&chdir_lock);
-	status = p.dir == NULL ? gate_chdir(path, p.len) : 1;
+	status = gated(&p) ? gate_chdir(&p) : 1;
 	if (status == 1)
 		status = channel_chdir(&p);
 	pthread_mutex_unlock(&chdir_lock);
@@ -1785,7 +1837,7 @@ static void
 setattr_path(erx_file_setattr_head_t *head, const path_arg_t *p, bool follow, uint32_t present)
 {
 	HEAD_START(*head, ERX_FILE_OP_SETATTR);
-	PLACE_CWD(head->place, p->len, follow);
+	PLACE(head->place, p, follow);
 	head->set.present = present;
 }
 

@@ -29,7 +29,7 @@ frame it sends gives the program's credit, and reads how each step ended.
 """.
 
 -export([start/1, send/2, install/2, stop/3, slots/1, data_read/3, data_write/3, replace_table/2,
-         file_label/1, open_core/5, set_cwd/2, place/1]).
+         file_label/1, open_core/5, set_cwd/2, place/2]).
 
 %% The driver's port_control commands (?ERX_PROGRAM_CONTROL_*), the reply slot
 %% of a send that answers no request (?ERX_PROGRAM_SEND_NO_REPLY) and each
@@ -376,7 +376,7 @@ driver refuses.
 """.
 -spec replace_table(port(), [map()]) -> ok | {error, atom()}.
 replace_table(Port, Table) when is_port(Port), is_list(Table) ->
-    case port_control(Port, ?ERX_PROGRAM_CONTROL_TABLE, table_text(Table)) of
+    case port_control(Port, ?ERX_PROGRAM_CONTROL_REPLACE, table_text(Table)) of
         <<"ok">> -> ok;
         <<$e, _/binary>> = Refused -> {error, binary_to_atom(Refused)}
     end.
@@ -687,13 +687,23 @@ set_cwd(Port, Place) when is_port(Port), is_list(Place) ->
     end.
 
 -doc """
-The working directory of the program `Port` runs, as the session's file core keeps
-it: `{ok, Place}`, plain names, or `{error, einval}` for a program not running. Only
-the port's owner, the program's handler, reads it, to resolve a path from it.
+Where a path of the program `Port` runs starts, as the session's file core keeps it:
+for `cwd` its working directory, and for `{core, Index, Generation}`, a directory open
+of its table in the core, the place that directory's description holds
+(docs/design-file-requests.md, The handler's places). `{ok, Place}`, plain names; or
+`{error, einval}` for a program not running, `ebadf` for an open its table does not
+hold and `enotdir` for one that holds no place. Only the port's owner, the program's
+handler, reads it, to resolve a path from it.
 """.
--spec place(port()) -> {ok, [binary()]} | {error, atom()}.
-place(Port) when is_port(Port) ->
-    case port_control(Port, ?ERX_PROGRAM_CONTROL_PLACE, []) of
+-spec place(port(), cwd | {core, non_neg_integer(), pos_integer()}) -> {ok, [binary()]} | {error, atom()}.
+place(Port, Base) when is_port(Port) ->
+    Control = case Base of
+                  cwd -> [];
+                  {core, Index, Generation} when ?IS_WORD(Index), ?IS_WORD(Generation), Index =< 16#ffffffff,
+                                                 Generation >= 1, Generation =< 16#ffffffff ->
+                      <<Generation:32, Index:32>>
+              end,
+    case port_control(Port, ?ERX_PROGRAM_CONTROL_PLACE, Control) of
         <<"ok">> -> {ok, []};
         <<"ok", Names/binary>> -> {ok, binary:split(Names, <<"/">>, [global])};
         <<$e, _/binary>> = Refused -> {error, binary_to_atom(Refused)}
@@ -720,7 +730,7 @@ open_core(Port, Point, Below, Flags, Mode) when is_port(Port), is_list(Point), i
                   _ when is_integer(Mode), Mode >= 0 -> Mode
               end,
     Control = [<<Flags:64, Created:64, (byte_size(PointText)):64>>, PointText, names(Below)],
-    case port_control(Port, ?ERX_PROGRAM_CONTROL_OPEN, Control) of
+    case port_control(Port, ?ERX_PROGRAM_CONTROL_OPEN_CORE, Control) of
         <<"ok", Generation:32, Index:32>> -> {ok, {core, Index, Generation}};
         <<$e, _/binary>> = Status -> {error, binary_to_atom(Status)}
     end.

@@ -1268,8 +1268,8 @@ the reserve knows, and the core's step, the only caller of the tree's,
 is the one place that empties it.
 
 **Pages, cells and ordered lookups are one module each.** Two liberx
-modules serve every holder of the core, `/tmp`'s tree and each owner
-the core serves, so neither keeps a copy of the other's allocator or
+modules serve every holder of the core, `/tmp`'s tree, each owner
+the core serves and its directories' places, so neither keeps a copy of the other's allocator or
 balanced tree. The reserve's module is the file core's, named apart
 from the kernel budget core's reserve (`erx_reserve_t` in
 `include/erx/budget.h`), which is another thing:
@@ -2440,6 +2440,26 @@ it, so a `close` sent while another thread's record waits removes the
 open at once and frees nothing the waiting record uses; the
 description ends, and its owner's open is closed, when the last
 waiting record completes.
+
+**A directory's place costs its own length.** The place a directory's
+description holds is text, the absolute names its path reached, and
+the core keeps it in a chain of cells of 128 bytes, 120 of them text,
+from one cell set of its own, cut from the core's reserve when a
+directory is opened and given back to the set when the description
+ends ([Pages, cells and ordered lookups are one module
+each](#the-file-core)). A session so holds memory for the places its
+programs hold at once, each at its own length rounded up to a cell: 31
+cells a page, so 64 directories of places under 120 bytes take three
+pages. A row of `ERX_PATH_MAX` beside each of the 2,144 descriptions
+would be 8.4 MiB of every session, whatever its programs opened, since
+erXos commits a runtime's memory when it is mapped
+([design-bench.md](design-bench.md), the `mmap` row). The set keeps
+the pages it cut until the core ends, so what a session pays is its
+peak, at most one cell chain of `ERX_PATH_MAX` for each description.
+An open of a directory whose cells need a page the reserve does not
+hold answers short before it opens anything, as every step that takes
+pages does. A path from the place gathers the text once, into one
+buffer of the core, for its resolution.
 
 An image names a description only through its **open table**, the
 rows of which each name one description and carry the image's

@@ -1903,20 +1903,28 @@ cwd_set(program_t *program, const char *buf, size_t len, char **rbuf)
 }
 
 /*
- * PLACE: "ok" and the running image's working directory, plain names, for the handler
- * to resolve a path from; einval for an image not started.
+ * PLACE: "ok" and, plain names, the running image's working directory for no bytes at
+ * buf, or for eight, a big-endian open of its table in the session's file core, the
+ * place that directory's description holds, for the handler to resolve a path from
+ * (docs/design-file-requests.md, "The handler's places"); einval for an image not
+ * started or other bytes, ebadf for an open its table does not hold and enotdir for one
+ * that holds no place.
  */
 static ErlDrvSSizeT
-place_read(program_t *program, char **rbuf)
+place_read(program_t *program, const char *buf, size_t len, char **rbuf)
 {
 	char place[ERX_PATH_MAX];
-	size_t len = 0;
-	int status;
+	uint64_t open = 0;
+	size_t got = 0;
+	int error;
 
-	if (program->start_error != ERX_OK || program->file_label == 0)
+	if (program->start_error != ERX_OK || program->file_label == 0 || (len != 0 && len != sizeof(open)))
 		return (answer(ERX_EINVAL, NULL, 0, rbuf));
-	status = erx_file_thread_cwd_get(program->file_label, place, &len);
-	return (answer(status, (const uint8_t *)place, len, rbuf));
+	for (size_t i = 0; i < len; i++)
+		open = open << 8 | (uint8_t)buf[i];
+	if ((error = erx_file_thread_place_get(program->file_label, open, place, &got)) != 0)
+		return (refusal_answer(error, rbuf));
+	return (answer(ERX_OK, (const uint8_t *)place, got, rbuf));
 }
 
 /*
@@ -2054,18 +2062,16 @@ program_control(ErlDrvData data, unsigned int command, char *buf, ErlDrvSizeT le
 		if (status == ERX_OK)
 			memcpy(at, buf + sizeof(uint64_t), (size_t)count);
 		return (answer(status, NULL, 0, rbuf));
-	case ERX_PROGRAM_CONTROL_TABLE:
+	case ERX_PROGRAM_CONTROL_REPLACE:
 		return (answer(table_replace(program, buf, len), NULL, 0, rbuf));
-	case ERX_PROGRAM_CONTROL_OPEN:
+	case ERX_PROGRAM_CONTROL_OPEN_CORE:
 		if (len < 3 * sizeof(uint64_t))
 			return (-1);
 		return (open_at(program, (const uint8_t *)buf, len, rbuf));
 	case ERX_PROGRAM_CONTROL_CWD:
 		return (cwd_set(program, buf, len, rbuf));
 	case ERX_PROGRAM_CONTROL_PLACE:
-		if (len != 0)
-			return (-1);
-		return (place_read(program, rbuf));
+		return (place_read(program, buf, len, rbuf));
 	default:
 		return (-1);
 	}

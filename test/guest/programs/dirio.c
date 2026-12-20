@@ -20,8 +20,16 @@
  * session's /dev among them, and (step 6) hold argv[3] once.  Step 7 lists
  * argv[4], a directory of the release, which holds the regular file argv[5]
  * once, and step 8 lists it again: every entry's d_ino is its own and not 0,
- * and argv[5]'s is the st_ino a stat of it gives.  It ends with 0, or with
- * the number of the first step that does not agree.
+ * and argv[5]'s is the st_ino a stat of it gives.  Step 9, between steps 3
+ * and 4, opens argv[1]'s a and stats its sub from argv[1]'s open, as openat
+ * and fstatat do.  Run with argv[1] alone, a directory of /tmp holding a, b
+ * and sub and no mount point below it, it takes steps 1 to 3 and 9 without
+ * m, step 11, a stat of "../../bin" from its open, the release's /bin,
+ * which the core resends to its handler with the open as its base, a
+ * directory (step 12), and step 10, an
+ * fchdir to it and a stat of b from there: the session's file core answers
+ * every call but step 11's, so its handler takes one request.  It ends
+ * with 0, or with the number of the first step that does not agree.
  */
 
 #define _DEFAULT_SOURCE
@@ -29,11 +37,31 @@
 #include <sys/stat.h>
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
+#include <unistd.h>
 
 int main(int, char **);
+
+/* Whether a path from dir's open reaches its file a, whose one byte is "a", and its directory sub. */
+static int
+paths_from(DIR *dir)
+{
+	struct stat st;
+	char byte;
+	int fd;
+
+	if ((fd = openat(dirfd(dir), "a", O_RDONLY)) < 0)
+		return (0);
+	if (read(fd, &byte, 1) != 1 || byte != 'a') {
+		(void)close(fd);
+		return (0);
+	}
+	(void)close(fd);
+	return (fstatat(dirfd(dir), "sub", &st, 0) == 0 && S_ISDIR(st.st_mode));
+}
 
 /*
  * Whether the directory path lists every entry with a d_ino of its own, not 0,
@@ -98,18 +126,19 @@ main(int argc, char **argv)
 	static const unsigned char root_types[] = { DT_DIR };
 	static const unsigned char release_types[] = { DT_REG };
 	struct dirent *e;
+	struct stat st;
 	char second[256];
 	long at;
 	DIR *dir;
 
-	if (argc != 6 || (dir = opendir(argv[1])) == NULL)
+	if ((argc != 6 && argc != 2) || (dir = opendir(argv[1])) == NULL)
 		return (1);
 	entries = listed(dir, names, types, seen, 4, &mount_ok);
 	for (i = 0; i < 4; i++) {
-		if (seen[i] != 1)
+		if (seen[i] != (argc == 6 || i < 3 ? 1 : 0))
 			return (1);
 	}
-	if (!mount_ok)
+	if (argc == 6 && !mount_ok)
 		return (1);
 	rewinddir(dir);
 	if (readdir(dir) == NULL || (at = telldir(dir)) < 0 || (e = readdir(dir)) == NULL)
@@ -124,6 +153,14 @@ main(int argc, char **argv)
 	again = listed(dir, names, types, seen, 4, NULL);
 	if (again != entries)
 		return (3);
+	if (!paths_from(dir))
+		return (9);
+	if (argc == 2 && fstatat(dirfd(dir), "../../bin", &st, 0) != 0)
+		return (11);
+	if (argc == 2 && !S_ISDIR(st.st_mode))
+		return (12);
+	if (argc == 2)
+		return (fchdir(dirfd(dir)) == 0 && stat("b", &st) == 0 && S_ISREG(st.st_mode) ? 0 : 10);
 	(void)closedir(dir);
 	root_names[0] = argv[3];
 	if ((dir = opendir(argv[2])) == NULL)

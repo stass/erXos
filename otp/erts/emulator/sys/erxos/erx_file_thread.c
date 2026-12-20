@@ -465,8 +465,10 @@ erx_file_thread_ns_replace(uint64_t label, erx_file_ns_t *ns)
 typedef struct cwd_step {
 	uint64_t	label;
 	erx_ns_names_t	place;		/* the set's */
+	uint64_t	open;		/* the read's: 0, or a directory's open */
 	char		*out;		/* the read's, ERX_PATH_MAX bytes */
 	size_t		len;
+	int		error;		/* the read's */
 	bool		ok;
 } cwd_step_t;
 
@@ -481,10 +483,10 @@ cwd_set_step(erx_file_core_t *c, void *arg)
 }
 
 static erx_file_effects_t
-cwd_get_step(erx_file_core_t *c, void *arg)
+place_get_step(erx_file_core_t *c, void *arg)
 {
 	cwd_step_t *s = arg;
-	erx_file_effects_t fx = erx_file_cwd_get(c, s->label, s->out, &s->len);
+	erx_file_effects_t fx = erx_file_place_get(c, s->label, s->open, s->out, &s->len, &s->error);
 
 	s->ok = fx.ok;
 	return (fx);
@@ -501,13 +503,13 @@ erx_file_thread_cwd_set(uint64_t label, const char *place, size_t len)
 }
 
 int
-erx_file_thread_cwd_get(uint64_t label, char *out, size_t *len)
+erx_file_thread_place_get(uint64_t label, uint64_t open, char *out, size_t *len)
 {
-	cwd_step_t s = { .label = label, .out = out };
+	cwd_step_t s = { .label = label, .open = open, .out = out };
 
-	(void)erx_file_thread_core_step(cwd_get_step, &s);
+	(void)erx_file_thread_core_step(place_get_step, &s);
 	*len = s.len;
-	return (s.ok ? ERX_OK : ERX_EINVAL);
+	return (s.ok ? s.error : EINVAL);
 }
 
 /* A share, as erx_file_thread_core_step steps it. */

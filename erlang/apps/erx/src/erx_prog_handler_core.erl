@@ -165,8 +165,9 @@ other (stat/1), `eoverflow` when one lies past what the protocol carries. A prog
 `fstat` is a getattr record its image's file gate carries (file_record). An error
 the protocol has no name for is `eio`.
 Every path request names where its path starts: `cwd`, the working
-directory, or `{dir, Open}`, a directory's open, whose place the open's answer
-gave, an open of a directory taking its kind from what it reached and not
+directory, `{core, Index, Generation}`, a directory's open in the session's file
+core, whose place the core holds and the port control `place` reads, or `{dir, Open}`,
+a directory's open of the handler, whose place the open's answer gave, an open of a directory taking its kind from what it reached and not
 from `O_DIRECTORY`. The path is resolved from that place over the program's
 own table, never the table the directory was opened over, so a directory a
 starter handed on reaches nothing its child's table does not
@@ -291,7 +292,7 @@ session code and the program's own driver.
                | {file_opened, slot(), {ok, description(), kind()} | {error, atom()}
                                        | {handed, erx_path:place(), [binary()], non_neg_integer(), none | non_neg_integer()}}
                | {core_opened, slot(), file_lopen | file_lcreate, {ok, {core, non_neg_integer(), pos_integer()}} | {error, atom()}}
-               | {placed, slot(), {ok, erx_path:place()} | {error, atom()}}
+               | {placed, slot(), {ok, #{read_base() => erx_path:place()}} | {error, atom()}}
                | {cwd_set, slot(), binary(), ok | {error, atom()}}
                | {file_done, slot() | {record, record_tag()}, {ok, binary()} | eof | ok | {error, atom()}}
                | {file_record, record_tag(), binary()}
@@ -327,6 +328,8 @@ session code and the program's own driver.
 %% starter's.
 -type open() :: {description(), kind(), access()}.
 -type kind() :: file | {dir, erx_path:place()}.
+%% A start whose place the core keeps: the working directory, or a directory's core open.
+-type read_base() :: cwd | {core, non_neg_integer(), pos_integer()}.
 -type access() :: read | write | read_write.
 %% A pending file request: the reply case it answers, and for a read or a
 %% write its count, and for a read the data slot its bytes go to.
@@ -335,7 +338,7 @@ session code and the program's own driver.
 %% A request whose path starts at the working directory waits for the core's
 %% (placing), then goes on as Then says.
 -type pending() :: {open_reply, file_lopen | file_lcreate, access()} | file_clunk | local_seek | path_call()
-                 | {placing, atom(), [{cwd | {dir, 0..65535}, binary()}], fun((core(), [erx_path:place()]) -> {core(), [action()]})}
+                 | {placing, atom(), [{cwd | {dir, 0..65535} | read_base(), binary()}], fun((core(), [erx_path:place()]) -> {core(), [action()]})}
                  | {record, record_tag(), tuple(), non_neg_integer()}
                  | open_call()
                  | {copy, file_read | file_pread | file_readdir, pos_integer(), slot()}
@@ -365,7 +368,7 @@ session code and the program's own driver.
                 | {window, atom()}
                 | {first_window, none | binary()}
                 | {open_core, slot(), file_lopen | file_lcreate, erx_path:place(), [binary()], non_neg_integer(), none | non_neg_integer()}
-                | {place, slot()}
+                | {place, slot(), [read_base()]}
                 | {set_cwd, slot(), erx_path:place(), binary()}
                 | {start, [program_fd()]}
                 | {table, erx_ns:table()}
@@ -1041,11 +1044,11 @@ step(#core{phase = running} = C, {core_opened, Slot, Case, {ok, {core, Index, Ge
     file_reply(C, Case, Slot, {core, Index, Generation});
 step(#core{phase = running} = C, {core_opened, Slot, Case, {error, Errno}}) when is_atom(Errno) ->
     file_reply(C, Case, Slot, {error, Errno});
-%% The core's working directory, read for a request whose path starts there.
+%% The places the core keeps, read for a request whose path starts at one.
 step(#core{phase = running, pending = Pending} = C, {placed, Slot, Result}) ->
     case {maps:take(Slot, Pending), Result} of
-        {{{placing, Case, Starts, Then}, Rest}, {ok, Cwd}} ->
-            at_places(C#core{pending = Rest}, Slot, Case, Starts, Cwd, Then);
+        {{{placing, Case, Starts, Then}, Rest}, {ok, Read}} when is_map(Read) ->
+            at_places(C#core{pending = Rest}, Slot, Case, Starts, Read, Then);
         {{{placing, Case, _Starts, _Then}, Rest}, {error, Errno}} when is_atom(Errno) ->
             file_reply(C#core{pending = Rest}, Case, Slot, {error, Errno});
         _ ->
@@ -1222,18 +1225,22 @@ relay_path_call(C, Slot, Case, Call, Place) ->
 %% a path is resolved over the requesting program's own table, whoever opened the
 %% directory.
 at(#core{pending = Pending} = C, Slot, Case, Starts, Then) ->
-    case lists:any(fun from_cwd/1, Starts) of
-        true -> {C#core{pending = Pending#{Slot => {placing, Case, Starts, Then}}}, [{place, Slot}]};
-        false -> at_places(C, Slot, Case, Starts, none, Then)
+    case lists:usort([Base || Start <- Starts, Base <- core_base(Start)]) of
+        [] -> at_places(C, Slot, Case, Starts, #{}, Then);
+        Bases -> {C#core{pending = Pending#{Slot => {placing, Case, Starts, Then}}}, [{place, Slot, Bases}]}
     end.
 
-%% Whether a path starts at the working directory: a relative path from cwd.
-from_cwd({cwd, <<"/", _/binary>>}) -> false;
-from_cwd({Base, _Path}) -> Base =:= cwd.
+%% The place a path's start reads from the core: the working directory for a relative
+%% path from cwd, and a directory's core open, whose description holds its place, for a
+%% path from it; none for an absolute path from cwd, or one from a handler's open.
+core_base({cwd, <<"/", _/binary>>}) -> [];
+core_base({cwd, _Path}) -> [cwd];
+core_base({{core, _, _} = Base, _Path}) -> [Base];
+core_base({{dir, _}, _Path}) -> [].
 
-%% at/5 once the working directory is Cwd, or none when no path starts there.
-at_places(C, Slot, Case, Starts, Cwd, Then) ->
-    Places = [base_place(C, Cwd, Start) || Start <- Starts],
+%% at/5 once Read holds the place of each base the core keeps.
+at_places(C, Slot, Case, Starts, Read, Then) ->
+    Places = [base_place(C, Read, Start) || Start <- Starts],
     case [Errno || {error, Errno} <- Places] of
         [] -> Then(C, [Place || {ok, Place} <- Places]);
         [Errno | _] -> file_reply(C, Case, Slot, {error, Errno})
@@ -1241,9 +1248,11 @@ at_places(C, Slot, Case, Starts, Cwd, Then) ->
 
 base_place(_C, _Cwd, {cwd, <<"/", _/binary>>}) ->
     {ok, []};
-base_place(_C, Cwd, {cwd, _Path}) ->
+base_place(_C, #{cwd := Cwd}, {cwd, _Path}) ->
     {ok, Cwd};
-base_place(#core{opens = Opens}, _Cwd, {{dir, Open}, _Path}) ->
+base_place(_C, Read, {{core, _, _} = Base, _Path}) ->
+    {ok, map_get(Base, Read)};
+base_place(#core{opens = Opens}, _Read, {{dir, Open}, _Path}) ->
     case Opens of
         #{Open := {_, {dir, Place}, _}} -> {ok, Place};
         #{Open := _} -> {error, enotdir};

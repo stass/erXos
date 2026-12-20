@@ -166,6 +166,7 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	c->counter = 1;
 	c->queue_head = c->queue_tail = QUEUE_NONE;
 	erx_file_reserve_init(&c->reserve, ERX_FILE_KEEP);
+	(void)erx_cells_init(&c->places, sizeof(place_cell_t));
 	c->image = (image_t *)(c + 1);
 	c->flight = (flight_t *)(c->image + sh->images);
 	c->lane = (lane_t *)(c->flight + c->flights);
@@ -555,18 +556,6 @@ erx_file_cwd_set(erx_file_core_t *c, uint64_t label, erx_ns_names_t place)
 	if (im == NULL || !place_valid(place.text, place.len))
 		return (erx_file_leave(c, (done_t){ .ok = false }));
 	erx_file_cwd_keep(im, place);
-	return (erx_file_leave(c, (done_t){ .ok = true }));
-}
-
-erx_file_effects_t
-erx_file_cwd_get(erx_file_core_t *c, uint64_t label, char out[ERX_PATH_MAX], size_t *len)
-{
-	const image_t *im = erx_file_live_image(c, label);
-
-	if (im == NULL)
-		return (erx_file_leave(c, (done_t){ .ok = false }));
-	memcpy(out, im->cwd, im->cwd_len);
-	*len = im->cwd_len;
 	return (erx_file_leave(c, (done_t){ .ok = true }));
 }
 

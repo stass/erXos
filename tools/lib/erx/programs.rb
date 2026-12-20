@@ -149,7 +149,15 @@ module Erx
 #   back with telldir and seekdir, lists again after rewinddir, lists the empty root /,
 #   which holds tmp, and lists /bin, the release's, which holds dirio, each entry with an
 #   inode of its own that a stat of it gives; m lists with the inode a stat of it gives,
-#   not 0, and it ends with 0.
+#   not 0; a path from /tmp/dirio's open, a handler's open since m lies below it, opens
+#   a and stats sub through the handler; and it ends with 0.
+# * dirio_tmp runs dirio on /tmp/diriot alone, which holds a, b and sub and no mount
+#   point: it lists, seeks and rewinds it, opens a and stats sub from its open, fchdirs
+#   to it and stats b, and ends with 0; the session's file core answers every call but a
+#   stat of "../../bin" from its open, the release's /bin, which reaches the handler with the open
+#   as its base, so the shell counts 1 request the handler takes, by the call trace untar's
+#   count uses
+#   (docs/design-file-requests.md, "Descriptions" and "Counting tests").
 # * spawn runs test/guest/programs/spawnio.c with the right to start commands: it starts
 #   itself by its absolute path, /bin/spawnio, with a file action that dup2s a pipe end, as
 #   a two-program pipeline, and as a child it kills, and waits for each; by posix_spawnp of
@@ -905,6 +913,33 @@ Case.new(name: 'tmpcore', seconds: 60, answer: '{tmpcore,[]}', expression: line(
      _ = [file:del_dir(X) || X <- [R, D]],
      Checks = C1 ++ C2 ++ C3 ++ [{gone, file:read_file_info(D), {error, enoent}}],
      {tmpcore, [{Name, Got} || {Name, Got, Want} <- Checks, Got =/= Want]}
+   end)().
+ERLANG
+Case.new(name: 'dirio_tmp', seconds: 120, answer: '{dirio_tmp,{exited,0},1}', expression: line(<<~ERLANG)),
+  (fun() ->
+     {module, _} = code:ensure_loaded(erx_prog_handler_core),
+     Count = fun Count(N) ->
+                 receive
+                   {trace, _, call, {_, _, [_, {erx_prog, _, _, _}]}} -> Count(N + 1);
+                   {trace, _, call, _} -> Count(N)
+                 after 0 -> N
+                 end
+             end,
+     _ = [file:make_dir(D) || D <- ["/tmp/diriot", "/tmp/diriot/sub"]],
+     ok = file:write_file("/tmp/diriot/a", <<"a">>), ok = file:write_file("/tmp/diriot/b", <<"b">>),
+     1 = erlang:trace_pattern({erx_prog_handler_core, from_program, 2}, true, [local]),
+     _ = erlang:trace(all, true, [call]),
+     Status = try
+                {ok, H, Monitor, []} = erx_prog_handler:start((#{handler_spec('dirio', argv: '[<<"dirio">>, <<"/tmp/diriot">>]')})\#{within => [{<<"/tmp">>, rw}, {<<"/bin">>, ro}]}),
+                receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end
+              after
+                _ = erlang:trace(all, false, [call]),
+                _ = erlang:trace_pattern({erx_prog_handler_core, from_program, 2}, false, [local])
+              end,
+     Delivered = erlang:trace_delivered(all),
+     receive {trace_delivered, all, Delivered} -> ok after #{WAIT_MS} -> ok end,
+     _ = file:del_dir_r("/tmp/diriot"),
+     {dirio_tmp, Status, Count(0)}
    end)().
 ERLANG
 Case.new(name: 'dirio', seconds: 120, answer: '{dirio,{exited,0}}', expression: line(<<~ERLANG)),

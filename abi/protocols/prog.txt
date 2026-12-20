@@ -40,7 +40,9 @@
 #   access, chmod, truncate, utimens, readlink, chdir) names each of its paths
 #   after where the path starts, a path_base: cwd, the program's working
 #   directory, or {dir, Open}, a directory open of the program's table,
-#   openat's dirfd. The handler resolves a relative path from that
+#   openat's dirfd, or {core, Index, Generation}, a directory open of the
+#   image's table in the session's file core, whose place the handler reads
+#   with the port control place. The handler resolves a relative path from that
 #   directory's place over the requesting program's own table, never the
 #   table the directory was opened through (docs/design-file-requests.md),
 #   and answers ebadf
@@ -249,6 +251,7 @@ protocol erx_prog
   union path_base
     case cwd
     case dir open
+    case core core_index core_generation
   list argv arg max @prog_args_max
   list env env_var max @prog_args_max
   list signals signal max 128 ascending

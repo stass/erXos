@@ -770,21 +770,25 @@ chdir_sets_the_working_directory_in_the_core_test_() ->
 %% A path from the working directory waits while the core's is read with place, then
 %% is resolved from the place the core answers, renameat's two paths from one read;
 %% a refused read answers the request; an absolute path starts at / and reads
-%% nothing. The handler keeps no working directory.
+%% nothing; a path from a directory's open in the core reads that open's place. The handler keeps no working directory.
 a_path_from_the_working_directory_reads_the_core_test_() ->
     Step = fun erx_prog_handler_core:step/2,
     {Stat, StatRead} = Step(running(), ?ASK(3, {file, stat, cwd, <<"f">>, follow})),
     {Rename, RenameRead} = Step(running(), ?ASK(3, {file, renameat, cwd, <<"a">>, cwd, <<"b">>})),
+    {Core, CoreRead} = Step(running(), ?ASK(3, {file, stat, {core, 5, 1}, <<"f">>, follow})),
     Place = [<<"tmp">>, <<"e">>],
-    [?_assertEqual([{place, 3}], StatRead),
+    [?_assertEqual([{place, 3, [cwd]}], StatRead),
      ?_assertEqual([{path_call, 3, {stat, <<"/tmp/f">>, follow}, ?PROGRAM(?TABLE), []}],
                    element(2, Step(running(), ?ASK(3, {file, stat, cwd, <<"/tmp/f">>, follow})))),
      ?_assertEqual([{path_call, 3, {stat, <<"f">>, follow}, ?PROGRAM(?TABLE), Place}],
-                   element(2, Step(Stat, {placed, 3, {ok, Place}}))),
+                   element(2, Step(Stat, {placed, 3, {ok, #{cwd => Place}}}))),
      ?_assertEqual({error, ebadf}, answer(Step(Stat, {placed, 3, {error, ebadf}}))),
-     ?_assertEqual([{place, 3}], RenameRead),
+     ?_assertEqual([{place, 3, [cwd]}], RenameRead),
      ?_assertEqual([{path_call, 3, {renameat, <<"a">>, Place, <<"b">>}, ?PROGRAM(?TABLE), Place}],
-                   element(2, Step(Rename, {placed, 3, {ok, Place}})))].
+                   element(2, Step(Rename, {placed, 3, {ok, #{cwd => Place}}}))),
+     ?_assertEqual([{place, 3, [{core, 5, 1}]}], CoreRead),
+     ?_assertEqual([{path_call, 3, {stat, <<"f">>, follow}, ?PROGRAM(?TABLE), Place}],
+                   element(2, Step(Core, {placed, 3, {ok, #{{core, 5, 1} => Place}}})))].
 
 %% An fsync, an ftruncate or an fchmod goes to the open's description, which
 %% answers ok or an errno, and its answer is the reply.
@@ -1486,7 +1490,8 @@ running() ->
 %% answer the program's port gives: /data, where files/0 starts the program.
 asked(C, Frame) ->
     case erx_prog_handler_core:step(C, Frame) of
-        {Asked, [{place, Slot}]} -> erx_prog_handler_core:step(Asked, {placed, Slot, {ok, [<<"data">>]}});
+        {Asked, [{place, Slot, Bases}]} ->
+            erx_prog_handler_core:step(Asked, {placed, Slot, {ok, maps:from_list([{B, [<<"data">>]} || B <- Bases])}});
         Stepped -> Stepped
     end.
 

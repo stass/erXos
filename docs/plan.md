@@ -549,7 +549,10 @@ legs stamped before the work began.
    must see one tree: `prim_file`'s `core` provider kind for the
    runtime's Erlang, and for images the resolver's wiring over the
    tables their starts carry, every path call and every call on a core
-   open through the gate, the bare `elsewhere`, the start's shares of
+   open through the gate, the interim status `resend`, a call the core
+   does not answer in its step, which `liberx` resends whole to the
+   handler on the channel, directory opens on /tmp as core
+   descriptions that hold their place, the start's shares of
    core opens and the image's controls `place`, `open` and `table`
    ([The handler's places](design-file-requests.md#the-handlers-places)).
    The handing of records to the handler and the gate's throwaway
@@ -598,7 +601,7 @@ legs stamped before the work began.
    record on a grant's place to its owner, over the record lane to
    another domain's and through its port to its own runtime's, which
    answers by `erx_file:reply/2`: a grant's entry crosses as `grant`,
-   and `liberx`'s handler opens of a grant's files and the `elsewhere`
+   and `liberx`'s handler opens of a grant's files and the `resend`
    answer for a grant's place go, with the facet map arriving in the
    core, which then resolves every facet's place, the `windows` rule
    read from it ([One resolver](design-file-requests.md#one-resolver)).

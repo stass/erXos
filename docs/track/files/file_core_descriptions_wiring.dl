@@ -36,14 +36,14 @@ item(id: :file_core_descriptions_wiring, title: "files, the file core's /tmp and
     its own /tmp, since a program and the Erlang must see one tree; and the rest of "The handler's places" of
     docs/design-file-requests.md: the resolver's wiring into the step over the table each
     image starts with, answering a path call only when every path lands on a `core` entry or
-    fails while on one, and a bare `elsewhere` (status -4) otherwise, a `handler` entry, the
+    fails while on one, and `resend` (status -5) otherwise, a `handler` entry, the
     empty root or a name no entry places, never ENOENT for one; in `liberx` every path call
     through the gate first unless a path starts at a handler's directory, and the original
-    call resent on the channel on `elsewhere`; calls on a core open through the gate, and the
+    call resent on the channel on `resend`; calls on a core open through the gate, and the
     file object's way and number, with a core open carried in the program protocol as
     `{core, Index, Generation}`, two u32s; the handler resolving every channel path call whole
     over its joined table, reading its start with the port control `place`, acting on /tmp by
-    names through the `core` provider and opening there with the control `open`, which takes
+    names through the `core` provider and opening there with the control `open_core`, which takes
     the rights from the core's copy of the image's entry at that mount point and installs in
     that image alone; `chdir` and `fchdir` both ways under one lock, the handler's by the
     control `cwd`; and the start's shares of core opens for an exec and a fork, a spawn's being built. No
@@ -53,14 +53,14 @@ item(id: :file_core_descriptions_wiring, title: "files, the file core's /tmp and
     (`erx_program:start/1`'s command, read by `erx_file_start_read` into one block the file
     thread frees at its last hold), each entry's provider kind `tree` for an Erlang entry of
     provider `core`, and
-    the handler replaces the table at the first open of /dev/draw (`program_control` `table`,
+    the handler replaces the table at the first open of /dev/draw (`program_control` `replace`,
     `erx_file_thread_ns_replace`); the user and group are 0, the domain's one user. Open from
     its review: every entry but `core` crosses as an owner with dev 0 and no owner pid or grant
     number, which the facet map of package 5 needs carried, each provider matched
     explicitly (`prog_provider_kind_catch_all`); the C rights check reads `erx_file_rights_t`, which nothing ties to
     `files_rights`; `place_valid` is a third copy of the plain-name check and skips UTF-8,
     which the resolver trusts (one `erx_ns_names_valid` beside the resolver should serve all);
-    the `table` control may be sent any number of times; the block's alignment rests on its
+    the `replace` control may be sent any number of times; the block's alignment rests on its
     structs' sizes with no assertion; the facet map of "One resolver", which the `windows` rule and the
     /dev and /etc join read; the session's image open table (`erx_file_thread.c` lays the core
     out with no opens) and the entry's dev for /tmp. While the image open numbers and the

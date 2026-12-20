@@ -408,8 +408,13 @@ bool		erx_file_node_close_idle(erx_file_core_t *, uint32_t owner);
  * mode (enum erx_tmp_access); its authority, the rights of the namespace
  * entry its open resolved through, narrowed, fixed at the open and apart
  * from the access mode; dev, the number that entry gives the file's tree;
- * and shares, the image opens that name it.  It keeps no attribute of its
- * file.  A free one is on the free list through next; an owner open's
+ * and shares, the image opens that name it.  A directory a program opened
+ * through its gate holds its place, the absolute names its path reached,
+ * place_len bytes in the chain of the core's place cells at place, NULL
+ * for every other description: a path from it resolves from those names
+ * over the table of the image that names it, whatever became of the
+ * directory since, as a working directory does ("Descriptions").  It
+ * keeps no attribute of its file.  A free one is on the free list through next; an owner open's
  * whose last share went is on the hand-on queue through next, with no
  * share, until its close is handed to its owner.
  */
@@ -426,6 +431,8 @@ typedef struct description {
 	uint8_t		program;	/* made by a program's request, so counted in program_descriptions */
 	uint32_t	shares;
 	uint32_t	next;
+	uint16_t	place_len;
+	struct place_cell *place;
 	uint64_t	offset;
 	uint64_t	dev;
 	union {
@@ -433,6 +440,26 @@ typedef struct description {
 		struct { uint32_t owner; uint64_t number; } owner;
 	} file;
 } description_t;
+
+_Static_assert(ERX_PATH_MAX <= UINT16_MAX, "a place's length fits place_len");
+
+/*
+ * A cell of a directory description's place: the next PLACE_CELL_TEXT
+ * bytes of its text and the cell after it.  The cells come from the core's
+ * place set, cut from its reserve's pages as directories are opened, so a
+ * session holds memory for the places its programs hold at once, each at
+ * its own length, not a row of ERX_PATH_MAX for every description
+ * (docs/design-file-requests.md, "What the tables cost").
+ */
+#define	PLACE_CELL_BYTES	128u
+#define	PLACE_CELL_TEXT		(PLACE_CELL_BYTES - sizeof(struct place_cell *))
+
+typedef struct place_cell {
+	struct place_cell *next;
+	char		text[PLACE_CELL_TEXT];
+} place_cell_t;
+
+_Static_assert(sizeof(place_cell_t) == PLACE_CELL_BYTES, "a place cell is one cell of the place set");
 
 /*
  * An image's open, a row of the core's image open table
@@ -579,6 +606,9 @@ struct erx_file_core {
 	erx_resolve_t	resolve;
 	char		names[2 * ERX_PATH_MAX];
 	erx_file_reserve_t reserve;
+	/* Directory descriptions' places, and one gathered whole for a resolution from it (erx_file_desc.c). */
+	erx_cells_t	places;
+	char		place_text[ERX_PATH_MAX];
 	/* A reply the core answers itself: its tail's bytes, and the decoder's copies of them. */
 	_Alignas(16) uint8_t answer[ERX_PROG_DATA_SLOT_BYTES];
 	uint8_t		answer_copy[ERX_FILE_COPY_MAX];
@@ -695,7 +725,7 @@ bool		erx_file_desc_handed(erx_file_core_t *, uint32_t index, erx_file_message_t
  * The gate's answer, in the step at now, to a program's record
  * (erx_file_desc.c): a stat, an open and a chdir by path, resolved over
  * the image's table, answered when they land wholly on entries of the
- * core's tree and ERX_FILE_STATUS_ELSEWHERE, bare, otherwise; and an fstat,
+ * core's tree and ERX_FILE_STATUS_RESEND, bare, otherwise; and an fstat,
  * a read, a write, an lseek and a close of an open of the image's table,
  * the bytes in slot, the record's data slot
  * (docs/design-file-requests.md, "The handler's places").  False, with a

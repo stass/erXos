@@ -513,14 +513,17 @@ ERX_FILE_EFFECTS	erx_file_ns_replace(erx_file_core_t *, uint64_t label, erx_file
  * (docs/design-file-requests.md, "The working directory has one keeper,
  * the core"): erx_file_cwd_set makes place, plain names, the working
  * directory every later relative path of the image resolves from, for a
- * chdir its handler resolved (the cwd control); erx_file_cwd_get copies
- * it, plain names, to out and its length to *len, for its handler to
- * resolve a path from (the place control).  ok false, nothing changed,
+ * chdir its handler resolved (the cwd control); erx_file_place_get
+ * copies it, or the place a directory's open holds, plain names, to out
+ * and its length to *len, for its handler to resolve a path from (the
+ * place control), *error EBADF for an open the image's table does not hold
+ * and ENOTDIR for one that holds no place.  ok false, nothing changed,
  * when label names no live image or place is no place within
  * ERX_PATH_MAX.
  */
 ERX_FILE_EFFECTS	erx_file_cwd_set(erx_file_core_t *, uint64_t label, erx_ns_names_t place);
-ERX_FILE_EFFECTS	erx_file_cwd_get(erx_file_core_t *, uint64_t label, char out[ERX_PATH_MAX], size_t *len);
+ERX_FILE_EFFECTS	erx_file_place_get(erx_file_core_t *, uint64_t label, uint64_t open, char out[ERX_PATH_MAX],
+	    size_t *len, int *error);
 
 /*
  * Ends the image with label: its records in flight lose their destination,

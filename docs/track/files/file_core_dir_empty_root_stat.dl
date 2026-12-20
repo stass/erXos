@@ -1,0 +1,14 @@
+item(id: :file_core_dir_empty_root_stat, title: "files, a stat of the empty root from a core directory's open fails through the handler", severity: :medium) {
+  body(text: """
+    In the programs suite's dirio_tmp case, `fstatat(fd, "../..", &st, 0)` from an open of
+    /tmp/diriot, a core description, did not answer a directory: the core answers `resend`,
+    liberx sends the stat on the channel with the base `{core, Index, Generation}`, and the
+    handler, which read the place with the port control `place`, answered an error or a
+    file that is not a directory. A stat of "../../bin" from the same open answers /bin, so
+    the base and the place read work; what the handler answers for the empty root reached
+    from a core base is not known. Done when the case's step stats "../.." and gets the
+    empty root's directory, as a stat of "/" does.
+    """).
+  see(target: "docs/design-file-requests.md#the-handlers-places").
+  tag(name: :bug).
+}

@@ -88,7 +88,7 @@ class ErxFileGrammarTest < Minitest::Test
       "  record odd 90\n    cancels" => /one cancels record/,
       "  record odd 1\n    field open open\n    changes nothing" => /duplicate record number/,
       "  record odd\n    field open open\n    changes nothing" => /expected record NAME NUMBER/,
-      "  status held -9" => /declares the statuses wait held walked elsewhere once each/,
+      "  status held -9" => /declares the statuses wait held walked elsewhere resend once each/,
       "  record ok 91\n    field open open" => /cannot be named ok/,
       "  record close 92\n    field open open\n    changes nothing" => /duplicate record/,
       "  record odd 90\n    field open open" => /changes WHAT... or changes nothing, not both/,

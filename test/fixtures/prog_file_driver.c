@@ -500,7 +500,7 @@ serve_getattr(const erx_file_record_t *r, erx_file_getattr_reply_t *reply)
 	memcpy(&h, r->head, sizeof(h));
 	/* A stat by path, gate first: the stand-in places no path, so the client resends it on the channel. */
 	if (h.place.number == ERX_FILE_PLACE_CWD) {
-		*reply = (erx_file_getattr_reply_t){ .status = ERX_FILE_STATUS_ELSEWHERE };
+		*reply = (erx_file_getattr_reply_t){ .status = ERX_FILE_STATUS_RESEND };
 		return;
 	}
 	if (h.place.number != ERX_FILE_PLACE_AT || h.place.u.at.f1 != 0 || h.place.u.at.f2 != ERX_FILE_LINK_FOLLOW)
@@ -527,7 +527,7 @@ serve_path(const erx_file_record_t *r, uint8_t slot, erx_file_getattr_reply_t *r
 {
 	char line[2 * ERX_PROG_PATH_MAX + 32];
 
-	*reply = (erx_file_getattr_reply_t){ .status = ERX_FILE_STATUS_ELSEWHERE };
+	*reply = (erx_file_getattr_reply_t){ .status = ERX_FILE_STATUS_RESEND };
 	if (gate_next < 0)
 		return;
 	snprintf(line, sizeof(line), "gate:%s:%.*s", r->op->name, (int)r->tail.len,
@@ -576,7 +576,7 @@ erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, e
 	last[w.slot] = w.sequence;
 	/* An open by path, gate first: the stand-in places no path, so the client resends it on the channel. */
 	if (r.op->number == ERX_FILE_OP_OPEN)
-		answer = (erx_file_getattr_reply_t){ .status = ERX_FILE_STATUS_ELSEWHERE };
+		answer = (erx_file_getattr_reply_t){ .status = ERX_FILE_STATUS_RESEND };
 	else if (r.op->number == ERX_FILE_OP_GETATTR)
 		serve_getattr(&r, &answer);
 	else

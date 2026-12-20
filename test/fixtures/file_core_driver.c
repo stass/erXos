@@ -2164,7 +2164,7 @@ stat_mode(world_t *wd, const char *path, bool follow, uint32_t number)
 /*
  * A stat by path, gate first (docs/design-file-requests.md, "The handler's
  * places"): the core answers a path that lands wholly on its tree, and
- * every other one elsewhere, bare, never ENOENT for a name only the
+ * every other one resend, never ENOENT for a name only the
  * handler's table places; links within /tmp are followed in the step, and a
  * link out of it goes elsewhere.  Each answer takes one step and hands
  * nothing to an owner.
@@ -2206,19 +2206,19 @@ test_paths(void)
 	CHECK(stat_mode(&wd, "/w", true, ++n) == ENOENT, "the top of an entry whose root is a file not ENOENT");
 	CHECK(stat_mode(&wd, "/w/y", true, ++n) == ENOENT, "a name below an entry whose root is a file not ENOENT");
 	/* What leaves /tmp's entry: a link out of it, an owner's entry, a name no entry places, the empty root. */
-	CHECK(stat_mode(&wd, "/tmp/l", true, ++n) == ERX_FILE_STATUS_ELSEWHERE, "a link out of /tmp answered");
+	CHECK(stat_mode(&wd, "/tmp/l", true, ++n) == ERX_FILE_STATUS_RESEND, "a link out of /tmp answered");
 	CHECK(stat_mode(&wd, "/tmp/l", false, ++n) == S_IFLNK, "an lstat of a link out of /tmp not answered");
-	CHECK(stat_mode(&wd, "/dev/null", true, ++n) == ERX_FILE_STATUS_ELSEWHERE, "an owner's entry answered");
-	CHECK(stat_mode(&wd, "/bin/ls", true, ++n) == ERX_FILE_STATUS_ELSEWHERE,
+	CHECK(stat_mode(&wd, "/dev/null", true, ++n) == ERX_FILE_STATUS_RESEND, "an owner's entry answered");
+	CHECK(stat_mode(&wd, "/bin/ls", true, ++n) == ERX_FILE_STATUS_RESEND,
 	    "a name no entry places answered: the handler's table may place it");
-	CHECK(stat_mode(&wd, "/", true, ++n) == ERX_FILE_STATUS_ELSEWHERE, "the empty root answered");
-	CHECK(stat_mode(&wd, "/tmp/../bin", true, ++n) == ERX_FILE_STATUS_ELSEWHERE, "a walk up out of /tmp answered");
-	CHECK(stat_mode(&wd, "/bin/../tmp/f", true, ++n) == ERX_FILE_STATUS_ELSEWHERE,
+	CHECK(stat_mode(&wd, "/", true, ++n) == ERX_FILE_STATUS_RESEND, "the empty root answered");
+	CHECK(stat_mode(&wd, "/tmp/../bin", true, ++n) == ERX_FILE_STATUS_RESEND, "a walk up out of /tmp answered");
+	CHECK(stat_mode(&wd, "/bin/../tmp/f", true, ++n) == ERX_FILE_STATUS_RESEND,
 	    "a path through a name no entry places answered");
-	CHECK(stat_mode(&wd, "/nope/x", true, ++n) == ERX_FILE_STATUS_ELSEWHERE, "a name below a name no entry places answered");
+	CHECK(stat_mode(&wd, "/nope/x", true, ++n) == ERX_FILE_STATUS_RESEND, "a name below a name no entry places answered");
 	/* A retry replays the kept answer. */
 	ans = gate_stat(&wd, "/tmp/f", true, n);
-	CHECK(gate_status(&ans) == ERX_FILE_STATUS_ELSEWHERE &&
+	CHECK(gate_status(&ans) == ERX_FILE_STATUS_RESEND &&
 	    !erx_file_next(wd.core, &taken), "a retry of an elsewhere answer not replayed");
 	tree_whole(&wd);
 	world_free(&wd);
@@ -2480,14 +2480,13 @@ test_gateopen(void)
 	CHECK(gate_open(&wd, 0, "/tmp/n", wo, creat, true, ++n) > 0 && stat_mode(&wd, "/tmp/f2", true, ++n) == S_IFREG,
 	    "a create through a link did not make its target");
 	/* What leaves /tmp's files goes elsewhere. */
-	CHECK(gate_open(&wd, 0, "/tmp/d", ro, 0, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE, "a directory opened in the step");
-	CHECK(gate_open(&wd, 0, "/dev/null", rw, 0, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE, "an owner's entry opened");
-	CHECK(gate_open(&wd, 0, "/tmp/l", rw, creat, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE, "a link out of /tmp");
-	CHECK(gate_open(&wd, 0, "/newname", wo, creat, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE,
+	CHECK(gate_open(&wd, 0, "/dev/null", rw, 0, true, ++n) == -ERX_FILE_STATUS_RESEND, "an owner's entry opened");
+	CHECK(gate_open(&wd, 0, "/tmp/l", rw, creat, true, ++n) == -ERX_FILE_STATUS_RESEND, "a link out of /tmp");
+	CHECK(gate_open(&wd, 0, "/newname", wo, creat, true, ++n) == -ERX_FILE_STATUS_RESEND,
 	    "a create in the empty root answered EROFS");
-	CHECK(gate_open(&wd, 0, "f", ro, 0, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE,
+	CHECK(gate_open(&wd, 0, "f", ro, 0, true, ++n) == -ERX_FILE_STATUS_RESEND,
 	    "a relative path from home, which no entry places, resolved");
-	CHECK(gate_open(&wd, 0, "/tmp/g/", wo, creat, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE, "a create of a directory");
+	CHECK(gate_open(&wd, 0, "/tmp/g/", wo, creat, true, ++n) == -ERX_FILE_STATUS_RESEND, "a create of a directory");
 	/* A handler's number, of generation 0, goes on to the handler. */
 	ans = gate_send(&wd, 1, ERX_FILE_OP_GETATTR, 5, 12);
 	CHECK(gate_status(&ans) == ERX_FILE_STATUS_WAIT && erx_file_next(wd.core, &taken),
@@ -2528,14 +2527,281 @@ chdir_status(world_t *wd, const char *path, const char *want, uint32_t number)
 	return (0);
 }
 
+/* A record of image's whose place is path from open at, the link followed: what the gate answered. */
+#define	PLACE_AT(h, at, path)	do {						\
+	(h).place.number = ERX_FILE_PLACE_AT;					\
+	(h).place.u.at.f0 = (at);						\
+	(h).place.u.at.f1 = (uint32_t)strlen(path);				\
+	(h).place.u.at.f2 = ERX_FILE_LINK_FOLLOW;				\
+} while (0)
+
+/* An open of path from the directory open at, read-only: the open, or minus the status. */
+static int64_t
+open_at(world_t *wd, int image, uint64_t at, const char *path, uint32_t number)
+{
+	erx_file_open_head_t h;
+	erx_file_open_reply_t r;
+	erx_file_answer_t ans;
+
+	memset(&h, 0, sizeof(h));
+	h.op = ERX_FILE_OP_OPEN;
+	h.version = ERX_FILE_RECORD_VERSION;
+	PLACE_AT(h, at, path);
+	h.access = ERX_FILE_ACCESS_READ;
+	memcpy(wd->area[image]->slots, path, strlen(path));
+	ans = gate_head(wd, image, &h, sizeof(h), number);
+	if (gate_status(&ans) != 0)
+		return (-(int64_t)gate_status(&ans));
+	memcpy(&r, ans.head, sizeof(r));
+	return ((int64_t)r.open);
+}
+
+/* A stat of path from the directory open at, or for at 0 from "/" or the working directory: its inode, or minus the status. */
+static int64_t
+stat_at(world_t *wd, int image, uint64_t at, const char *path, uint32_t number)
+{
+	erx_file_getattr_head_t h;
+	erx_file_getattr_reply_t r;
+	erx_file_answer_t ans;
+
+	memset(&h, 0, sizeof(h));
+	h.op = ERX_FILE_OP_GETATTR;
+	h.version = ERX_FILE_RECORD_VERSION;
+	if (at != 0) {
+		PLACE_AT(h, at, path);
+	} else {
+		h.place.number = ERX_FILE_PLACE_CWD;
+		h.place.u.cwd.f0 = (uint32_t)strlen(path);
+		h.place.u.cwd.f1 = ERX_FILE_LINK_FOLLOW;
+	}
+	memcpy(wd->area[image]->slots, path, strlen(path));
+	ans = gate_head(wd, image, &h, sizeof(h), number);
+	if (gate_status(&ans) != 0)
+		return (-(int64_t)gate_status(&ans));
+	memcpy(&r, ans.head, sizeof(r));
+	return ((int64_t)r.attr.qid.e2);
+}
+
+/* fchdir of image 0 to the directory open at, a chdir of "." from it: 0 with its text want, or the status. */
+static int32_t
+fchdir_to(world_t *wd, uint64_t at, const char *want, uint32_t number)
+{
+	erx_file_chdir_head_t h;
+	erx_file_chdir_reply_t r;
+	erx_file_answer_t ans;
+
+	memset(&h, 0, sizeof(h));
+	h.op = ERX_FILE_OP_CHDIR;
+	h.version = ERX_FILE_RECORD_VERSION;
+	PLACE_AT(h, at, ".");
+	memcpy(wd->area[0]->slots, ".", 1);
+	ans = gate_head(wd, 0, &h, sizeof(h), number);
+	if (gate_status(&ans) != 0)
+		return (gate_status(&ans));
+	memcpy(&r, ans.head, sizeof(r));
+	CHECK(r.path == strlen(want) && memcmp(wd->area[0]->slots, want, r.path) == 0, "fchdir answered %.*s",
+	    (int)r.path, (const char *)wd->area[0]->slots);
+	return (0);
+}
+
+/*
+ * A readdir of open from the description's own offset, at most count bytes:
+ * the names it listed, joined by ' ' in names, and their count; or minus
+ * the status.
+ */
+static int64_t
+readdir_of(world_t *wd, int image, uint64_t open, uint32_t count, char *names, size_t size, uint32_t number)
+{
+	erx_file_readdir_head_t h;
+	erx_file_readdir_reply_t r;
+	erx_file_answer_t ans;
+	const uint8_t *e = wd->area[image]->slots;
+	size_t at = 0, out = 0;
+	int64_t listed = 0;
+
+	memset(&h, 0, sizeof(h));
+	h.op = ERX_FILE_OP_READDIR;
+	h.version = ERX_FILE_RECORD_VERSION;
+	h.open = open;
+	h.offset = ERX_FILE_IO_OFFSET_HERE;
+	h.count = count;
+	ans = gate_head(wd, image, &h, sizeof(h), number);
+	if (gate_status(&ans) != 0)
+		return (-(int64_t)gate_status(&ans));
+	memcpy(&r, ans.head, sizeof(r));
+	CHECK(r.entries <= count, "a readdir answered %u bytes for %u", r.entries, count);
+	names[0] = '\0';
+	while (at < r.entries) {
+		const size_t len = (size_t)e[at + 22] | (size_t)e[at + 23] << 8;
+
+		CHECK(at + ERX_P9_DIRENT_FIXED + len <= r.entries && out + len + 2 <= size, "an entry past the listing");
+		out += (size_t)snprintf(names + out, size - out, "%s%.*s", out > 0 ? " " : "", (int)len,
+		    (const char *)e + at + ERX_P9_DIRENT_FIXED);
+		at += ERX_P9_DIRENT_FIXED + len;
+		listed++;
+	}
+	return (listed);
+}
+
+static bool	cwd_is(world_t *, const char *);
+
+/*
+ * Directory descriptions on /tmp (docs/design-file-requests.md,
+ * "Descriptions"): a directory a program opens through the gate holds the
+ * place its path reached; a path from it, openat's, fstatat's and fchdir's,
+ * resolves from that place over the table of the image that names it, never
+ * the opener's, and ".." never leaves that image's entries; a readdir lists
+ * it through the gate from the description's own offset; a directory with a
+ * mount point below it, a file's open, another image's open number and a
+ * place left above /tmp are not the core's to answer from.
+ */
+static void
+test_dirs(void)
+{
+	static _Alignas(8) char mem[3][1 << 12];
+	char text[160], listed[256];
+	erx_file_tmp_answer_t a;
+	erx_file_ns_t *ns;
+	uint32_t n = 0, m = 0;	/* image 0's record numbers, and image 1's */
+	int64_t d, d1, sub, f, ino, got;
+	world_t wd;
+
+	program_tmp_world(&wd);
+	/* Image 0 holds the tree at /tmp; image 1 holds the tree's d/sub there, a narrower table. */
+	(void)snprintf(text, sizeof(text), "2 1 2 %llu 3 tmp 0  2 2 0 3 dev 0  ", (unsigned long long)TMP_DEV);
+	CHECK((ns = table_of(text, mem[0])) != NULL && erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "image 0's table");
+	(void)snprintf(text, sizeof(text), "1 1 2 %llu 3 tmp 5 d/sub ", (unsigned long long)TMP_DEV);
+	CHECK((ns = table_of(text, mem[1])) != NULL && erx_file_ns_replace(wd.core, wd.label[1], ns).ok, "image 1's table");
+	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d"), 0755, ERX_FILE_RW, NOW, &a));
+	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d/sub"), 0755, ERX_FILE_RW, NOW, &a));
+	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d/sub/d"), 0755, ERX_FILE_RW, NOW, &a));
+	made(&wd, "d/a");
+	made(&wd, "d/b");
+	made(&wd, "d/sub/d/only");
+
+	CHECK((d = gate_open(&wd, 0, "/tmp/d", ERX_FILE_ACCESS_READ, ERX_FILE_OPEN_DIRECTORY, true, ++n)) > 0,
+	    "a directory's open answered %lld", (long long)-d);
+	CHECK(gate_open(&wd, 0, "/tmp/d", ERX_FILE_ACCESS_READ, ERX_FILE_OPEN_CREATE, true, ++n) == -EISDIR,
+	    "an O_CREAT open of a directory");
+	CHECK((ino = stat_at(&wd, 0, (uint64_t)d, "a", ++n)) > 0 && ino == stat_at(&wd, 0, 0, "/tmp/d/a", ++n),
+	    "a stat from the directory missed its name");
+	CHECK(stat_at(&wd, 0, (uint64_t)d, "sub/../b", ++n) > 0, "a stat through .. below the directory");
+	CHECK(stat_at(&wd, 0, (uint64_t)d, "../d/a", ++n) == ino, "a stat through .. to the directory's parent");
+	CHECK(stat_at(&wd, 0, (uint64_t)d, "nope", ++n) == -ENOENT, "a missing name from the directory");
+	CHECK(stat_at(&wd, 0, (uint64_t)d, "/tmp/d/a", ++n) == ino, "an absolute path from the directory");
+	/* ".." past /tmp reaches the empty root, which only the handler serves. */
+	CHECK(stat_at(&wd, 0, (uint64_t)d, "../../..", ++n) == -ERX_FILE_STATUS_RESEND, ".. left the table's entries");
+	CHECK((sub = open_at(&wd, 0, (uint64_t)d, "sub", ++n)) > 0, "an openat of a directory answered %lld",
+	    (long long)-sub);
+	CHECK(stat_at(&wd, 0, (uint64_t)sub, "d/only", ++n) > 0, "a path from a directory openat made");
+
+	/* A readdir lists from the description's offset, which each call advances, and lseek rewinds. */
+	CHECK(readdir_of(&wd, 0, (uint64_t)d, 1 << 12, listed, sizeof(listed), ++n) == 3 &&
+	    strcmp(listed, "sub a b") == 0, "the listing was %s", listed);
+	CHECK(readdir_of(&wd, 0, (uint64_t)d, 1 << 12, listed, sizeof(listed), ++n) == 0, "a listing past the end");
+	CHECK(gate_seek(&wd, 0, (uint64_t)d, 0, ERX_FILE_WHENCE_BOF, ++n) == 0, "the rewind");
+	CHECK(readdir_of(&wd, 0, (uint64_t)d, ERX_P9_DIRENT_FIXED + 3, listed, sizeof(listed), ++n) == 1 &&
+	    strcmp(listed, "sub") == 0, "a listing of one entry was %s", listed);
+	CHECK(readdir_of(&wd, 0, (uint64_t)d, ERX_P9_DIRENT_FIXED + 3, listed, sizeof(listed), ++n) == 1 &&
+	    strcmp(listed, "a") == 0, "the next listing of one entry was %s", listed);
+	CHECK(readdir_of(&wd, 0, (uint64_t)d, ERX_P9_DIRENT_FIXED, listed, sizeof(listed), ++n) == -EINVAL,
+	    "a count that holds no entry");
+
+	/* fchdir is a chdir of "." from the directory, its text absolute. */
+	CHECK(fchdir_to(&wd, (uint64_t)sub, "/tmp/d/sub", ++n) == 0 && cwd_is(&wd, "tmp/d/sub"), "fchdir");
+	CHECK(stat_at(&wd, 0, 0, "d/only", ++n) > 0, "a relative path after fchdir");
+
+	/*
+	 * The directory's place is a path: once d is renamed, a path from the
+	 * open resolves the old path, as a working directory does.
+	 */
+	STEPPED(&wd, erx_file_tmp_rename(wd.core, wd.label[0], names("d"), names("e"), ERX_FILE_RW, NOW, &a));
+	CHECK(stat_at(&wd, 0, (uint64_t)d, "a", ++n) == -ENOENT, "a path from a renamed directory followed it");
+	STEPPED(&wd, erx_file_tmp_rename(wd.core, wd.label[0], names("e"), names("d"), ERX_FILE_RW, NOW, &a));
+
+	/*
+	 * A share of d resolves over image 1's own table, the tree's d/sub at
+	 * /tmp, never image 0's: its "a" is not there, its "only" is; and ".."
+	 * stops at image 1's entries.
+	 */
+	d1 = (int64_t)shared(&wd, 0, (uint64_t)d, 1);
+	CHECK((got = stat_at(&wd, 1, (uint64_t)d1, "a", ++m)) == -ENOENT, "a share resolved over the opener's table: %lld",
+	    (long long)got);
+	CHECK(stat_at(&wd, 1, (uint64_t)d1, "only", ++m) > 0, "a share missed the receiver's table");
+	CHECK(stat_at(&wd, 1, (uint64_t)d1, "../../sub", ++m) == -ERX_FILE_STATUS_RESEND,
+	    ".. left the receiver's entries");
+	CHECK(d != d1 && stat_at(&wd, 1, (uint64_t)d, "only", ++m) == -EBADF, "image 1 used image 0's open");
+
+	/*
+	 * A link met from the share resolves over image 1's table too: an
+	 * absolute one names image 1's /tmp, and one that climbs stops at its
+	 * entries.
+	 */
+	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("d/sub/d/abs"),
+	    (erx_tmp_bytes_t){ (const uint8_t *)"/tmp/d/only", 11 }, ERX_FILE_RW, NOW, &a));
+	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("d/sub/d/up"),
+	    (erx_tmp_bytes_t){ (const uint8_t *)"../../..", 8 }, ERX_FILE_RW, NOW, &a));
+	CHECK((got = stat_at(&wd, 1, (uint64_t)d1, "only", ++m)) > 0 && stat_at(&wd, 1, (uint64_t)d1, "abs", ++m) == got,
+	    "an absolute link from a share left the receiver's table");
+	CHECK(stat_at(&wd, 1, (uint64_t)d1, "up", ++m) == -ERX_FILE_STATUS_RESEND, "a link left the receiver's entries");
+
+	/* A closed directory's number names nothing, though a new open takes its row. */
+	CHECK(close_of(&wd, 1, (uint64_t)d1) == 0, "the share's close");
+	CHECK((got = gate_open(&wd, 1, "/tmp/d", ERX_FILE_ACCESS_READ, ERX_FILE_OPEN_DIRECTORY, true, ++m)) > 0 &&
+	    got != d1 && stat_at(&wd, 1, (uint64_t)d1, "only", ++m) == -EBADF, "a stale number named a directory");
+
+	/* A place longer than a cell holds is held whole, and the place control reads it whole. */
+	{
+		char name[101], path[400], place[ERX_PATH_MAX];
+		size_t len;
+		int error;
+		int64_t deep;
+
+		memset(name, 'x', 100);
+		name[100] = '\0';
+		(void)snprintf(path, sizeof(path), "d/%s", name);
+		STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names(path), 0755, ERX_FILE_RW, NOW, &a));
+		(void)snprintf(path, sizeof(path), "d/%s/%s", name, name);
+		STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names(path), 0755, ERX_FILE_RW, NOW, &a));
+		(void)snprintf(path, sizeof(path), "d/%s/%s/%s", name, name, name);
+		STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names(path), 0755, ERX_FILE_RW, NOW, &a));
+		(void)snprintf(path, sizeof(path), "d/%s/%s/%s/last", name, name, name);
+		made(&wd, path);
+		(void)snprintf(path, sizeof(path), "/tmp/d/%s/%s/%s", name, name, name);
+		CHECK((deep = gate_open(&wd, 0, path, ERX_FILE_ACCESS_READ, ERX_FILE_OPEN_DIRECTORY, true, ++n)) > 0,
+		    "a deep directory's open");
+		CHECK(stat_at(&wd, 0, (uint64_t)deep, "last", ++n) > 0, "a path from a place of three cells");
+		(void)erx_file_place_get(wd.core, wd.label[0], (uint64_t)deep, place, &len, &error);
+		CHECK(error == 0 && len == strlen(path) - 1 && memcmp(place, path + 1, len) == 0, "the place control read %.*s",
+		    (int)len, place);
+		CHECK(close_of(&wd, 0, (uint64_t)deep) == 0, "the deep directory's close");
+	}
+
+	/* Neither a file's open nor a number the image does not hold is a place. */
+	CHECK((f = gate_open(&wd, 0, "/tmp/d/a", ERX_FILE_ACCESS_READ, 0, true, ++n)) > 0, "a file's open");
+	CHECK(stat_at(&wd, 0, (uint64_t)f, "x", ++n) == -ENOTDIR, "a path from a file's open");
+	CHECK(stat_at(&wd, 0, (uint64_t)f + 1, "x", ++n) == -EBADF, "a path from an open never made");
+
+	/* A directory with a mount point below it goes whole to the handler, whose listing shows the point. */
+	(void)snprintf(text, sizeof(text), "3 1 2 %llu 3 tmp 0  1 1 %llu 7 tmp/d/m 1 d 2 2 0 3 dev 0  ",
+	    (unsigned long long)TMP_DEV, (unsigned long long)TMP_DEV);
+	CHECK((ns = table_of(text, mem[2])) != NULL && erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "a mount below");
+	CHECK(gate_open(&wd, 0, "/tmp/d", ERX_FILE_ACCESS_READ, 0, true, ++n) == -ERX_FILE_STATUS_RESEND,
+	    "a directory with a mount point below it opened");
+	CHECK(gate_open(&wd, 0, "/tmp/d/sub", ERX_FILE_ACCESS_READ, 0, true, ++n) > 0, "a directory beside a mount point");
+	world_free(&wd);
+	printf("ok dirs\n");
+}
+
 /* Whether the image's working directory, as the place control reads it, is want. */
 static bool
 cwd_is(world_t *wd, const char *want)
 {
 	char out[ERX_PATH_MAX];
 	size_t len = 0;
+	int error = -1;
 
-	return (erx_file_cwd_get(wd->core, wd->label[0], out, &len).ok && len == strlen(want) &&
+	return (erx_file_place_get(wd->core, wd->label[0], 0, out, &len, &error).ok && error == 0 && len == strlen(want) &&
 	    memcmp(out, want, len) == 0);
 }
 
@@ -2571,7 +2837,7 @@ test_cwd(void)
 	    ERX_FILE_RW, NOW, &a));
 	(void)opened(&wd, 0, "d/f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
 
-	CHECK(cwd_is(&wd, "home") && stat_mode(&wd, "f", true, ++n) == ERX_FILE_STATUS_ELSEWHERE,
+	CHECK(cwd_is(&wd, "home") && stat_mode(&wd, "f", true, ++n) == ERX_FILE_STATUS_RESEND,
 	    "a path from the start's home, which no entry places, answered");
 	CHECK(chdir_status(&wd, "/tmp/d", "/tmp/d", ++n) == 0 && cwd_is(&wd, "tmp/d"), "a chdir on /tmp not kept");
 	CHECK(stat_mode(&wd, "f", true, ++n) == S_IFREG, "a relative stat not from the working directory");
@@ -2582,7 +2848,7 @@ test_cwd(void)
 	CHECK(chdir_status(&wd, "../f", NULL, ++n) == ENOTDIR, "a chdir to a file not ENOTDIR");
 	CHECK(chdir_status(&wd, "/tmp/shut", NULL, ++n) == EACCES, "a chdir without the search bit not EACCES");
 	CHECK(chdir_status(&wd, "nope", NULL, ++n) == ENOENT, "a chdir to a missing name not ENOENT");
-	CHECK(chdir_status(&wd, "/dev", NULL, ++n) == ERX_FILE_STATUS_ELSEWHERE, "a chdir off the core's entries answered");
+	CHECK(chdir_status(&wd, "/dev", NULL, ++n) == ERX_FILE_STATUS_RESEND, "a chdir off the core's entries answered");
 	CHECK(cwd_is(&wd, "tmp/d/e") && stat_mode(&wd, "../f", true, ++n) == S_IFREG,
 	    "a refused chdir moved the working directory");
 	/* The handler's cwd control, for a chdir it resolved. */
@@ -2762,7 +3028,7 @@ test_names(void)
 	CHECK(name_two(&wd, 0, lnk, "/w/l", "/tmp/h", false, ++n) == 0 && stat_mode(&wd, "/tmp/h", false, ++n) == S_IFLNK,
 	    "a link of a symlink followed it");
 	/* Followed, as AT_SYMLINK_FOLLOW asks, l's ../x leaves /w past its root, for the handler. */
-	CHECK(name_two(&wd, 0, lnk, "/w/l", "/tmp/h2", true, ++n) == ERX_FILE_STATUS_ELSEWHERE,
+	CHECK(name_two(&wd, 0, lnk, "/w/l", "/tmp/h2", true, ++n) == ERX_FILE_STATUS_RESEND,
 	    "AT_SYMLINK_FOLLOW not followed");
 	CHECK(name_two(&wd, 0, lnk, "/w/f", "/w/l", false, ++n) == EEXIST && name_symlink(&wd, "/w/l", "y", ++n) == EEXIST &&
 	    stat_mode(&wd, "/tmp/x", false, ++n) == ENOENT, "a new name made through a dangling link");
@@ -2800,11 +3066,11 @@ test_names(void)
 	    name_access(&wd, 0, "/w/d", ex, ++n) == 0, "chmod");
 	/* ".." past /w's root leaves the entry: the handler's, never sub's parent on the tree. */
 	CHECK(gate_open(&wd, 0, "/tmp/f", ERX_FILE_ACCESS_WRITE, ERX_FILE_OPEN_CREATE, true, ++n) > 0 &&
-	    name_unlink(&wd, 0, "/w/../f", false, ++n) == ERX_FILE_STATUS_ELSEWHERE &&
-	    name_mkdir(&wd, 0, "/w/../m", ++n) == ERX_FILE_STATUS_ELSEWHERE && stat_mode(&wd, "/tmp/f", true, ++n) == S_IFREG,
+	    name_unlink(&wd, 0, "/w/../f", false, ++n) == ERX_FILE_STATUS_RESEND &&
+	    name_mkdir(&wd, 0, "/w/../m", ++n) == ERX_FILE_STATUS_RESEND && stat_mode(&wd, "/tmp/f", true, ++n) == S_IFREG,
 	    "a name past an entry's root reached the tree");
-	CHECK(name_mkdir(&wd, 0, "/dev/m", ++n) == ERX_FILE_STATUS_ELSEWHERE && name_mkdir(&wd, 0, "/m", ++n) ==
-	    ERX_FILE_STATUS_ELSEWHERE && name_two(&wd, 0, ren, "/w/g", "/dev/g", false, ++n) == ERX_FILE_STATUS_ELSEWHERE,
+	CHECK(name_mkdir(&wd, 0, "/dev/m", ++n) == ERX_FILE_STATUS_RESEND && name_mkdir(&wd, 0, "/m", ++n) ==
+	    ERX_FILE_STATUS_RESEND && name_two(&wd, 0, ren, "/w/g", "/dev/g", false, ++n) == ERX_FILE_STATUS_RESEND,
 	    "a call off the core's entries answered");
 	/* unlink and rmdir. */
 	CHECK(name_unlink(&wd, 0, "/r/g", false, ++n) == EROFS && name_unlink(&wd, 0, "/w/d", false, ++n) == EPERM &&
@@ -3039,6 +3305,7 @@ main(int argc, char **argv)
 		{ "cwd", test_cwd },
 		{ "names", test_names },
 		{ "gateopen", test_gateopen },
+		{ "dirs", test_dirs },
 		{ "erlang", test_erlang },
 		{ "links", test_links },
 		{ "setattr", test_setattr },
