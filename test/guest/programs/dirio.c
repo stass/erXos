@@ -27,10 +27,9 @@
  * m, step 11, a stat of "../../bin" from its open, the release's /bin,
  * which the core resends to its handler with the open as its base, a
  * directory (step 12), step 13, a stat of "../.." from its open, the
- * empty root, which the core resends too, a directory, and step 10, an
- * fchdir to it and a stat of b from there: the session's file core answers
- * every call but those of steps 11 and 13, so its handler takes two
- * requests.  It ends
+ * release's root, a directory, and step 10, an fchdir to it and a stat
+ * of b from there: the session's file core answers every call but that
+ * of step 11, so its handler takes one request.  It ends
  * with 0, or with the number of the first step that does not agree.
  */
 

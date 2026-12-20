@@ -160,9 +160,9 @@ module Erx
 # * dirio_tmp runs dirio on /tmp/diriot alone, which holds a, b and sub and no mount
 #   point: it lists, seeks and rewinds it, opens a and stats sub from its open, fchdirs
 #   to it and stats b, and ends with 0; the session's file core answers every call but a
-#   stat of "../../bin" from its open, the release's /bin, and one of "../..", the empty
-#   root, each of which reaches the handler with the open as its base, so the shell counts
-#   2 requests the handler takes, by the call trace untar's count uses
+#   stat of "../../bin" from its open, the release's /bin, which reaches the handler with
+#   the open as its base ("../..", the release's root, is the core's), so the shell counts
+#   1 request the handler takes, by the call trace untar's count uses
 #   (docs/design-file-requests.md, "Descriptions" and "Counting tests").
 # * spawn runs test/guest/programs/spawnio.c with the right to start commands: it starts
 #   itself by its absolute path, /bin/spawnio, with a file action that dup2s a pipe end, as
@@ -951,7 +951,7 @@ Case.new(name: 'tmpcore', seconds: 60, answer: '{tmpcore,[]}', expression: line(
      {tmpcore, [{Name, Got} || {Name, Got, Want} <- Checks, Got =/= Want]}
    end)().
 ERLANG
-Case.new(name: 'dirio_tmp', seconds: 120, answer: '{dirio_tmp,{exited,0},2}', expression: line(<<~ERLANG)),
+Case.new(name: 'dirio_tmp', seconds: 120, answer: '{dirio_tmp,{exited,0},1}', expression: line(<<~ERLANG)),
   (fun() ->
      {module, _} = code:ensure_loaded(erx_prog_handler_core),
      Count = fun Count(N) ->
