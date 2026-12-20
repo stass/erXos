@@ -156,6 +156,8 @@ class ErxFileCoreTest < Minitest::Test
       ["case ERX_RESOLVE_NOWHERE:\n\t\t\treturn (ENOENT);", "case ERX_RESOLVE_NOWHERE:\n\t\t\treturn (RESEND);", 'paths', DESC],
     "an ended entry's records resent" =>
       ["\t\t\treturn (EIO);\n\t\tif (ns->providers", "\t\t\treturn (RESEND);\n\t\tif (ns->providers", 'paths', DESC],
+    "a fixed tree's entry walked on /tmp's tree" =>
+      ['kind != ERX_FILE_PROVIDER_TMP || c->tmp', 'kind > ERX_FILE_PROVIDER_BIN || c->tmp', 'paths', DESC],
     'a whole table past its bound read' => ['count > ERX_NS_WHOLE_MAX || ', '', 'starts'],
     'a provider kind read by its low byte' => ['kind > UINT8_MAX || ', '', 'starts'],
     "a fixed tree's dev taken from the text" => ['.dev = fixed ? ERX_FILE_TREE_DEV(kind) : dev', '.dev = dev', 'starts'],

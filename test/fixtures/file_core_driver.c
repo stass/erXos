@@ -2199,7 +2199,7 @@ test_paths(void)
 
 	tmp_world(&wd);
 	/* /w is an entry of /tmp's tree narrowed to its name x, which is made a file. */
-	(void)snprintf(text, sizeof(text), "5 1 2 0 3 tmp 0  1 2 0 1 w 1 x 4 2 0 4 data 0  4 2 0 3 dev 0  6 1 0 4 gone 0  ");
+	(void)snprintf(text, sizeof(text), "6 1 2 0 3 tmp 0  1 2 0 1 w 1 x 4 2 0 4 data 0  4 2 0 3 dev 0  6 1 0 4 gone 0  2 1 0 3 rel 0  ");
 	CHECK((ns = table_of(text, mem)) != NULL, "the table refused");
 	CHECK(erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "the table not set");
 	(void)opened(&wd, 0, "f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
@@ -2225,6 +2225,8 @@ test_paths(void)
 	CHECK(stat_mode(&wd, "/tmp/l", true, ++n) == ERX_FILE_STATUS_RESEND, "a link out of /tmp answered");
 	CHECK(stat_mode(&wd, "/tmp/l", false, ++n) == S_IFLNK, "an lstat of a link out of /tmp not answered");
 	CHECK(stat_mode(&wd, "/dev/null", true, ++n) == ERX_FILE_STATUS_RESEND, "an owner's entry answered");
+	/* The release slice's entry, rooted where /tmp's tree holds f, is no entry of /tmp's tree. */
+	CHECK(stat_mode(&wd, "/rel/f", true, ++n) == ERX_FILE_STATUS_RESEND, "a release entry walked on /tmp's tree");
 	CHECK(stat_mode(&wd, "/", true, ++n) == ERX_FILE_STATUS_RESEND, "the empty root answered");
 	/* A retry replays the kept answer. */
 	ans = gate_stat(&wd, "/tmp/f", true, n);

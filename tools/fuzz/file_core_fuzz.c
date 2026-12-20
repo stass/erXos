@@ -131,10 +131,11 @@ fuzz_desc(erx_file_core_t *core, const uint64_t label[2], unsigned int kind, con
 /*
  * The namespace both images start with: /tmp, the tree whole and rw, and the
  * tree's directory sub narrowed three times, rw at /w, read-only at /r and
- * rx at /e, beside a handler's /dev, so a program's calls by name reach the
- * tree through entries of each right and leave the core's entries too.
+ * rx at /e, beside a grant's /dev and the release slice at /rel, so a
+ * program's calls by name reach the tree through entries of each right and
+ * leave the core's entries too.
  */
-static const char NS_TEXT[] = "5 1 2 1 3 tmp 0  1 2 1 1 w 3 sub 1 1 1 1 r 3 sub 1 3 1 1 e 3 sub 2 2 0 3 dev 0  ";
+static const char NS_TEXT[] = "6 1 2 0 3 tmp 0  1 2 0 1 w 3 sub 1 1 0 1 r 3 sub 1 3 0 1 e 3 sub 4 2 0 3 dev 0  2 1 0 3 rel 0  ";
 
 /* The bytes of a call by name's event before its texts. */
 #define	NAMED_ARGS	4

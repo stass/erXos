@@ -1264,10 +1264,9 @@ parent(erx_file_core_t *c, erx_ns_names_t dir, erx_ns_names_t last, bool follow,
  * or RESEND.  The image's table is its whole table, so a name no entry
  * places is placed by none and answers ENOENT, and an entry whose
  * provider has ended answers EIO (docs/design-file-requests.md, "One
- * resolver").  An action on any other entry but /tmp's, the release
- * slice's, /bin's, a grant's, a row's and the handler's names, is RESEND,
- * the handler's, as are the empty root and a path above the root, until
- * the core serves them.  A create's or a delete's EROFS comes from the
+ * resolver").  An action on an entry of any other kind, release, bin,
+ * grant, row or handler, is RESEND, the handler's, as are the empty root
+ * and a path above the root, until the core serves them.  A create's or a delete's EROFS comes from the
  * empty root and is RESEND too.
  */
 static int
