@@ -563,9 +563,19 @@ legs stamped before the work began.
    path call without it; only its wiring into the core and `prim_file`
    waits for this place.
 
-   Between the `/tmp` step and package 5 the core holds only `/tmp`,
-   and a grant crosses as `handler`: the core answers a call only when
-   it lands wholly on `/tmp`, any other is answered `elsewhere`, and
+   Between the `/tmp` step and package 5 the core holds only `/tmp`
+   of its trees. Each program's start carries its whole table, which
+   the handler joins once at the start and again at its window's
+   replace, every entry with its provider's kind
+   ([One resolver](design-file-requests.md#one-resolver)), and a
+   packaged app's `/app` image crosses as a `row` until the narrowing
+   puts it on the session's export. The core answers a call when it
+   lands wholly on `/tmp`, `ENOENT` for a name no entry places and
+   `EIO` on an `ended` entry; a call on an entry of kind `release`,
+   `bin`, `grant`, `row` or `handler`, and one that reaches the empty
+   root or a path above it, is answered `resend` until the core builds
+   the release slice and `/bin` as its fixed trees and package 5
+   brings the owners' records and the facet map, and
    the handler resolves the whole call through its path call's and
    description's processes and makes through the core every open that
    lands on `/tmp`. So every call off `/tmp` pays the gate's step, and
@@ -581,7 +591,7 @@ legs stamped before the work began.
    holds a pid, never forms a term for the sender and needs no second
    sender beside its port, and the step needs no facet map, since the
    `windows` rule and the join of `/dev` and `/etc` decide only places
-   the core answers `elsewhere`. Its boundary's tests and counting rows
+   the core answers `resend`. Its boundary's tests and counting rows
    take `/data` as the place the handler serves. A release without
    package 3 takes the same step unchanged: the handler serves every
    other tree through whichever client the domain has.
@@ -600,13 +610,12 @@ legs stamped before the work began.
    session the core then makes owner opens' descriptions and hands each
    record on a grant's place to its owner, over the record lane to
    another domain's and through its port to its own runtime's, which
-   answers by `erx_file:reply/2`: a grant's entry crosses as `grant`,
-   and `liberx`'s handler opens of a grant's files and the `resend`
+   answers by `erx_file:reply/2`: `liberx`'s handler opens of a grant's files and the `resend`
    answer for a grant's place go, with the facet map arriving in the
    core, which then resolves every facet's place, the `windows` rule
    read from it ([One resolver](design-file-requests.md#one-resolver)).
-   The core then also holds each program's whole table, the release
-   slice and the session's commands at `/bin` as its fixed trees, and
+   The core then also holds the release slice and the session's
+   commands at `/bin` as its fixed trees, and
    answers every call but an open of the handler's `/dev/tty` and
    `/dev/draw`, which it answers `elsewhere` with the name, with every
    facet, `/svc` and export tree a row of the facet map, the rights

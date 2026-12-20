@@ -1,0 +1,15 @@
+item(id: :erofs_entry_on_export, title: "files, a program's entry on an EROFS image is not put on the session's export", severity: :medium) {
+  body(text: """
+    A packaged app's session mounts its own image at `/app` (`erx_ns`'s `{erofs, app}`
+    mount), and the narrowing copies that entry into a program's table with its provider
+    `{erofs, Fs}`, which `erx_program:provider_kind/1` crosses as `row` so the core
+    resends every record on it to the handler, which reads the image through `erx_erofs`.
+    "Narrowing for a program" puts such an entry on the session's export instead, an owner
+    of the session's runtime whose `erx_erofs` reads the image, so it is the `row` of that
+    image's export tree. That narrowing is unbuilt, and must come before package 5 gives
+    `row` entries keys of the facet map, since `{erofs, Fs}` names no row.
+    """).
+  see(target: "docs/design-files.md#narrowing-for-a-program").
+  see(target: "docs/design-file-requests.md#one-resolver").
+  tag(name: :planned_feature).
+}

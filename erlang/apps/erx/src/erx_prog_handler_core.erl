@@ -243,7 +243,7 @@ session code and the program's own driver.
 -define(LISTING_PAGE_MIN, (?ERX_P9_DIRENT_FIXED + ?ERX_NAME_MAX)).
 
 -export([new/3, step/2, add_child/4, phase/1, exported/0, exported/1, resolve_image/3, display/2, joined/3,
-         file_start/1]).
+         file_start/2]).
 -export_type([core/0, event/0, action/0, starter_fd/0, files/0, program/0, dev/0, export/0]).
 
 %% A descriptor as the starter names it: a pipe end the starter holds, or a
@@ -371,7 +371,7 @@ session code and the program's own driver.
                 | {place, slot(), [read_base()]}
                 | {set_cwd, slot(), erx_path:place(), binary()}
                 | {start, [program_fd()]}
-                | {table, erx_ns:table()}
+                | {table, erx_ns:table(), dev()}
                 | {answer, {ok, [{0..1023, non_neg_integer()}]} | {error, atom()}}
                 | {hand_drop, pos_integer()}
                 | {unlend, pos_integer()}
@@ -772,12 +772,13 @@ at(Point, Table) -> [Entry || #{point := At} = Entry <- Table, At =:= Point].
 
 -doc """
 What the program's file calls start with (erx_program:start/1,
-docs/design-file-requests.md, One resolver): its narrowed table and its
-working directory as plain names.
+docs/design-file-requests.md, One resolver): its whole table, its narrowed
+table joined with `Export`, the session's export as it holds it at the start
+(joined/3), and its working directory as plain names.
 """.
--spec file_start(core()) -> #{table := erx_ns:table(), place := erx_path:place()}.
-file_start(#core{table = Table, start_cwd = Cwd}) ->
-    #{table => Table, place => Cwd}.
+-spec file_start(core(), export()) -> #{table := erx_ns:table(), place := erx_path:place()}.
+file_start(#core{table = Table, dev = Dev, start_cwd = Cwd}, Export) ->
+    #{table => joined(Table, Dev, Export), place => Cwd}.
 
 %% C with its window's /dev, the grant DevGrant, in its table (window_dev/2), from
 %% which the names of its /dev come from then on.
@@ -1093,7 +1094,7 @@ first_window(C, Slot, Case, {Place, Path}, Flags, Mode, {ok, {Owner, No, _, _} =
     Windowed = (windowed(C, DevGrant))#core{first = never},
     {Relayed, Actions} = relay_open(Windowed, Slot, Case, Place, Path, Flags, Mode),
     %% The image's file calls resolve over the new table from here on ("One resolver").
-    {Relayed, [{table, Windowed#core.table} | Actions]};
+    {Relayed, [{table, Windowed#core.table, Windowed#core.dev} | Actions]};
 first_window(C, _Slot, _Case, _Path, _Flags, _Mode, {failed, Errno}) when is_atom(Errno) ->
     {C#core{phase = {ended, {shutdown, {window, Errno}}}, queue = queue:new()}, []}.
 

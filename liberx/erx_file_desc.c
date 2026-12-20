@@ -1261,14 +1261,14 @@ parent(erx_file_core_t *c, erx_ns_names_t dir, erx_ns_names_t last, bool follow,
  * ERX_RESOLVE_WILLBEDIR), performing
  * each walk and link read on /tmp's tree: 0 with the target's names on the
  * tree in *target and its entry in *entry; an errno the core answers; SHORT;
- * or RESEND.  The core answers only a resolution that stands on entries
- * of its own tree throughout: any other entry, the empty root, and a name
- * no entry places are RESEND, so the core never answers ENOENT for a
- * name the handler's table may place (docs/design-file-requests.md, "The
- * handler's places").  Every errno a look-up's resolution ends in comes
- * from the path or a walk or link read of the core's tree, and is the
- * core's answer; a create's or a delete's may also come from the empty
- * root (EROFS), which this rule does not cover.
+ * or RESEND.  The image's table is its whole table, so a name no entry
+ * places is placed by none and answers ENOENT, and an entry whose
+ * provider has ended answers EIO (docs/design-file-requests.md, "One
+ * resolver").  An action on any other entry but /tmp's, the release
+ * slice's, /bin's, a grant's, a row's and the handler's names, is RESEND,
+ * the handler's, as are the empty root and a path above the root, until
+ * the core serves them.  A create's or a delete's EROFS comes from the
+ * empty root and is RESEND too.
  */
 static int
 resolve(erx_file_core_t *c, const image_t *im, erx_ns_names_t base, const char *path, size_t len, enum erx_resolve_op op,
@@ -1284,7 +1284,7 @@ resolve(erx_file_core_t *c, const image_t *im, erx_ns_names_t base, const char *
 	for (;;) {
 		switch (action.step) {
 		case ERX_RESOLVE_ERROR:
-			/* The resolver's one EROFS is a create's or a delete's in the empty root, which the handler's table may place. */
+			/* The resolver's one EROFS is a create's or a delete's in the empty root, which the handler answers. */
 			return (action.error == EROFS ? RESEND : action.error);
 		case ERX_RESOLVE_WALK:
 		case ERX_RESOLVE_READ_LINK:
@@ -1295,9 +1295,11 @@ resolve(erx_file_core_t *c, const image_t *im, erx_ns_names_t base, const char *
 		case ERX_RESOLVE_EMPTY_ROOT:
 			return (RESEND);
 		case ERX_RESOLVE_NOWHERE:
-			return (RESEND);	/* the handler's table may place it */
+			return (ENOENT);
 		}
-		if (ns->providers[action.entry].kind != ERX_FILE_PROVIDER_TREE || c->tmp == NULL)
+		if (ns->providers[action.entry].kind == ERX_FILE_PROVIDER_ENDED)
+			return (EIO);
+		if (ns->providers[action.entry].kind != ERX_FILE_PROVIDER_TMP || c->tmp == NULL)
 			return (RESEND);
 		if (!joined(c, action.root, action.names, &names))
 			return (ENAMETOOLONG);
@@ -1631,7 +1633,7 @@ tmp_open_at(erx_file_core_t *c, uint64_t label, erx_ns_names_t point, erx_ns_nam
 		if (at.len == point.len && memcmp(at.text, point.text, point.len) == 0)
 			break;
 	}
-	if (i == im->ns->table.count || c->tmp == NULL || im->ns->providers[i].kind != ERX_FILE_PROVIDER_TREE)
+	if (i == im->ns->table.count || c->tmp == NULL || im->ns->providers[i].kind != ERX_FILE_PROVIDER_TMP)
 		return (EINVAL);
 	if (!joined(c, im->ns->table.entries[i].root, below, &names))
 		return (ENAMETOOLONG);

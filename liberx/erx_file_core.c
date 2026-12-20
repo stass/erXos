@@ -378,7 +378,7 @@ table_read(text_cursor_t *t, void *mem, size_t mem_len)
 	erx_ns_entry_t *entries;
 	const uint64_t count = word(t);
 
-	if (!t->ok || count > (uint64_t)(t->end - t->at) / ENTRY_TEXT_MIN ||
+	if (!t->ok || count > ERX_NS_WHOLE_MAX || count > (uint64_t)(t->end - t->at) / ENTRY_TEXT_MIN ||
 	    mem_len < erx_file_ns_room((size_t)(t->end - t->at))) {
 		t->ok = false;
 		return (NULL);
@@ -388,12 +388,14 @@ table_read(text_cursor_t *t, void *mem, size_t mem_len)
 	t->out_end = (const char *)mem + mem_len;
 	for (uint64_t i = 0; i < count; i++) {
 		const uint64_t kind = word(t), rights = word(t), dev = word(t);
+		const bool fixed = kind == ERX_FILE_PROVIDER_TMP || kind == ERX_FILE_PROVIDER_RELEASE ||
+		    kind == ERX_FILE_PROVIDER_BIN;
 
-		if (kind < ERX_FILE_PROVIDER_TREE || kind > ERX_FILE_PROVIDER_OWNER || rights < ERX_FILE_RO ||
-		    rights > ERX_FILE_RX)
+		if (kind > UINT8_MAX || erx_file_provider_kind_name((uint8_t)kind) == NULL || rights < ERX_FILE_RO ||
+		    rights > ERX_FILE_RX || (fixed && dev != 0))
 			t->ok = false;
 		providers[i] = (erx_file_provider_t){ .kind = (erx_file_provider_kind_t)kind,
-		    .entry = { .rights = (erx_file_rights_t)rights, .dev = dev } };
+		    .entry = { .rights = (erx_file_rights_t)rights, .dev = fixed ? ERX_FILE_TREE_DEV(kind) : dev } };
 		entries[i].point = place(t);
 		entries[i].root = place(t);
 		entries[i].nofollow = false;

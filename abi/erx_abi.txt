@@ -109,6 +109,12 @@ limit pack_entries_max u32 65536
 limit path_max u32 4096
 limit name_max u32 255
 limit ns_mounts_max u32 64
+# The most entries the handler's join adds to a program's narrowed table
+# (docs/design-file-requests.md, "A table's bounds"): the export's four
+# names at /dev, its two at /etc, /bin and the handler's two names. The
+# generator derives ns_whole_max, a program's whole table, from it and
+# ns_mounts_max; a start or replace past that is refused whole.
+limit ns_join_max u32 9
 limit ns_names_max u32 256
 limit pack_path_max u32 4096
 limit pack_strings_max u32 4194304
@@ -392,12 +398,22 @@ enum program_control u8
   value open_core 10
   value cwd 11
   value place 12
-# What serves an entry of a program's namespace table as the program
-# driver carries it to the session's file core: a tree of the core, or an
-# owner (docs/design-file-requests.md#one-resolver).
+# What serves an entry of a program's whole table as the program driver
+# carries it to the session's file core, one kind for each provider of
+# erx_program:provider_kind/1 (docs/design-file-requests.md#one-resolver):
+# the core's three trees, /tmp, the release slice and the session's
+# commands at /bin, whose files' dev follows from the kind
+# (docs/design-file-requests.md#fixed-trees); an owner's grant; a row of
+# the session's facet map; a provider that has ended, which the core
+# answers EIO; and one of the handler's two names.
 enum file_provider_kind u8
-  value tree 1
-  value owner 2
+  value tmp 1
+  value release 2
+  value bin 3
+  value grant 4
+  value row 5
+  value ended 6
+  value handler 7
 # The kind of each grant a send's payload carries: a {closed} or a
 # {drained} notice the frame makes due (docs/design-programs.md#the-program-protocol,
 # Credit). A send's reply slot is program_send_no_reply for a frame that

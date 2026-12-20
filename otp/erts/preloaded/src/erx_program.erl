@@ -406,9 +406,22 @@ text(IoData) ->
     Bytes = iolist_to_binary(IoData),
     [integer_to_binary(byte_size(Bytes)), $\s, Bytes, $\s].
 
-%% abi/erx_abi.txt's file_provider_kind: a tree of the session's file core, or an owner's.
-provider_kind(core) -> ?ERX_FILE_PROVIDER_TREE;
-provider_kind(_) -> ?ERX_FILE_PROVIDER_OWNER.
+%% abi/erx_abi.txt's file_provider_kind, one clause for each provider a program's
+%% whole table holds (docs/design-file-requests.md, One resolver), and none for
+%% any other, so a provider erx_ns gains fails the start until it is given a kind.
+%% {own, ...} has none: only the system domain mounts a tree it serves itself,
+%% and it starts no program.
+provider_kind(core) -> ?ERX_FILE_PROVIDER_TMP;
+provider_kind(release) -> ?ERX_FILE_PROVIDER_RELEASE;
+provider_kind({grant, _, _}) -> ?ERX_FILE_PROVIDER_GRANT;
+provider_kind({facet, _}) -> ?ERX_FILE_PROVIDER_ROW;
+provider_kind({facets, svc}) -> ?ERX_FILE_PROVIDER_ROW;
+%% A packaged app's /app image (erx_ns's {erofs, app} mount), which the handler
+%% reads through erx_erofs: a row, whose records the core resends to the handler,
+%% until the narrowing puts the entry on the session's export
+%% (docs/design-files.md, Narrowing for a program).
+provider_kind({erofs, _}) -> ?ERX_FILE_PROVIDER_ROW;
+provider_kind(ended) -> ?ERX_FILE_PROVIDER_ENDED.
 
 rights(ro) -> ?ERX_FILES_RIGHTS_RO;
 rights(rw) -> ?ERX_FILES_RIGHTS_RW;

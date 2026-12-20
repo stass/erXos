@@ -312,6 +312,7 @@ module Erx
         session_table(all_constants, abi.line) if all_constants.key?('programs_quota')
         session_file_images(all_constants, abi.line) if all_constants.key?('programs_quota')
         session_file_opens(all_constants, abi.line) if all_constants.key?('programs_quota')
+        ns_whole_max(all_constants, abi.line) if all_constants.key?('ns_join_max')
         Names.validate(types: types, constants: all_constants, calls: calls,
                        readers: readers, marks: marks, architecture: architecture, line: abi.line)
         commands = validate_commands(by_kind)
@@ -1517,6 +1518,16 @@ module Erx
         add_constant(constants, 'session_file_images', 2 * constants.fetch('programs_quota').value,
                      BASE_TYPES.fetch('u32'), line,
                      description: "the images a session's file core holds at once, twice its programs quota")
+      end
+
+      # The most entries a program's whole table holds (docs/design-file-requests.md,
+      # "A table's bounds"): its narrowed table, at most ns_mounts_max entries as every
+      # table, and what the handler's join adds, at most ns_join_max.
+      def ns_whole_max(constants, line)
+        line.fail!("a program's whole table needs the limit ns_mounts_max") unless constants.key?('ns_mounts_max')
+        add_constant(constants, 'ns_whole_max', constants.fetch('ns_mounts_max').value + constants.fetch('ns_join_max').value,
+                     BASE_TYPES.fetch('u32'), line,
+                     description: "the entries of a program's whole table, its narrowed table's and the join's")
       end
 
       # The rows of a session's file core's image open table, and as many descriptions

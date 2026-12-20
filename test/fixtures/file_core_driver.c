@@ -53,7 +53,7 @@
 #define	TMP_CAP		(UINT64_C(1) << 22)
 #define	LABEL_END	(UINT64_C(1) << 61)
 #define	READ_COUNT	64
-#define	TMP_DEV		UINT64_C(0x7e)
+#define	TMP_DEV		ERX_FILE_TREE_DEV(ERX_FILE_PROVIDER_TMP)
 #define	UID		1001u
 #define	GID		1002u
 
@@ -1913,7 +1913,11 @@ test_starts(void)
 	static char text[3 * ERX_PATH_MAX];
 	static const char *const refused[] = {
 		"1 1 2 0 3 tmp 0  0 ",		/* the second's: a count past the entries */
-		"1 3 2 0 3 tmp 0  ",		/* a provider kind out of range */
+		"1 0 2 0 3 tmp 0  ",		/* a provider kind below the kinds */
+		"1 8 2 0 3 tmp 0  ",		/* a provider kind past the kinds */
+		"1 257 2 0 3 tmp 0  ",		/* a provider kind past a byte, /tmp's in its low byte */
+		"1 1 2 7 3 tmp 0  ",		/* a dev for /tmp, whose dev follows from its kind */
+		"1 3 1 7 3 bin 0  ",		/* a dev for /bin */
 		"1 1 4 0 3 tmp 0  ",		/* rights out of range */
 		"1 1 2 0 9 tmp 0  ",		/* a text past the bytes */
 		"1 1 2 0 5 a/../ 0  ",		/* a trailing slash */
@@ -1930,16 +1934,29 @@ test_starts(void)
 	const char *at;
 	size_t n;
 
-	ns = table_of("2 1 2 7 3 tmp 0  2 1 0 4 data 5 a b/c ", mem);
+	ns = table_of("2 1 2 0 3 tmp 0  4 1 7 4 data 5 a b/c ", mem);
 	CHECK(ns != NULL && ns->table.count == 2 && ns->holds == 0, "a table of two entries refused");
-	CHECK(ns->providers[0].kind == ERX_FILE_PROVIDER_TREE && ns->providers[0].entry.rights == ERX_FILE_RW &&
-	    ns->providers[0].entry.dev == 7, "the first entry's provider misread");
-	CHECK(ns->providers[1].kind == ERX_FILE_PROVIDER_OWNER && ns->providers[1].entry.rights == ERX_FILE_RO,
-	    "the second entry's provider misread");
+	CHECK(ns->providers[0].kind == ERX_FILE_PROVIDER_TMP && ns->providers[0].entry.rights == ERX_FILE_RW &&
+	    ns->providers[0].entry.dev == TMP_DEV, "the first entry's provider misread");
+	CHECK(ns->providers[1].kind == ERX_FILE_PROVIDER_GRANT && ns->providers[1].entry.rights == ERX_FILE_RO &&
+	    ns->providers[1].entry.dev == 7, "the second entry's provider misread");
 	CHECK(ns->table.entries[0].point.len == 3 && memcmp(ns->table.entries[0].point.text, "tmp", 3) == 0 &&
 	    ns->table.entries[0].root.len == 0, "the first entry's places misread");
 	CHECK(ns->table.entries[1].root.len == 5 && memcmp(ns->table.entries[1].root.text, "a b/c", 5) == 0,
 	    "a root with a space misread");
+	/* Each fixed tree's files have a dev of their own, which no owner's takes. */
+	ns = table_of("3 1 2 0 3 tmp 0  2 1 0 0  0  3 1 0 3 bin 0  ", mem);
+	CHECK(ns != NULL && ns->providers[0].entry.dev != ns->providers[1].entry.dev &&
+	    ns->providers[1].entry.dev != ns->providers[2].entry.dev &&
+	    ns->providers[0].entry.dev != ns->providers[2].entry.dev && ns->providers[2].entry.dev > UINT32_MAX,
+	    "the fixed trees' devs not one for each tree");
+	/* A program's whole table holds ERX_NS_WHOLE_MAX entries, and one more is refused whole. */
+	for (uint32_t count = ERX_NS_WHOLE_MAX; count <= ERX_NS_WHOLE_MAX + 1; count++) {
+		n = (size_t)snprintf(text, sizeof(text), "%u ", count);
+		for (uint32_t i = 0; i < count; i++)
+			n += (size_t)snprintf(text + n, sizeof(text) - n, "5 1 0 1 a 0  ");
+		CHECK((table_of(text, mem) != NULL) == (count == ERX_NS_WHOLE_MAX), "the whole table's bound misread");
+	}
 	CHECK(table_of("0 ", mem) != NULL, "the empty table refused");
 	for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++)
 		CHECK(table_of(refused[i], mem) == NULL, "a table of another form accepted");
@@ -2162,12 +2179,12 @@ stat_mode(world_t *wd, const char *path, bool follow, uint32_t number)
 }
 
 /*
- * A stat by path, gate first (docs/design-file-requests.md, "The handler's
- * places"): the core answers a path that lands wholly on its tree, and
- * every other one resend, never ENOENT for a name only the
- * handler's table places; links within /tmp are followed in the step, and a
- * link out of it goes elsewhere.  Each answer takes one step and hands
- * nothing to an owner.
+ * A stat by path, gate first (docs/design-file-requests.md, "One
+ * resolver"): the core answers a path that lands wholly on its tree, a
+ * name no entry of the whole table places ENOENT and an ended entry's EIO,
+ * and every other one resend; links within /tmp are followed in the step,
+ * and a link out of it goes elsewhere.  Each answer takes one step and
+ * hands nothing to an owner.
  */
 static void
 test_paths(void)
@@ -2182,8 +2199,7 @@ test_paths(void)
 
 	tmp_world(&wd);
 	/* /w is an entry of /tmp's tree narrowed to its name x, which is made a file. */
-	(void)snprintf(text, sizeof(text), "4 1 2 %llu 3 tmp 0  1 2 %llu 1 w 1 x 2 2 0 4 data 0  2 2 0 3 dev 0  ",
-	    (unsigned long long)TMP_DEV, (unsigned long long)TMP_DEV);
+	(void)snprintf(text, sizeof(text), "5 1 2 0 3 tmp 0  1 2 0 1 w 1 x 4 2 0 4 data 0  4 2 0 3 dev 0  6 1 0 4 gone 0  ");
 	CHECK((ns = table_of(text, mem)) != NULL, "the table refused");
 	CHECK(erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "the table not set");
 	(void)opened(&wd, 0, "f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
@@ -2209,17 +2225,23 @@ test_paths(void)
 	CHECK(stat_mode(&wd, "/tmp/l", true, ++n) == ERX_FILE_STATUS_RESEND, "a link out of /tmp answered");
 	CHECK(stat_mode(&wd, "/tmp/l", false, ++n) == S_IFLNK, "an lstat of a link out of /tmp not answered");
 	CHECK(stat_mode(&wd, "/dev/null", true, ++n) == ERX_FILE_STATUS_RESEND, "an owner's entry answered");
-	CHECK(stat_mode(&wd, "/bin/ls", true, ++n) == ERX_FILE_STATUS_RESEND,
-	    "a name no entry places answered: the handler's table may place it");
 	CHECK(stat_mode(&wd, "/", true, ++n) == ERX_FILE_STATUS_RESEND, "the empty root answered");
-	CHECK(stat_mode(&wd, "/tmp/../bin", true, ++n) == ERX_FILE_STATUS_RESEND, "a walk up out of /tmp answered");
-	CHECK(stat_mode(&wd, "/bin/../tmp/f", true, ++n) == ERX_FILE_STATUS_RESEND,
-	    "a path through a name no entry places answered");
-	CHECK(stat_mode(&wd, "/nope/x", true, ++n) == ERX_FILE_STATUS_RESEND, "a name below a name no entry places answered");
 	/* A retry replays the kept answer. */
 	ans = gate_stat(&wd, "/tmp/f", true, n);
 	CHECK(gate_status(&ans) == ERX_FILE_STATUS_RESEND &&
 	    !erx_file_next(wd.core, &taken), "a retry of an elsewhere answer not replayed");
+	/* The table is the program's whole table: a name none of its entries places is placed by none. */
+	CHECK(stat_mode(&wd, "/bin/ls", true, ++n) == ENOENT, "a name no entry places not ENOENT");
+	CHECK(stat_mode(&wd, "/tmp/../bin", true, ++n) == ENOENT, "a walk up out of /tmp to a name no entry places");
+	CHECK(stat_mode(&wd, "/bin/../tmp/f", true, ++n) == ENOENT, "a path through a name no entry places not ENOENT");
+	CHECK(stat_mode(&wd, "/nope/x", true, ++n) == ENOENT, "a name below a name no entry places not ENOENT");
+	CHECK(stat_mode(&wd, "/gone", true, ++n) == EIO && stat_mode(&wd, "/gone/x", true, ++n) == EIO,
+	    "an entry whose provider has ended not EIO");
+	/* A program narrowed to /tmp: /x is no name of its namespace. */
+	CHECK((ns = table_of("1 1 2 0 3 tmp 0  ", mem + sizeof(mem) / 2)) != NULL &&
+	    erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "the table narrowed to /tmp not set");
+	CHECK(stat_mode(&wd, "/x", true, ++n) == ENOENT && stat_mode(&wd, "/tmp/f", true, ++n) == S_IFREG,
+	    "a program narrowed to /tmp answered more than its /tmp");
 	tree_whole(&wd);
 	world_free(&wd);
 	printf("ok paths\n");
@@ -2386,9 +2408,9 @@ test_gateopen(void)
 	world_t wd;
 
 	tmp_world(&wd);
-	(void)snprintf(text, sizeof(text), "2 1 2 %llu 3 tmp 0  2 2 0 3 dev 0  ", (unsigned long long)TMP_DEV);
+	(void)snprintf(text, sizeof(text), "2 1 2 0 3 tmp 0  4 2 0 3 dev 0  ");
 	CHECK((ns = table_of(text, mem[0])) != NULL && erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "rw table");
-	(void)snprintf(text, sizeof(text), "2 1 1 %llu 3 tmp 0  2 2 0 3 dev 0  ", (unsigned long long)TMP_DEV);
+	(void)snprintf(text, sizeof(text), "2 1 1 0 3 tmp 0  4 2 0 3 dev 0  ");
 	CHECK((ns = table_of(text, mem[1])) != NULL && erx_file_ns_replace(wd.core, wd.label[1], ns).ok, "ro table");
 	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d"), 0755, ERX_FILE_RW, NOW, &a));
 	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("n"), (erx_tmp_bytes_t){ (const uint8_t *)"f2", 2 },
@@ -2484,8 +2506,8 @@ test_gateopen(void)
 	CHECK(gate_open(&wd, 0, "/tmp/l", rw, creat, true, ++n) == -ERX_FILE_STATUS_RESEND, "a link out of /tmp");
 	CHECK(gate_open(&wd, 0, "/newname", wo, creat, true, ++n) == -ERX_FILE_STATUS_RESEND,
 	    "a create in the empty root answered EROFS");
-	CHECK(gate_open(&wd, 0, "f", ro, 0, true, ++n) == -ERX_FILE_STATUS_RESEND,
-	    "a relative path from home, which no entry places, resolved");
+	CHECK(gate_open(&wd, 0, "f", ro, 0, true, ++n) == -ENOENT,
+	    "a relative path from home, which no entry places, not ENOENT");
 	CHECK(gate_open(&wd, 0, "/tmp/g/", wo, creat, true, ++n) == -ERX_FILE_STATUS_RESEND, "a create of a directory");
 	/* A handler's number, of generation 0, goes on to the handler. */
 	ans = gate_send(&wd, 1, ERX_FILE_OP_GETATTR, 5, 12);
@@ -2668,9 +2690,9 @@ test_dirs(void)
 
 	program_tmp_world(&wd);
 	/* Image 0 holds the tree at /tmp; image 1 holds the tree's d/sub there, a narrower table. */
-	(void)snprintf(text, sizeof(text), "2 1 2 %llu 3 tmp 0  2 2 0 3 dev 0  ", (unsigned long long)TMP_DEV);
+	(void)snprintf(text, sizeof(text), "2 1 2 0 3 tmp 0  4 2 0 3 dev 0  ");
 	CHECK((ns = table_of(text, mem[0])) != NULL && erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "image 0's table");
-	(void)snprintf(text, sizeof(text), "1 1 2 %llu 3 tmp 5 d/sub ", (unsigned long long)TMP_DEV);
+	(void)snprintf(text, sizeof(text), "1 1 2 0 3 tmp 5 d/sub ");
 	CHECK((ns = table_of(text, mem[1])) != NULL && erx_file_ns_replace(wd.core, wd.label[1], ns).ok, "image 1's table");
 	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d"), 0755, ERX_FILE_RW, NOW, &a));
 	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d/sub"), 0755, ERX_FILE_RW, NOW, &a));
@@ -2728,8 +2750,8 @@ test_dirs(void)
 	CHECK((got = stat_at(&wd, 1, (uint64_t)d1, "a", ++m)) == -ENOENT, "a share resolved over the opener's table: %lld",
 	    (long long)got);
 	CHECK(stat_at(&wd, 1, (uint64_t)d1, "only", ++m) > 0, "a share missed the receiver's table");
-	CHECK(stat_at(&wd, 1, (uint64_t)d1, "../../sub", ++m) == -ERX_FILE_STATUS_RESEND,
-	    ".. left the receiver's entries");
+	CHECK(stat_at(&wd, 1, (uint64_t)d1, "../../sub", ++m) == -ENOENT,
+	    ".. out of the receiver's entries to a name none places not ENOENT");
 	CHECK(d != d1 && stat_at(&wd, 1, (uint64_t)d, "only", ++m) == -EBADF, "image 1 used image 0's open");
 
 	/*
@@ -2783,8 +2805,7 @@ test_dirs(void)
 	CHECK(stat_at(&wd, 0, (uint64_t)f + 1, "x", ++n) == -EBADF, "a path from an open never made");
 
 	/* A directory with a mount point below it goes whole to the handler, whose listing shows the point. */
-	(void)snprintf(text, sizeof(text), "3 1 2 %llu 3 tmp 0  1 1 %llu 7 tmp/d/m 1 d 2 2 0 3 dev 0  ",
-	    (unsigned long long)TMP_DEV, (unsigned long long)TMP_DEV);
+	(void)snprintf(text, sizeof(text), "3 1 2 0 3 tmp 0  1 1 0 7 tmp/d/m 1 d 4 2 0 3 dev 0  ");
 	CHECK((ns = table_of(text, mem[2])) != NULL && erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "a mount below");
 	CHECK(gate_open(&wd, 0, "/tmp/d", ERX_FILE_ACCESS_READ, 0, true, ++n) == -ERX_FILE_STATUS_RESEND,
 	    "a directory with a mount point below it opened");
@@ -2828,7 +2849,7 @@ test_cwd(void)
 	world_t wd;
 
 	tmp_world(&wd);
-	(void)snprintf(text, sizeof(text), "2 1 2 %llu 3 tmp 0  2 2 0 3 dev 0  ", (unsigned long long)TMP_DEV);
+	(void)snprintf(text, sizeof(text), "2 1 2 0 3 tmp 0  4 2 0 3 dev 0  ");
 	CHECK((ns = table_of(text, mem)) != NULL && erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "the table");
 	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d"), 0755, ERX_FILE_RW, NOW, &a));
 	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d/e"), 0755, ERX_FILE_RW, NOW, &a));
@@ -2837,8 +2858,8 @@ test_cwd(void)
 	    ERX_FILE_RW, NOW, &a));
 	(void)opened(&wd, 0, "d/f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
 
-	CHECK(cwd_is(&wd, "home") && stat_mode(&wd, "f", true, ++n) == ERX_FILE_STATUS_RESEND,
-	    "a path from the start's home, which no entry places, answered");
+	CHECK(cwd_is(&wd, "home") && stat_mode(&wd, "f", true, ++n) == ENOENT,
+	    "a path from the start's home, which no entry places, not ENOENT");
 	CHECK(chdir_status(&wd, "/tmp/d", "/tmp/d", ++n) == 0 && cwd_is(&wd, "tmp/d"), "a chdir on /tmp not kept");
 	CHECK(stat_mode(&wd, "f", true, ++n) == S_IFREG, "a relative stat not from the working directory");
 	CHECK(gate_open(&wd, 0, "g", ERX_FILE_ACCESS_WRITE, ERX_FILE_OPEN_CREATE, true, ++n) > 0 &&
@@ -3014,9 +3035,7 @@ test_names(void)
 	world_t wd;
 
 	tmp_world(&wd);
-	(void)snprintf(text, sizeof(text), "5 1 2 %llu 3 tmp 0  1 2 %llu 1 w 3 sub 1 1 %llu 1 r 3 sub 1 3 %llu 1 e 3 sub 2 2 0 3 dev 0  ",
-	    (unsigned long long)TMP_DEV, (unsigned long long)TMP_DEV, (unsigned long long)TMP_DEV,
-	    (unsigned long long)TMP_DEV);
+	(void)snprintf(text, sizeof(text), "5 1 2 0 3 tmp 0  1 2 0 1 w 3 sub 1 1 0 1 r 3 sub 1 3 0 1 e 3 sub 4 2 0 3 dev 0  ");
 	CHECK((ns = table_of(text, mem)) != NULL && erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "the table");
 	CHECK(name_mkdir(&wd, 0, "/tmp/sub", ++n) == 0 && stat_mode(&wd, "/w", true, ++n) == S_IFDIR, "the mkdir");
 	CHECK(name_mkdir(&wd, 0, "/w/d/", ++n) == 0 && name_mkdir(&wd, 0, "/w/d", ++n) == EEXIST, "a mkdir of a name made");
@@ -3027,8 +3046,8 @@ test_names(void)
 	    "the symlink read back");
 	CHECK(name_two(&wd, 0, lnk, "/w/l", "/tmp/h", false, ++n) == 0 && stat_mode(&wd, "/tmp/h", false, ++n) == S_IFLNK,
 	    "a link of a symlink followed it");
-	/* Followed, as AT_SYMLINK_FOLLOW asks, l's ../x leaves /w past its root, for the handler. */
-	CHECK(name_two(&wd, 0, lnk, "/w/l", "/tmp/h2", true, ++n) == ERX_FILE_STATUS_RESEND,
+	/* Followed, as AT_SYMLINK_FOLLOW asks, l's ../x leaves /w past its root, to /x, which no entry places. */
+	CHECK(name_two(&wd, 0, lnk, "/w/l", "/tmp/h2", true, ++n) == ENOENT,
 	    "AT_SYMLINK_FOLLOW not followed");
 	CHECK(name_two(&wd, 0, lnk, "/w/f", "/w/l", false, ++n) == EEXIST && name_symlink(&wd, "/w/l", "y", ++n) == EEXIST &&
 	    stat_mode(&wd, "/tmp/x", false, ++n) == ENOENT, "a new name made through a dangling link");

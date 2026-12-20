@@ -2574,10 +2574,12 @@ carries gives each entry its provider's kind, a value of
 generates the C enumeration and the Erlang macros alike, so the kind
 has one name on both sides:
 
-* `core`, a tree of this core, whose actions the step performs:
-  `/tmp`, the provider `prim_file` names `core`, the release slice,
-  which it names `release`, and the session's commands at `/bin`
-  ([Fixed trees](#fixed-trees));
+* `tmp`, `release` and `bin`, the three trees of this core, whose
+  actions the step performs: `/tmp`, the provider `prim_file` names
+  `core`, the release slice, which it names `release`, and the
+  session's commands at `/bin` ([Fixed trees](#fixed-trees)). The
+  kind names the tree, so an entry needs no field of its own for it,
+  and a tree's files' `dev` follows from it;
 * `grant`, an owner's grant by its pid and number, whose records the
   core hands to the owner;
 * `row`, a row of the facet map by its key, the provider itself: a
@@ -2593,7 +2595,7 @@ has one name on both sides:
 
 `erx_program:provider_kind/1` is the one place an Erlang provider
 becomes a kind: one clause for each provider a program's whole table
-holds, `core`, `release` and `bin` as `core`, `{grant, _, _}` as
+holds, `core` as `tmp`, `release` as `release` and `bin` as `bin`, `{grant, _, _}` as
 `grant`, `{facet, _}`, `{facets, svc}` and an entry on an export tree
 as `row`, `ended` as `ended` and `handler` as `handler`, and none for
 anything else, so a provider `prim_file` gains fails the start with a
@@ -2776,7 +2778,9 @@ they do through a read-only entry.
   names a command or a release program, which the handler starts by
   its name ([The handler's places](#the-handlers-places)).
 
-A fixed tree's files have their own `dev`, one for each tree, and an
+A fixed tree's files have their own `dev`, one for each tree, which
+follows from the entry's kind, so the start's table carries none for
+it, and no owner's tree takes it, and an
 inode the tree gives: the release's from `erx_release_fs_inode`, and
 `/bin`'s from a name's position in its list, which is fixed for the
 session's life. An open of a fixed tree is a description of the core
@@ -3126,7 +3130,7 @@ these figures.
 | A description outlives the image that opened it (programs suite) | a program opens `/tmp/f` read-write, writes `abc`, spawns a child with that open as its standard output and execs a program that holds no descriptor of `/tmp/f`; the new image writes one byte to a pipe the child waits on, the child writes `xyz` and exits, the new image waits for it, and `/tmp/f` holds `abcxyz` | the old image's end lets go of every description its table names, whatever their shares: the child's write answers `EBADF` and `/tmp/f` holds `abc` |
 | A share is looked up in the starter's table (programs suite) | the spawn of the test above | the start looks a share up in the new image's table: the spawn fails with `EBADF` |
 | The ways never cross (programs suite) | a program holds a core open and a handler open whose numbers agree in their low 16 bits, and `fstat` of each answers its own file | `liberx` sends the handler's number through the gate: the core answers `EBADF` |
-| A provider crosses as its kind (Erlang, `erx_program`'s start text) | a whole table with an entry of each provider crosses `core` for `/tmp`, the release slice and `/bin`, `grant` for a grant, `row` for a facet, for `/svc` and for an export tree, `ended` for an ended entry and `handler` for the handler's two names; `{own, ...}` and an entry of any other shape fail the start with `function_clause` | a catch-all clause: the unknown shape crosses as `handler` |
+| A provider crosses as its kind (Erlang, `erx_program`'s start text) | a whole table with an entry of each provider crosses `tmp` for `/tmp`, `release` for the release slice, `bin` for `/bin`, `grant` for a grant, `row` for a facet, for `/svc` and for an export tree, `ended` for an ended entry and `handler` for the handler's two names; `{own, ...}` and an entry of any other shape fail the start with `function_clause` | a catch-all clause: the unknown shape crosses as `handler` |
 | A table's bound (host, the core with a program driver's controls) | `joined/3` over a narrowed table of 64 entries with grants at `/dev` and `/etc` and an entry at `/` makes 73 entries, and the start takes them; a table of 74, and one whose count is one more than its entries, are refused `EINVAL` with nothing made | the core's bound is `ERX_NS_MOUNTS_MAX`: the start of 73 is refused |
 | A fixed tree's key (programs suite) | a `PROT_EXEC` map of `/bin/NAME`, a release program, fills one object, since a spawn of it maps its image from the boot image and makes none ([design-programs.md](design-programs.md#what-a-program-can-start)); after it, a `PROT_EXEC` map of `/rel/bin/NAME`, the release slice bound at `/rel` on an `rx` entry, fills no object, and one of `/rel/bin/OTHER` fills one | a file of `/bin` keyed by `/bin`'s inode: the map of `/rel/bin/NAME` fills a second object |
 | `ns` shows the core's table (shell) | `ns` of a program shows a facet granted read-only under an entry that asked `rw` as `ro`, a lost facet as `ended`, and `/bin` and `/dev` as the join placed them | `ns` renders the handler's narrowed table: `/bin` is missing |

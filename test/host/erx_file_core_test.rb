@@ -152,12 +152,17 @@ class ErxFileCoreTest < Minitest::Test
       ["\tif (rights != ERX_FILE_RW)\n\t\treturn (EROFS);\n\tq.u.setattr.changes = *changes;",
        "\tif ((rights & 0) != 0)\n\t\treturn (EROFS);\n\tq.u.setattr.changes = *changes;", 'setattr', DESC],
     'a hard link to the wrong node' => ["\tq.u.make.target = target;\n", "\tq.u.make.target = target + 1;\n", 'links', DESC],
-    "a name no entry places answered ENOENT" =>
-      ['return (RESEND);	/* the handler', 'return (ENOENT);	/* the handler', 'paths', DESC],
+    'a name no entry places resent' =>
+      ["case ERX_RESOLVE_NOWHERE:\n\t\t\treturn (ENOENT);", "case ERX_RESOLVE_NOWHERE:\n\t\t\treturn (RESEND);", 'paths', DESC],
+    "an ended entry's records resent" =>
+      ["\t\t\treturn (EIO);\n\t\tif (ns->providers", "\t\t\treturn (RESEND);\n\t\tif (ns->providers", 'paths', DESC],
+    'a whole table past its bound read' => ['count > ERX_NS_WHOLE_MAX || ', '', 'starts'],
+    'a provider kind read by its low byte' => ['kind > UINT8_MAX || ', '', 'starts'],
+    "a fixed tree's dev taken from the text" => ['.dev = fixed ? ERX_FILE_TREE_DEV(kind) : dev', '.dev = dev', 'starts'],
     'a target the core judges whole by its own walk' =>
       ['erx_resolve_reached(&c->resolve, &reply)', 'reply.end == 0', 'paths', DESC],
     "an owner's entry walked on /tmp's tree" =>
-      ["kind != ERX_FILE_PROVIDER_TREE ||", "kind == 0 ||", 'paths', DESC],
+      ["kind != ERX_FILE_PROVIDER_TMP ||", "kind == 0 ||", 'paths', DESC],
     "a path from an open looked up in the opener's table" =>
       ['open_of(c, erx_file_caller_label(c, (uint32_t)(im - c->image)), w.open)', 'open_of(c, erx_file_caller_label(c, 0), w.open)', 'dirs', DESC],
     'a path from an open resolved from the working directory' =>

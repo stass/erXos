@@ -763,11 +763,18 @@ typedef struct erx_file_entry {
 
 /*
  * The core's half of a table's entry (docs/design-file-requests.md, "One
- * resolver"): what serves it, ERX_FILE_PROVIDER_TREE, a tree of this core,
- * whose actions the step performs, or ERX_FILE_PROVIDER_OWNER, an owner, to
- * which a record on it goes; and its rights, narrowed, and the dev its files
+ * resolver"): what serves it, a kind of abi/erx_abi.txt's
+ * file_provider_kind; and its rights, narrowed, and the dev its files
  * report, which an open's description takes as its authority.
  */
+/*
+ * The dev of a fixed tree's files, ERX_FILE_PROVIDER_TMP, _RELEASE or _BIN
+ * (docs/design-file-requests.md, "Fixed trees"): its kind's, one for each
+ * tree, above 2^32 so no owner's tree, whose number erx_file_remote takes
+ * from erlang:phash2/1, below 2^27, shares it.
+ */
+#define ERX_FILE_TREE_DEV(kind)	((UINT64_C(1) << 32) | (uint64_t)(kind))
+
 typedef struct erx_file_provider {
 	erx_file_provider_kind_t	kind;
 	erx_file_entry_t	entry;
@@ -777,8 +784,10 @@ typedef struct erx_file_provider {
  * A table and a start in the text the session's Erlang writes them in
  * (erx_program:start/1 and erx_program:replace_table/2): decimal words and
  * texts, each followed by one space, a text being its length in bytes, a
- * space and that many bytes.  A table is its count of entries and, for
- * each, its provider kind, rights, dev, mount point and root; a start is
+ * space and that many bytes.  A table is its count of entries, at most
+ * ERX_NS_WHOLE_MAX, and, for each, its provider kind, rights, dev, mount
+ * point and root, the dev 0 for a fixed tree, whose files' dev follows
+ * from its kind (ERX_FILE_TREE_DEV); a start is
  * its user, group and working directory, then its table.  Every place is
  * checked as the resolver trusts it: at most ERX_NS_NAMES_MAX plain names
  * joined by single '/', within ERX_PATH_MAX.

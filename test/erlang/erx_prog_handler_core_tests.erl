@@ -981,7 +981,7 @@ first_window_test_() ->
     [?_assertEqual([{first_window, none}], Asked),
      %% The window's /dev stands at /dev: the image's table is replaced with it
      %% ("One resolver"), and the open goes there.
-     ?_assertEqual([{table, ?TABLE ++ [Dev]}, {open, 7, <<"/dev/draw">>, 2, none, ?WINDOWED(?TABLE ++ [Dev]), []}],
+     ?_assertEqual([{table, ?TABLE ++ [Dev], own}, {open, 7, <<"/dev/draw">>, 2, none, ?WINDOWED(?TABLE ++ [Dev]), []}],
                    Opened),
      %% One window: a later open of /dev/draw meets the program's own tree.
      ?_assertEqual([{open, 8, <<"/dev/draw">>, 0, none, ?WINDOWED(?TABLE ++ [Dev]), []}],
@@ -1010,7 +1010,7 @@ first_window_test_() ->
      ?_assertEqual([{first_window, <<"hdmi">>}], Relayed(run(Named, [{holder, ok}, started]), <<"/dev/draw">>)),
      %% A facet the session mounts at /dev gives /dev/draw up to the window: the
      %% window's /dev takes its place, and a read-only one refuses the open.
-     ?_assertEqual([{table, ?TABLE ++ [Dev]}, {open, 7, <<"/dev/draw">>, 2, none, ?WINDOWED(?TABLE ++ [Dev]), []}],
+     ?_assertEqual([{table, ?TABLE ++ [Dev], own}, {open, 7, <<"/dev/draw">>, 2, none, ?WINDOWED(?TABLE ++ [Dev]), []}],
                    CatalogueOpened),
      ?_assertEqual([?ANSWER(8, {error, eacces})], Relayed(OnDev(DeviceDev#{rights := ro}), <<"/dev/draw">>)),
      %% Any other entry at /dev takes /dev/draw, whatever its rights, so the open
@@ -1092,7 +1092,12 @@ joined_test_() ->
                    Reached(<<"/etc/group">>, erx_prog_handler_core:joined([Tmp], shared, ?DEV(Handle)))),
      %% A domain with no export joins nothing.
      ?_assertEqual(?TABLE, erx_prog_handler_core:joined(?TABLE, shared, ?DEV(none))),
-     ?_assertEqual(?TABLE, erx_prog_handler_core:joined(?TABLE, own, ?DEV(none)))].
+     ?_assertEqual(?TABLE, erx_prog_handler_core:joined(?TABLE, own, ?DEV(none))),
+     %% The join adds at most ns_join_max entries, here with an entry at /, /dev and
+     %% /etc and both grants, so a narrowed table of ns_mounts_max entries still starts.
+     ?_assert(length(erx_prog_handler_core:joined(?TABLE ++ [DeviceDev, StartEtc], shared,
+                                                  #{dev => Handle, bin => Handle}))
+              - length(?TABLE ++ [DeviceDev, StartEtc]) =< ?ERX_NS_JOIN_MAX)].
 
 %% The session's rx grant stands at /bin, rooted at the export's bin, whatever the
 %% program's /dev, where the table reaches /bin from its root and has no entry at

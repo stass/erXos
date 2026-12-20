@@ -14,4 +14,5 @@ item(id: :prog_provider_kind_catch_all, title: "programs, erx_program:provider_k
   see(target: "docs/design-file-requests.md#one-resolver").
   see(target: "docs/design-file-requests.md#the-handlers-places").
   tag(name: :bug).
+  closed(as: :done, note: "abi/erx_abi.txt's file_provider_kind is tmp, release, bin, grant, row, ended and handler, and provider_kind/1 has one clause for each provider a program's whole table holds and no catch-all, {erofs, _} crossing as row until the narrowing puts it on the export (files/erofs_entry_on_export). Pinned by file_core_driver's starts mode and its seeded faults").
 }

@@ -309,8 +309,8 @@ file_main(void *arg)
  * never ends, so the table is never let go.
  */
 static const erx_ns_entry_t erlang_entries[] = { { .point = { "tmp", 3 }, .root = { "", 0 } } };
-static const erx_file_provider_t erlang_providers[] = { { .kind = ERX_FILE_PROVIDER_TREE,
-    .entry = { .rights = ERX_FILE_RW } } };
+static const erx_file_provider_t erlang_providers[] = { { .kind = ERX_FILE_PROVIDER_TMP,
+    .entry = { .rights = ERX_FILE_RW, .dev = ERX_FILE_TREE_DEV(ERX_FILE_PROVIDER_TMP) } } };
 static erx_file_ns_t erlang_ns = { .table = { erlang_entries, 1 }, .providers = erlang_providers };
 
 /* /tmp's tree, with the cap of the runtime's startup limits, as one step. */

@@ -599,7 +599,12 @@ names, `/bin`, the export's `/dev` and `/etc` names, and the handler's
 own trees, `/tmp`, the release slice that `find` and `grep` read, and
 the session's commands at `/bin`, both fixed trees read from the boot
 image's mapped pages; an owner's grant, by a record; a name no entry
-places, `ENOENT`. A facet, `/svc` and the export's trees stand in the
+places, `ENOENT`; and a place whose provider has gone, `EIO`. Each
+entry reaches the core with its provider's kind, one for each of the
+core's three trees, a grant, a row, a provider that has gone and the
+handler's names, so the kind alone tells the core which of its trees
+serves an entry, and each tree's files report a `st_dev` of their own
+that follows from it. A facet, `/svc` and the export's trees stand in the
 table by name, as rows of a map the session's Erlang replaces when its
 grants change, so a facet installed after a program starts reaches it
 at its next call. Only an open of the handler's two names is answered

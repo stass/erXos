@@ -383,7 +383,7 @@ act({first_window, Named}, H) ->
     {event, {first_window, first_window(Named)}, H};
 act({start, Fds}, #h{core = C, spec = Spec} = H) ->
     %% A spec of the wrong shape is the starter's, refused as einval.
-    Started = try erx_program:start(maps:merge(Spec#{fds => Fds}, erx_prog_handler_core:file_start(C)))
+    Started = try erx_program:start(maps:merge(Spec#{fds => Fds}, erx_prog_handler_core:file_start(C, export())))
               catch error:badarg -> {error, einval}
               end,
     case Started of
@@ -406,11 +406,13 @@ act({place, Slot, Bases}, #h{port = Port} = H) ->
 act({set_cwd, Slot, Place, Text}, #h{port = Port} = H) ->
     Answer = driver(Port, fun() -> erx_program:set_cwd(Port, Place) end, {error, ebadf}),
     {event, {cwd_set, Slot, Text, Answer}, H};
-%% A table the driver refuses leaves the image on its old one: the program's
-%% next resolution over it reaches no window's /dev, which the handler still
-%% serves through the open it relays.
-act({table, Table}, #h{port = Port} = H) ->
-    _ = driver(Port, fun() -> erx_program:replace_table(Port, Table) end, {error, einval}),
+%% The window's table joined with the session's export as it holds it now, the
+%% program's whole table from here on. A table the driver refuses leaves the image
+%% on its old one: the program's next resolution over it reaches no window's /dev,
+%% which the handler still serves through the open it relays.
+act({table, Table, Dev}, #h{port = Port} = H) ->
+    Whole = erx_prog_handler_core:joined(Table, Dev, export()),
+    _ = driver(Port, fun() -> erx_program:replace_table(Port, Whole) end, {error, einval}),
     H;
 act({hand_drop, Number}, H) ->
     ok = erx_pipe_nif:hand_drop(Number),
