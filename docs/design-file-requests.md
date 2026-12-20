@@ -2770,7 +2770,7 @@ they do through a read-only entry.
   file's hash, once. A release directory's description holds its place,
   as a `/tmp` directory's does, and its listing is the table's names
   below it with the mount points merged, as every listing of the core
-  is ([design-programs.md](design-programs.md#listing-a-directory)).
+  is ([design-programs.md](design-programs.md#descriptors-and-files)).
 * **The session's commands** stand at a program's `/bin`, joined there
   as [design-files.md](design-files.md#narrowing-for-a-program)
   states: one sorted list, which the session sets in its core once, as
