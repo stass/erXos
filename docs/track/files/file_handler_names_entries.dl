@@ -1,0 +1,24 @@
+item(id: :file_handler_names_entries, title: "files, the handler's two names as entries the step sees only for an open (decision 22), built on a branch, not landed", severity: :medium) {
+  body(text: """
+    Decision 22 of design-file-requests.md makes `/dev/tty` and `/dev/draw` entries of
+    the kind `handler` that the step sees only for an open, answered `elsewhere` with a
+    name; `liberx` then sends the `tty` open by name, or the request `window` and a gate
+    open of `/dev/draw`. Today the handler still detects a program's first open of
+    `/dev/draw` itself, and both names are `resend`.
+
+    Branch `whole-table-w8` holds the work (commits fd3e729a89 and 70a63a20c7,
+    reviewed, and b9791dd705), on master f7363f6c84; it needs a rebase. Its host tests
+    and the handler's tests pass, and the programs suite's `handler_tty` case passes.
+    Left: `handler_draw` fails with `{lost,{shutdown,{window,eio}}}` (the suite's
+    display exists, so the window's start fails after the open began instead of
+    refusing); the cases after it and the kiosk suite's front cell have not run; a
+    `rename` onto `/dev/tty` answers `EBUSY`, which the case pins, from code not yet
+    found; and a review MEDIUM: the check that a path ends at a handler's name is a
+    hand-kept list of resolver steps. Parked because untar and the pipeline do not
+    need it; the clauses that wait for package 5 are in file_core_whole_program_table.
+    """).
+  see(target: "docs/design-file-requests.md#the-handlers-places").
+  see(target: "docs/design-file-requests.md#decisions-taken").
+  see(target: "docs/plan.md#order-of-work-file-requests").
+  tag(name: :planned_feature).
+}
