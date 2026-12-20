@@ -14,16 +14,9 @@
  * JITMEM_MADE when the JIT object was made, JITMEM_OTHER for any other answer
  * to the JIT create and JITMEM_PLAIN when the plain page was not made; it
  * destroys what it made first.
- *
- * First it reads its session's package name from /app, which its table
- * inherits from the session's EROFS mount and the core hands to the handler
- * (docs/design-file-requests.md, "One resolver"), and ends JITMEM_APP when
- * it cannot: a start whose table holds such an entry must start and read it.
  */
 
-#include <fcntl.h>
 #include <stdint.h>
-#include <unistd.h>
 
 #include "erx/abi.h"
 #include "liberx/backend/api.h"
@@ -33,7 +26,6 @@
 #define JITMEM_MADE	1
 #define JITMEM_OTHER	2
 #define JITMEM_PLAIN	3
-#define JITMEM_APP	4
 
 int	main(void);
 
@@ -42,16 +34,8 @@ main(void)
 {
 	const uint64_t budget = erx_prog_self()->regs[ERX_PROGRAM_ARG_BUDGET];
 	uint64_t mem;
-	char name[64];
-	int fd, status;
+	int status;
 
-	if ((fd = open("/app/share/package", O_RDONLY)) < 0)
-		return (JITMEM_APP);
-	if (read(fd, name, sizeof(name)) <= 0) {
-		(void)close(fd);
-		return (JITMEM_APP);
-	}
-	(void)close(fd);
 	if (erx_mem_create(budget, ERX_PAGE_SIZE, 0, &mem) != ERX_OK)
 		return (JITMEM_PLAIN);
 	(void)erx_object_destroy(mem);
