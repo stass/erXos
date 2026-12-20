@@ -11,4 +11,5 @@ item(id: :file_core_dir_empty_root_stat, title: "files, a stat of the empty root
     """).
   see(target: "docs/design-file-requests.md#the-handlers-places").
   tag(name: :bug).
+  closed(as: :done, note: "not the core base: every path call that reached the empty root answered eio, a stat of `/` from cwd included, since prim_file gave its path calls no answer for the empty root (erx_run_at reached its ended clause). prim_file:erx_empty_root_info/0 answers it, the attributes a getattr of its open answers too; stat and access answer the read-only directory, chmod, truncate and utimens erofs or eisdir. Pinned by the_empty_root_answers_path_calls_test and dirio_tmp step 13").
 }

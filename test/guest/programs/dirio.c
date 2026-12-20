@@ -26,9 +26,11 @@
  * and sub and no mount point below it, it takes steps 1 to 3 and 9 without
  * m, step 11, a stat of "../../bin" from its open, the release's /bin,
  * which the core resends to its handler with the open as its base, a
- * directory (step 12), and step 10, an
+ * directory (step 12), step 13, a stat of "../.." from its open, the
+ * empty root, which the core resends too, a directory, and step 10, an
  * fchdir to it and a stat of b from there: the session's file core answers
- * every call but step 11's, so its handler takes one request.  It ends
+ * every call but those of steps 11 and 13, so its handler takes two
+ * requests.  It ends
  * with 0, or with the number of the first step that does not agree.
  */
 
@@ -159,6 +161,8 @@ main(int argc, char **argv)
 		return (11);
 	if (argc == 2 && !S_ISDIR(st.st_mode))
 		return (12);
+	if (argc == 2 && (fstatat(dirfd(dir), "../..", &st, 0) != 0 || !S_ISDIR(st.st_mode)))
+		return (13);
 	if (argc == 2)
 		return (fchdir(dirfd(dir)) == 0 && stat("b", &st) == 0 && S_ISREG(st.st_mode) ? 0 : 10);
 	(void)closedir(dir);

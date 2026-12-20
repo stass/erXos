@@ -46,7 +46,7 @@
 %% attributes of the file a walk found, for the resolve of a program's image
 %% (erx_prog_handler_core:resolve_image/3).
 -export([erx_table/0, erx_mounts/0, erx_tmp_limit/0, erx_open_at/5, erx_open_at/6, erx_dirents/1, erx_call_at/3,
-         erx_open_call/2, erx_walk/2, erx_walked_info/2]).
+         erx_open_call/2, erx_walk/2, erx_walked_info/2, erx_empty_root_info/0]).
 
 -export([read_link/1, read_link_all/1,
          read_link_info/1, read_link_info/2,
@@ -928,15 +928,17 @@ erx_rights(_Action) -> ro.
 %% {times, Atime, Mtime}, at Path: on a grant a
 %% setattr (erx_file_remote:set_attr/4). The release and an EROFS image take no write,
 %% so there, once the file is found, a size on a directory is eisdir, as kern_truncate
-%% answers before it asks for write access, and anything else erofs.
+%% answers before it asks for write access, and anything else erofs. The empty root,
+%% read-only too, answers as they do.
 erx_set_at(Path, Link, Change, Table, Cwd) ->
     Flags = erx_info_flags(erx_follow_links(Link)),
-    #{release := Info, image := ImageInfo} = erx_info_ops(erx_follow_links(Link)),
+    #{release := Info, image := ImageInfo, empty_root := RootInfo} = erx_info_ops(erx_follow_links(Link)),
     erx_at(Path, lookup, Flags,
            #{release => fun(Names) -> erx_unwritten(Info(Names), Change) end,
              remote => fun(Grant, Where) -> erx_file_remote:set_attr(Grant, Where, erx_mode(Flags), Change) end,
              core => fun(Where) -> erx_core_file:set_attr(Where, Change) end,
-             image => fun(Fs, Names) -> erx_unwritten(ImageInfo(Fs, Names), Change) end},
+             image => fun(Fs, Names) -> erx_unwritten(ImageInfo(Fs, Names), Change) end,
+             empty_root => erx_unwritten(RootInfo, Change)},
            Table, Cwd).
 
 erx_unwritten(#file_info{type = directory}, {size, _}) -> {error, eisdir};
@@ -1444,7 +1446,14 @@ erx_info_ops(FollowLinks) ->
     #{release => fun(Names) -> read_info_nif(Names, FollowLinks) end,
       remote => fun(Grant, Where) -> erx_file_remote:read_file_info(Grant, Where, FollowLinks =:= 1) end,
       core => fun erx_core_file:read_file_info/1,
-      image => fun erx_erofs:file_info/2}.
+      image => fun erx_erofs:file_info/2,
+      empty_root => erx_empty_root_info()}.
+
+%% erXos: the attributes of the empty root (erx_path:resolve/6), the read-only
+%% directories above a narrowed table's mount points that no provider holds: what a
+%% stat of one by path answers, and a getattr of its open (erx_file_description).
+erx_empty_root_info() ->
+    #file_info{type = directory, access = read, mode = 8#40555}.
 
 %% erXos: a link's own record takes the access of the file it leads to, as stock's
 %% access(2) follows links, or none when that is a link again or is not reached.

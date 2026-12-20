@@ -329,7 +329,7 @@ empty_root({seek, Offset, Whence}, {empty_root, Position} = File) ->
         Base + Offset > ?ERX_OFF_MAX -> {{error, eoverflow}, File};
         true -> {{ok, Base + Offset}, {empty_root, Base + Offset}}
     end;
-empty_root(getattr, File) -> {{ok, #file_info{type = directory, access = read, mode = 8#40555}}, File};
+empty_root(getattr, File) -> {{ok, prim_file:erx_empty_root_info()}, File};
 empty_root({read, _}, File) -> {{error, eisdir}, File};
 empty_root({pread, _, _}, File) -> {{error, eisdir}, File};
 empty_root({write, _}, File) -> {{error, ebadf}, File};

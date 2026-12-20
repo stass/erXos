@@ -1,0 +1,19 @@
+item(id: :file_empty_root_create_and_inode, title: "files, a create at the empty root answers eio, and its directories stat alike", severity: :medium) {
+  body(text: """
+    Two gaps of the empty root of a table with no `/` (erx_path:resolve/6) that path calls
+    still have. A create whose last name is a directory of the empty root, `mkdir("/data")`
+    in a table holding only `/data/x` or `mkdir(".")` from a working directory there,
+    answers `eio`: prim_file's `erx_call_at({mkdir, ...})`, `make_dir` and `make_symlink`
+    give `erx_run_at/3` no `empty_root` answer, so it reaches `erx_where`'s `ended`, where
+    design-files.md states `eexist`. The fix is by construction: `erx_run_at/3` answers
+    `{empty_root, _}` itself for every operation (a lookup the empty root's attributes,
+    `prim_file:erx_empty_root_info/0`; a create `eexist`), and the `ended` clause for it
+    goes. And every directory of the empty root stats with one record, no inode, device
+    or link count, so if a program's stat fills those with 0, `fts`'s cycle check may take
+    `/data` under `/` for a loop (unverified). Done when a create there answers `eexist`
+    with a test, and a stat of two empty-root directories answers distinct inodes or the
+    zero inode is shown harmless to `find /` and `du`.
+    """).
+  see(target: "docs/design-files.md").
+  tag(name: :bug).
+}

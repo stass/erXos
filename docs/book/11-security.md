@@ -605,7 +605,11 @@ directory descriptor the program inherits or is passed is no way
 around the table: a path from it resolves over the receiver's own
 table, not the table it was opened through, so handing a program a
 descriptor never widens what it reaches by path
-([design-file-requests.md](../design-file-requests.md)). Every
+([design-file-requests.md](../design-file-requests.md)). The price is
+that the descriptor holds the directory's path, not the directory: once
+the directory is renamed, a path from it follows the old name, a
+departure from POSIX the design weighs
+([POSIX: what is kept](../design-file-requests.md#posix-what-is-kept-and-what-is-weighed)). Every
 session also runs a file server of its own, its export
 (`erx_session_export`), with a fixed tree of `/bin`, `/dev` and
 `/etc`, as two file grants of its own domain: an `rx` grant for `/bin`

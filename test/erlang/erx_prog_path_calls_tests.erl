@@ -246,6 +246,22 @@ dot_dot_stops_at_the_programs_root_test() ->
                         ?assertEqual({error, enoent}, at({mkdir, <<"/data/../../secret/m">>, 8#755}, Bare))
                 end).
 
+%% A path call that names the empty root of a table with no / answers it as the
+%% read-only directory it is, as a getattr of its open does: a stat by "/" or by ".."
+%% past an entry's mount point is a directory, access(2) of it refuses only W_OK, and a
+%% chmod of it is erofs, never eio.
+the_empty_root_answers_path_calls_test() ->
+    with_tables(fun(T) ->
+                        Bare = tl(T),
+                        Up = fun(Call) -> ?PRIM:erx_call_at(Call, Bare, [<<"data">>, <<"d">>]) end,
+                        ?assertMatch({ok, #file_info{type = directory}}, at({stat, <<"/">>, follow}, Bare)),
+                        ?assertMatch({ok, #file_info{type = directory}}, Up({stat, <<"../..">>, follow})),
+                        ?assertMatch({ok, #file_info{type = directory}}, Up({stat, <<"../../">>, nofollow})),
+                        ?assertEqual(ok, Up({access, <<"../..">>, 4 bor 1, follow})),
+                        ?assertEqual({error, erofs}, Up({access, <<"../..">>, 2, follow})),
+                        ?assertEqual({error, erofs}, Up({chmod, <<"../..">>, 8#755, follow}))
+                end).
+
 %% chdir(2) as FreeBSD's kern_chdir answers it, over the program's table: a directory,
 %% named from / or from the working directory and through ".." held at the program's
 %% root, answers the place it reached as text, which getcwd then answers, a directory of
