@@ -119,6 +119,12 @@ module Erx
 #   (a file call, a seek, a chdir), by stdio's call trace, one for each channel request
 #   (liberx's erx_prog_channel_request), and fails above UNTAR_REQUESTS
 #   (docs/design-file-requests.md, "Counting tests").
+# * release_tree runs the release's toybox find over /bench/tree, which opens, lists and
+#   stats each of the release's directories there, and toybox grep -rq over it, which
+#   opens and reads each of its files, a file's first open checked as the session's file
+#   thread steps it; find ends with 0 and grep, matching nothing, with 1, and the shell
+#   counts 0 requests the handler takes of each, by untar's call trace
+#   (docs/design-file-requests.md, "Fixed trees" and "Counting tests").
 # * untar_size writes an archive whose member's size is UNTAR_SIZE to /tmp and runs the
 #   same tar on it, which exits with status 1, a bad header, rather than faulting.
 # * untar_sparse and untar_oldsparse run the same tar on an archive whose sparse map
@@ -149,8 +155,8 @@ module Erx
 #   back with telldir and seekdir, lists again after rewinddir, lists the empty root /,
 #   which holds tmp, and lists /bin, the release's, which holds dirio, each entry with an
 #   inode of its own that a stat of it gives; m lists with the inode a stat of it gives,
-#   not 0; a path from /tmp/dirio's open, a handler's open since m lies below it, opens
-#   a and stats sub through the handler; and it ends with 0.
+#   not 0; a path from /tmp/dirio's open, the core's like every directory's, opens a
+#   and stats sub; and it ends with 0.
 # * dirio_tmp runs dirio on /tmp/diriot alone, which holds a, b and sub and no mount
 #   point: it lists, seeks and rewinds it, opens a and stats sub from its open, fchdirs
 #   to it and stats b, and ends with 0; the session's file core answers every call but a
@@ -185,10 +191,10 @@ module Erx
     TOOLKIT_BOOT = ProductionImage.domain_boot('client')
     # The untar case's archive, BenchCorpus's shape made small: UNTAR_DIRS directories of
     # UNTAR_FILES files, so UNTAR_DIRS * (UNTAR_FILES + 1) members. UNTAR_REQUESTS is the
-    # most requests of any kind the extraction may take of the handler: 23.3 a member.
+    # most requests of any kind the extraction may take of the handler: 3 a member.
     UNTAR_DIRS = 3
     UNTAR_FILES = 4
-    UNTAR_REQUESTS = 349
+    UNTAR_REQUESTS = 45
     # The untar_size case's size field: base-256 (the first byte's high bit set), 2^64 - 512,
     # past LLONG_MAX, so -512 where tar keeps a size. A tar that took it would skip back
     # 512 bytes from the archive's first header, before its block buffer, and fault on the
@@ -756,6 +762,36 @@ Case.new(name: 'untar', seconds: 120, answer: "{untar,{exited,0},#{UNTAR_DIRS * 
      Same = lists:all(fun(F) -> {ok, B} = file:read_file("/tmp/untar/" ++ F), {ok, B} =:= file:read_file("/bench/tree/" ++ F) end, Files),
      ok = file:del_dir_r("/tmp/untar"),
      {untar, Status, length(Files), Same, case Requests =< #{UNTAR_REQUESTS} of true -> within; false -> {over, Requests} end}
+   end)().
+ERLANG
+Case.new(name: 'release_tree', seconds: 120, answer: '{release_tree,{exited,0},0,{exited,1},0}',
+         expression: line(<<~ERLANG)),
+  (fun() ->
+     {module, _} = code:ensure_loaded(erx_prog_handler_core),
+     Count = fun Count(N) ->
+                 receive
+                   {trace, _, call, {_, _, [_, {erx_prog, _, _, _}]}} -> Count(N + 1);
+                   {trace, _, call, _} -> Count(N)
+                 after 0 -> N
+                 end
+             end,
+     Run = fun(Argv) ->
+               1 = erlang:trace_pattern({erx_prog_handler_core, from_program, 2}, true, [local]),
+               _ = erlang:trace(all, true, [call]),
+               Status = try
+                          {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec(BenchParts::TOYBOX, argv: 'Argv')}),
+                          receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end
+                        after
+                          _ = erlang:trace(all, false, [call]),
+                          _ = erlang:trace_pattern({erx_prog_handler_core, from_program, 2}, false, [local])
+                        end,
+               Delivered = erlang:trace_delivered(all),
+               receive {trace_delivered, all, Delivered} -> ok after #{WAIT_MS} -> ok end,
+               {Status, Count(0)}
+           end,
+     {FindStatus, FindRequests} = Run([<<"toybox">>, <<"find">>, <<"/bench/tree">>, <<"-name">>, <<"none">>]),
+     {GrepStatus, GrepRequests} = Run([<<"toybox">>, <<"grep">>, <<"-rq">>, <<"none of the corpus">>, <<"/bench/tree">>]),
+     {release_tree, FindStatus, FindRequests, GrepStatus, GrepRequests}
    end)().
 ERLANG
 Case.new(name: 'untar_size', seconds: 60, answer: '{untar_size,{exited,1}}',

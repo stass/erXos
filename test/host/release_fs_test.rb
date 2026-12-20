@@ -111,6 +111,21 @@ class ReleaseFsTest < Minitest::Test
     refute_equal NODES.size, inodes(driver).uniq.size, 'an inode without its depth went unnoticed'
   end
 
+# Every reader takes a release entry's mode from erx_release_fs_attr, its one source
+# (design-runtime.md, Files): a file 0444, a program 0555, every directory 0555, the
+# top and an empty one included, and a file's size its own.
+def test_attributes_are_the_tables
+  want = ['40555 0', '100444 2', '100555 2', '40555 0', '40555 0']
+  assert_equal want, modes(@driver)
+  {
+    'a file that runs' => ['(file->program ? 0555 : 0444)', '(file->program ? 0555 : 0555)'],
+    'a directory that is written' => ['S_IFDIR | 0555', 'S_IFDIR | 0755'],
+    "a size not the file's" => ['.size = file->size', '.size = 0']
+  }.each do |fault, (from, to)|
+    refute_equal want, modes(build_mutant(from, to, name: fault.tr(" '", '__'))), "#{fault} went unnoticed"
+  end
+end
+
   # The table is read in one pass: N + 1 reads of the source for N entries, the last
   # the ERX_ERANGE that ends it, whatever the paths' lengths (design-runtime.md, Files).
   def test_the_table_reads_each_entry_once
@@ -177,7 +192,7 @@ class ReleaseFsTest < Minitest::Test
       'a decoder that takes ..' => ["(length == 2 && name[0] == '.' && name[1] == '.') ||", ''],
       'a decoder that takes a slash' => ["name[index] == '/'", 'false'],
       'a walk that passes a file' => ['if (kind != ERX_RELEASE_FS_DIRECTORY) {', 'if (kind == ERX_RELEASE_FS_MISSING) {'],
-      'an empty directory answered as a file' => ["if (fs->files[found].directory)\n\t\t\treturn (ERX_RELEASE_FS_DIRECTORY);", ''],
+      'an empty directory answered as a file' => ['return (fs->files[found].directory ? ERX_RELEASE_FS_DIRECTORY :', 'return (false ? ERX_RELEASE_FS_DIRECTORY :'],
       'a name below an empty directory answered as below a file' => ["&&\n\t\t    !fs->files[found].directory)", ')']
     }
     mutants.each do |label, (from, to)|
@@ -266,7 +281,7 @@ class ReleaseFsTest < Minitest::Test
 
   def table_driver = @table_driver ||= build_driver(File.join(@root, CORE), name: 'table', fixture: TABLE_FIXTURE)
 
-  def table_answer(entries:, reads:) = "status 0 reads #{reads} count #{entries} live 2 table ok programs ok"
+  def table_answer(entries:, reads:) = "status 0 reads #{reads} count #{entries} live 3 table ok programs ok"
 
   def table_line(driver, entries, length, refused: -1, failed_grow: -1)
     record = @runner.run([driver, entries, length, refused, failed_grow].map(&:to_s), name: 'release-table', deadline: 60)
@@ -353,6 +368,16 @@ class ReleaseFsTest < Minitest::Test
   end
 
   # The inode the driver answers for each of NODES.
+# The mode and size `M` answers for the top, a file, a program, a directory its paths
+# imply and an empty directory of a small table.
+def modes(driver)
+  input = File.join(@directory, 'modes')
+  queries = [[], ['66'], ['70'], ['64'], ['65']].flat_map { |names| ['R', *names.map { |n| "A #{n}" }, 'M'] }
+  File.write(input, "#{['F 642f78', 'D 65', 'F 66', 'P 70', *queries].join("\n")}\n")
+  record = @runner.run([driver, input], name: 'release-fs-modes', deadline: 60)
+  File.readlines(record.fetch('log'), chomp: true).reject { |line| line == '1' }
+end
+
   def inodes(driver)
     commands = ENTRIES.map { |entry| "#{DIRECTORIES.include?(entry) ? 'D' : 'F'} #{hex(entry)}" } +
                NODES.flat_map { |node| ['R', *node.split('/').map { |name| "A #{hex(name)}" }, 'I'] }

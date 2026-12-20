@@ -24,7 +24,7 @@ class ErxFileClientTest < Minitest::Test
   CLIENT = File.join(ROOT, 'liberx/erx_file_client.c')
   CORE = File.join(ROOT, 'liberx/erx_file_core.c')
   SOURCES = [CORE, *%w[erx_file_serve.c erx_file_lane.c erx_file_record.c erx_utf8.c erx_file_reserve.c erx_avl.c
-                       erx_file_desc.c erx_resolve.c erx_tmp_tree.c].map { |f| File.join(ROOT, 'liberx', f) },
+                       erx_file_desc.c erx_resolve.c erx_tmp_tree.c release_fs.c].map { |f| File.join(ROOT, 'liberx', f) },
              File.join(GEN, 'liberx/generated/file_record.c'), File.join(ROOT, 'test/fixtures/file_client_driver.c')].freeze
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-O1', '-g',

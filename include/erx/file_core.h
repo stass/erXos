@@ -399,7 +399,11 @@ typedef struct erx_file_message {
  * ring, bit i for server i, set by the one exit for each server whose lane
  * the step wrote; lack, nonzero when the step answered
  * short, the pages the core's reserve lacks, the step having changed nothing
- * (erx_file_give, then the same step again); and spare, the core's pages
+ * (erx_file_give, then the same step again); check, nonzero when the step
+ * answered short for want of a release file's check, the file's index plus
+ * one, the step having changed nothing (the runtime checks the file and sets
+ * its flag, erx_release_fs_check_passed, then runs the same step again, or
+ * answers EIO for a file the check refuses); and spare, the core's pages
  * past its keep, zeroed, for the caller to give back to the domain; and let_go,
  * a namespace table whose last hold the step let go, for the caller to free,
  * NULL for none (a step lets go of at most one).  A word
@@ -411,6 +415,7 @@ typedef struct erx_file_effects {
 	uint64_t		ring;
 	uint64_t		bells;
 	uint32_t		lack;
+	uint32_t		check;
 	erx_file_spare_t	spare;
 	erx_file_ns_t		*let_go;
 } erx_file_effects_t;
@@ -479,6 +484,18 @@ size_t	erx_file_core_size(const erx_file_shape_t *);
  * leaves no generation.
  */
 erx_file_core_t	*erx_file_core_init(void *mem, const erx_file_shape_t *);
+
+/*
+ * Gives a core laid out by erx_file_core_init the runtime's release: fs, its
+ * table, and base, the release's first byte as mapped, which a read copies
+ * from (docs/design-file-requests.md, "Fixed trees").  Called once, before
+ * any step; a core that has none answers resend for every path through a
+ * release entry.  A release file's bytes reach no program before its flag in
+ * fs is set: a step that meets a file whose flag is clear answers short
+ * with the effects' check.
+ */
+struct erx_release_fs;
+void	erx_file_core_release(erx_file_core_t *, const struct erx_release_fs *fs, const uint8_t *base);
 
 /*
  * Gives an image an entry with its data area, area->nslots 1 to

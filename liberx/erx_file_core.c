@@ -390,9 +390,11 @@ table_read(text_cursor_t *t, void *mem, size_t mem_len)
 		const uint64_t kind = word(t), rights = word(t), dev = word(t);
 		const bool fixed = kind == ERX_FILE_PROVIDER_TMP || kind == ERX_FILE_PROVIDER_RELEASE ||
 		    kind == ERX_FILE_PROVIDER_BIN;
+		/* The release's trees never change, so no entry of them takes a write: every change through one is EROFS by its rights. */
+		const bool unchanging = kind == ERX_FILE_PROVIDER_RELEASE || kind == ERX_FILE_PROVIDER_BIN;
 
 		if (kind > UINT8_MAX || erx_file_provider_kind_name((uint8_t)kind) == NULL || rights < ERX_FILE_RO ||
-		    rights > ERX_FILE_RX || (fixed && dev != 0))
+		    rights > ERX_FILE_RX || (fixed && dev != 0) || (unchanging && rights == ERX_FILE_RW))
 			t->ok = false;
 		providers[i] = (erx_file_provider_t){ .kind = (erx_file_provider_kind_t)kind,
 		    .entry = { .rights = (erx_file_rights_t)rights, .dev = fixed ? ERX_FILE_TREE_DEV(kind) : dev } };
@@ -668,7 +670,9 @@ cancel_valid(const void *msg, size_t msg_len)
  * again finds its slot kept or waiting whatever its data slot holds now,
  * which the reply's bytes may have overwritten.  Only a record that runs,
  * and a cancel, is decoded.  It returns the pages /tmp's tree lacks for a
- * record it answers, with nothing changed and the slot as it was, else 0.
+ * record it answers, with nothing changed and the slot as it was, else 0;
+ * a record that meets a release file not yet checked likewise changes
+ * nothing, the file left in c->check.
  */
 static uint32_t
 step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, int64_t now, erx_file_answer_t *a)
@@ -722,7 +726,7 @@ step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, int64_
 		else if (erx_file_desc_answer(c, image, &r, im->area.slots + (size_t)w.slot * ERX_PROG_DATA_SLOT_BYTES, now, a,
 		    &lack))
 			keep(im, w.slot, w.sequence, a);
-		else if (lack == 0)
+		else if (lack == 0 && c->check == 0)
 			run(c, image, w.slot, w.sequence, &r, a);
 		return (lack);
 	default:
@@ -735,9 +739,11 @@ erx_file_effects_t
 erx_file_step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, int64_t now, erx_file_answer_t *a)
 {
 	const uint32_t lack = step(c, label, msg, msg_len, now, a);
+	const uint32_t check = c->check;
 
-	/* A short step changed nothing, and its runtime steps the record again once it has given the pages. */
-	return (erx_file_leave(c, (done_t){ .ok = lack == 0, .lack = lack }));
+	c->check = 0;
+	/* A short step changed nothing, and its runtime steps the record again once it has given the pages or checked the file. */
+	return (erx_file_leave(c, (done_t){ .ok = lack == 0 && check == 0, .lack = lack, .check = check }));
 }
 
 /*

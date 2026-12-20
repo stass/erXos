@@ -3392,7 +3392,11 @@ of the table: it, and a table that cannot be allocated, end the start with a
 diagnostic. The first open of each file passes
 `erx_release_check(index, &reason)`, which runs `erx_pack_file_check` over it; a
 flag per file beside the table, guarding no data, spares later opens the hash,
-and two opens that race hash twice.
+and two opens that race hash twice. The flags have two readers: `prim_file`'s
+NIF, for the runtime's Erlang, and the session's file core, for its programs'
+opens through the gate ([Fixed trees](design-file-requests.md#fixed-trees)),
+which set the same flag, so a file is hashed at most once in a runtime
+whichever opens it first.
 
 Two seams keep the rest of the system out of this. New kinds of file are new
 rows of the namespace, and every path already passes `erx_path`: a

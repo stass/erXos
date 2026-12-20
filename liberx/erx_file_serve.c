@@ -445,7 +445,7 @@ erx_file_caller_end(erx_file_core_t *c, uint32_t index)
 erx_file_effects_t
 erx_file_leave(erx_file_core_t *c, done_t done)
 {
-	erx_file_effects_t fx = { .ok = done.ok, .ring = done.ring, .bells = c->bells, .lack = done.lack,
+	erx_file_effects_t fx = { .ok = done.ok, .ring = done.ring, .bells = c->bells, .lack = done.lack, .check = done.check,
 	    .spare = erx_file_reserve_spare(&c->reserve), .let_go = done.let_go };
 
 	c->bells = 0;

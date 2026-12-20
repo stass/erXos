@@ -68,6 +68,30 @@ erx_runtime_release(void)
     return &release_fs;
 }
 
+/*
+ * Checks file, an index of the runtime's table, before any of its bytes reach a reader:
+ * the first open of each in the runtime hashes it (erx_release_check), so a changed byte
+ * of the immutable archive never reaches a read, and sets its flag, which prim_file's
+ * NIF and the session's file core both read (docs/design-runtime.md, Files). 0, or EIO
+ * for a refused file, which is hashed again at its next open. The file's path is the
+ * archive's text, and stays out of the diagnostic.
+ */
+int
+erx_runtime_release_check(uint32_t file)
+{
+    const char *reason = "file";
+
+    if (erx_release_fs_checked(&release_fs, file))
+        return 0;
+    /* The table's index is in the run, so the call never answers ERX_ERANGE. */
+    if (erx_release_check(file, &reason) != 0) {
+        fprintf(stderr, "erx: release file %lu refused by check %s\n", (unsigned long)file, reason);
+        return EIO;
+    }
+    erx_release_fs_check_passed(&release_fs, file);
+    return 0;
+}
+
 /* The system connection's peer node name, in the page, and its length: 0 in the system domain. */
 const char *
 erx_runtime_system_node(size_t *length)

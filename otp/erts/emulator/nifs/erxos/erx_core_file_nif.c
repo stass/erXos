@@ -134,6 +134,7 @@ core_step(erx_file_core_t *c, void *arg)
 static int
 run(core_call_t *k)
 {
+	/* The session's Erlang opens no release file through the core, so no step of its waits on a check. */
 	if (erx_file_thread_core_step(core_step, k) != ERX_OK)
 		return (ENOMEM);
 	return (k->answer.error);

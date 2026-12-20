@@ -36,6 +36,7 @@
 #include <unistd.h>
 
 #include <erx/file_core.h>
+#include <erx/release_fs.h>
 #include <erx/resolve.h>
 #include <erx/tmp_tree.h>
 
@@ -2163,6 +2164,34 @@ gate_stat(world_t *wd, const char *path, bool follow, uint32_t number)
 	return (answer);
 }
 
+/*
+ * The release of test_release: a table built from these entries as a
+ * runtime's start builds it (erx_release_fs_build), the bytes it maps, and
+ * the checks gate_head played the runtime for.
+ */
+static const struct { const char *path; uint8_t kind; uint64_t size, offset; } release_entries[] = {
+	{ "bench/tree/f", ERX_ENTRY_FILE, 10, 0 },
+	{ "bench/tree/p", ERX_ENTRY_PROGRAM, 3, 10 },
+	{ "e", ERX_ENTRY_DIRECTORY, 0, 0 },
+	{ "etc/motd", ERX_ENTRY_FILE, 2, 13 },
+};
+static const uint8_t release_bytes[] = "0123456789abcHI";
+/* The position a listing's mount entries follow, 2^62 (docs/design-programs.md, "Listing a directory"). */
+#define	MOUNT_BASE	(UINT64_C(1) << 62)
+static erx_release_fs_t release;
+static unsigned int releases_checked;
+
+static int
+release_entry(uint64_t index, erx_release_entry_t *e)
+{
+	if (index >= sizeof(release_entries) / sizeof(release_entries[0]))
+		return (ERX_ERANGE);
+	*e = (erx_release_entry_t){ .size = release_entries[index].size, .offset = release_entries[index].offset,
+	    .kind = release_entries[index].kind, .path_length = strlen(release_entries[index].path) };
+	memcpy(e->path, release_entries[index].path, e->path_length);
+	return (0);
+}
+
 /* The mode a stat through the gate answered, or its status when it answered none. */
 static int64_t
 stat_mode(world_t *wd, const char *path, bool follow, uint32_t number)
@@ -2256,14 +2285,20 @@ gate_head(world_t *wd, int image, const void *head, size_t len, uint32_t number)
 	uint8_t msg[sizeof(erx_file_call_word_t) + ERX_FILE_HEAD_MAX] = { 0 };
 	const erx_file_call_word_t w = { .sequence = number, .slot = 0 };
 	erx_file_answer_t answer;
+	erx_file_effects_t fx;
 	uint32_t lack;
 
 	memcpy(msg, &w, sizeof(w));
 	memcpy(msg + sizeof(w), head, len);
-	/* A short step changed nothing; it runs again once given the pages it lacked. */
-	do
-		(void)acted(wd, erx_file_step(wd->core, wd->label[image], msg, sizeof(w) + len, NOW, &answer), &lack);
-	while (lack > 0);
+	/* A short step changed nothing; it runs again once given the pages it lacked or the file checked. */
+	do {
+		fx = erx_file_step(wd->core, wd->label[image], msg, sizeof(w) + len, NOW, &answer);
+		(void)acted(wd, fx, &lack);
+		if (fx.check != 0) {
+			releases_checked++;
+			erx_release_fs_check_passed(&release, fx.check - 1);
+		}
+	} while (lack > 0 || fx.check != 0);
 	CHECK(!erx_file_next(wd->core, &taken), "a record of image %d handed to an owner", image);
 	return (answer);
 }
@@ -2629,12 +2664,14 @@ fchdir_to(world_t *wd, uint64_t at, const char *want, uint32_t number)
 }
 
 /*
- * A readdir of open from the description's own offset, at most count bytes:
- * the names it listed, joined by ' ' in names, and their count; or minus
+ * A readdir of open from offset, ERX_FILE_IO_OFFSET_HERE for the
+ * description's own, at most count bytes: the names it listed, joined by
+ * ' ' in names, their count, and the last one's inode in *ino; or minus
  * the status.
  */
 static int64_t
-readdir_of(world_t *wd, int image, uint64_t open, uint32_t count, char *names, size_t size, uint32_t number)
+readdir_from(world_t *wd, int image, uint64_t open, uint64_t offset, uint32_t count, char *names, size_t size,
+    uint64_t *ino, uint32_t number)
 {
 	erx_file_readdir_head_t h;
 	erx_file_readdir_reply_t r;
@@ -2647,7 +2684,7 @@ readdir_of(world_t *wd, int image, uint64_t open, uint32_t count, char *names, s
 	h.op = ERX_FILE_OP_READDIR;
 	h.version = ERX_FILE_RECORD_VERSION;
 	h.open = open;
-	h.offset = ERX_FILE_IO_OFFSET_HERE;
+	h.offset = offset;
 	h.count = count;
 	ans = gate_head(wd, image, &h, sizeof(h), number);
 	if (gate_status(&ans) != 0)
@@ -2661,10 +2698,22 @@ readdir_of(world_t *wd, int image, uint64_t open, uint32_t count, char *names, s
 		CHECK(at + ERX_P9_DIRENT_FIXED + len <= r.entries && out + len + 2 <= size, "an entry past the listing");
 		out += (size_t)snprintf(names + out, size - out, "%s%.*s", out > 0 ? " " : "", (int)len,
 		    (const char *)e + at + ERX_P9_DIRENT_FIXED);
+		*ino = 0;
+		for (size_t i = 0; i < 8; i++)
+			*ino |= (uint64_t)e[at + 5 + i] << (8 * i);
 		at += ERX_P9_DIRENT_FIXED + len;
 		listed++;
 	}
 	return (listed);
+}
+
+/* A readdir of open from the description's own offset, as readdir_from lists. */
+static int64_t
+readdir_of(world_t *wd, int image, uint64_t open, uint32_t count, char *names, size_t size, uint32_t number)
+{
+	uint64_t ino;
+
+	return (readdir_from(wd, image, open, ERX_FILE_IO_OFFSET_HERE, count, names, size, &ino, number));
 }
 
 static bool	cwd_is(world_t *, const char *);
@@ -2688,6 +2737,7 @@ test_dirs(void)
 	erx_file_ns_t *ns;
 	uint32_t n = 0, m = 0;	/* image 0's record numbers, and image 1's */
 	int64_t d, d1, sub, f, ino, got;
+	uint64_t mount_ino;
 	world_t wd;
 
 	program_tmp_world(&wd);
@@ -2806,11 +2856,22 @@ test_dirs(void)
 	CHECK(stat_at(&wd, 0, (uint64_t)f, "x", ++n) == -ENOTDIR, "a path from a file's open");
 	CHECK(stat_at(&wd, 0, (uint64_t)f + 1, "x", ++n) == -EBADF, "a path from an open never made");
 
-	/* A directory with a mount point below it goes whole to the handler, whose listing shows the point. */
+	/*
+	 * A directory with a mount point below it is the core's too: its listing
+	 * shows the tree's names, less the one the mount point hides, then the
+	 * mount point, a directory whose inode is its tree's root, once.
+	 */
 	(void)snprintf(text, sizeof(text), "3 1 2 0 3 tmp 0  1 1 0 7 tmp/d/m 1 d 4 2 0 3 dev 0  ");
+	made(&wd, "d/m");
 	CHECK((ns = table_of(text, mem[2])) != NULL && erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "a mount below");
-	CHECK(gate_open(&wd, 0, "/tmp/d", ERX_FILE_ACCESS_READ, 0, true, ++n) == -ERX_FILE_STATUS_RESEND,
+	CHECK((f = gate_open(&wd, 0, "/tmp/d", ERX_FILE_ACCESS_READ, 0, true, ++n)) > 0,
 	    "a directory with a mount point below it opened");
+	CHECK(readdir_of(&wd, 0, (uint64_t)f, 4096, listed, sizeof(listed), ++n) > 0, "the merged listing");
+	CHECK(strstr(listed, " m ") == NULL && strcmp(listed + strlen(listed) - 2, " m") == 0,
+	    "the mount point listed last and once: %s", listed);
+	CHECK(readdir_of(&wd, 0, (uint64_t)f, 4096, listed, sizeof(listed), ++n) == 0, "a listing past its mount points");
+	CHECK(readdir_from(&wd, 0, (uint64_t)f, MOUNT_BASE, 4096, listed, sizeof(listed), &mount_ino, ++n) == 1 &&
+	    strcmp(listed, "m") == 0, "the mount entry alone: %s", listed);
 	CHECK(gate_open(&wd, 0, "/tmp/d/sub", ERX_FILE_ACCESS_READ, 0, true, ++n) > 0, "a directory beside a mount point");
 	world_free(&wd);
 	printf("ok dirs\n");
@@ -3299,6 +3360,173 @@ test_setattr(void)
 	printf("ok setattr\n");
 }
 
+/* A stat of path through the gate on the release: its whole mode, or its status, and *size the size it answered. */
+static int64_t
+release_stat(world_t *wd, const char *path, uint64_t *size, uint32_t number)
+{
+	const erx_file_answer_t ans = gate_stat(wd, path, true, number);
+	erx_file_getattr_reply_t r;
+
+	if (gate_status(&ans) != 0)
+		return (gate_status(&ans));
+	memcpy(&r, ans.head, sizeof(r));
+	CHECK(r.dev == ERX_FILE_TREE_DEV(ERX_FILE_PROVIDER_RELEASE), "the stat of %s not on the release's dev", path);
+	*size = r.attr.size;
+	return (r.attr.mode);
+}
+
+/*
+ * The release slice in the core (docs/design-file-requests.md, "Fixed
+ * trees"): a stat, an open, a read, an lseek, an fstat and a close of a
+ * release file, and a directory's open with the *at calls from it, the
+ * chain toybox's xabspath makes from "/", each answered in one step that
+ * hands nothing to an owner, the modes the table's own
+ * (erx_release_fs_attr).  A file's first open in the runtime answers short
+ * for its check with nothing changed, and only after it does a byte reach
+ * the program; a refused check leaves the flag clear.  Every change
+ * through the release answers EROFS, and the entries the core does not
+ * serve resend; a directory lists its names, then the mount points of the
+ * caller's table below it, from any offset within bounds.
+ */
+static void
+test_release(void)
+{
+	static const erx_release_fs_source_t source = { .entry = release_entry, .resize = realloc, .dispose = free };
+	static _Alignas(8) char mem[1 << 12];
+	uint8_t msg[sizeof(erx_file_call_word_t) + ERX_FILE_HEAD_MAX] = { 0 };
+	erx_file_answer_t ans;
+	erx_file_effects_t fx;
+	erx_file_open_head_t h;
+	erx_file_ns_t *ns;
+	uint32_t n = 0, held;
+	uint64_t size = 0;
+	static _Alignas(8) char mem2[1 << 12];
+	int64_t f, root, tmp, bench, got;
+	uint64_t ino;
+	char names[64];
+	world_t wd;
+
+	CHECK(erx_release_fs_build(&release, &source) == 0, "the release table not built");
+	tmp_world(&wd);
+	erx_file_core_release(wd.core, &release, release_bytes);
+	/* The release at "/", read-only, /tmp's tree at /tmp and a row at /app, which the core does not serve. */
+	CHECK((ns = table_of("3 2 1 0 0  0  1 2 0 3 tmp 0  5 1 7 3 app 0  ", mem)) != NULL, "the table refused");
+	CHECK(erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "the table not set");
+
+	/* Stats: the table's attributes, for files, programs, directories and the top. */
+	CHECK(release_stat(&wd, "/bench/tree/f", &size, ++n) == (int64_t)erx_release_fs_attr(&release.files[0], 0).mode &&
+	    size == 10, "a release file's stat");
+	CHECK(release_stat(&wd, "/bench/tree/p", &size, ++n) == (S_IFREG | 0555), "a program entry's mode not 0555");
+	CHECK(release_stat(&wd, "/etc/motd", &size, ++n) == (S_IFREG | 0444) && size == 2, "a file's mode not 0444");
+	CHECK(release_stat(&wd, "/bench", &size, ++n) == (S_IFDIR | 0555), "a release directory's stat");
+	CHECK(release_stat(&wd, "/e", &size, ++n) == (S_IFDIR | 0555), "an empty directory's stat");
+	CHECK(release_stat(&wd, "/", &size, ++n) == (S_IFDIR | 0555), "the release's top not answered");
+	CHECK(release_stat(&wd, "/bench/nope", &size, ++n) == ENOENT, "a name the release lacks not ENOENT");
+	CHECK(release_stat(&wd, "/bench/tree/f/x", &size, ++n) == ENOTDIR, "a name below a file not ENOTDIR");
+	CHECK(release_stat(&wd, "/app/x", &size, ++n) == ERX_FILE_STATUS_RESEND, "a row's entry answered");
+	CHECK(releases_checked == 0, "a stat checked a file");
+
+	/* The first open: short for the file's check, nothing made or handed on, and the same record then opens it. */
+	memset(&h, 0, sizeof(h));
+	h = (erx_file_open_head_t){ .op = ERX_FILE_OP_OPEN, .version = ERX_FILE_RECORD_VERSION, .access = ERX_FILE_ACCESS_READ };
+	h.place.number = ERX_FILE_PLACE_CWD;
+	h.place.u.cwd.f0 = (uint32_t)strlen("/bench/tree/f");
+	h.place.u.cwd.f1 = ERX_FILE_LINK_FOLLOW;
+	memcpy(msg, &(erx_file_call_word_t){ .sequence = ++n, .slot = 0 }, sizeof(erx_file_call_word_t));
+	memcpy(msg + sizeof(erx_file_call_word_t), &h, sizeof(h));
+	memcpy(wd.area[0]->slots, "/bench/tree/f", strlen("/bench/tree/f"));
+	held = wd.core->program_descriptions;
+	fx = erx_file_step(wd.core, wd.label[0], msg, sizeof(erx_file_call_word_t) + sizeof(h), NOW, &ans);
+	CHECK(!fx.ok && fx.check == 1 && fx.lack == 0, "an unchecked file's open not short for its check");
+	CHECK(wd.core->program_descriptions == held && !erx_file_next(wd.core, &taken), "a short open changed the core");
+	/* A refused check sets no flag: the record answers short again. */
+	fx = erx_file_step(wd.core, wd.label[0], msg, sizeof(erx_file_call_word_t) + sizeof(h), NOW, &ans);
+	CHECK(fx.check == 1 && wd.core->program_descriptions == held, "a refused file opened");
+	CHECK((f = gate_open(&wd, 0, "/bench/tree/f", ERX_FILE_ACCESS_READ, 0, true, n)) > 0 && releases_checked == 1,
+	    "the checked file not opened");
+	CHECK(gate_io(&wd, 0, (uint64_t)f, ERX_FILE_IO_OFFSET_HERE, NULL, 4, ++n) == 4 &&
+	    memcmp(wd.area[0]->slots, "0123", 4) == 0, "a release read");
+	CHECK(gate_io(&wd, 0, (uint64_t)f, ERX_FILE_IO_OFFSET_HERE, NULL, 100, ++n) == 6 &&
+	    memcmp(wd.area[0]->slots, "456789", 6) == 0, "a read past the file's end not cut at it");
+	CHECK(gate_io(&wd, 0, (uint64_t)f, ERX_FILE_IO_OFFSET_HERE, NULL, 4, ++n) == 0, "a read at the end");
+	CHECK(gate_io(&wd, 0, (uint64_t)f, 1000, NULL, 4, ++n) == 0, "a read far past the end");
+	CHECK(gate_seek(&wd, 0, (uint64_t)f, -3, ERX_FILE_WHENCE_EOF, ++n) == 7, "an lseek from the end");
+	CHECK(gate_io(&wd, 0, (uint64_t)f, ERX_FILE_IO_OFFSET_HERE, NULL, 4, ++n) == 3 &&
+	    memcmp(wd.area[0]->slots, "789", 3) == 0, "a read after an lseek");
+	CHECK(gate_io(&wd, 0, (uint64_t)f, 0, "x", 0, ++n) == -EBADF, "a write of a read-only open");
+	ans = gate_send(&wd, 0, ERX_FILE_OP_GETATTR, (uint64_t)f, ++n);
+	CHECK(gate_status(&ans) == 0, "an fstat of a release open");
+	CHECK(gate_open(&wd, 0, "/bench/tree/f", ERX_FILE_ACCESS_READ, 0, true, ++n) > 0 && releases_checked == 1,
+	    "a checked file checked again");
+	ans = gate_send(&wd, 0, ERX_FILE_OP_CLOSE, (uint64_t)f, ++n);
+	CHECK(gate_status(&ans) == 0, "a close of a release open");
+	CHECK(gate_io(&wd, 0, (uint64_t)f, 0, NULL, 4, ++n) == -EBADF, "a closed release open read");
+
+	/* Opens that would change the release, in open(2)'s order. */
+	CHECK(gate_open(&wd, 0, "/etc/motd", ERX_FILE_ACCESS_RDWR, 0, true, ++n) == -EROFS, "a write open");
+	CHECK(gate_open(&wd, 0, "/etc/motd", ERX_FILE_ACCESS_READ, ERX_FILE_OPEN_TRUNC, true, ++n) == -EROFS, "a truncation");
+	CHECK(gate_open(&wd, 0, "/etc/new", ERX_FILE_ACCESS_WRITE, ERX_FILE_OPEN_CREATE, true, ++n) == -EROFS, "a create");
+	CHECK(gate_open(&wd, 0, "/etc/motd", ERX_FILE_ACCESS_WRITE, ERX_FILE_OPEN_CREATE | ERX_FILE_OPEN_EXCL, true, ++n) ==
+	    -EEXIST, "an exclusive create of a name that exists");
+	CHECK(gate_open(&wd, 0, "/etc", ERX_FILE_ACCESS_WRITE, 0, true, ++n) == -EISDIR, "a directory opened to write");
+	CHECK(gate_open(&wd, 0, "/etc/motd", ERX_FILE_ACCESS_READ, ERX_FILE_OPEN_DIRECTORY, true, ++n) == -ENOTDIR,
+	    "a file opened as a directory");
+	CHECK(name_mkdir(&wd, 0, "/etc/d", ++n) == EROFS && name_unlink(&wd, 0, "/etc/motd", false, ++n) == EROFS &&
+	    name_chmod(&wd, 0, "/etc/motd", 0600, ++n) == EROFS, "a change through the release not EROFS");
+	CHECK(name_two(&wd, 0, ERX_FILE_OP_RENAME, "/etc/motd", "/tmp/m", false, ++n) == EROFS &&
+	    name_two(&wd, 0, ERX_FILE_OP_LINK, "/etc/motd", "/tmp/m", false, ++n) == EXDEV,
+	    "a rename or a link from the release");
+	CHECK(gate_open(&wd, 0, "/tmp/m", ERX_FILE_ACCESS_WRITE, ERX_FILE_OPEN_CREATE, true, ++n) > 0 &&
+	    name_two(&wd, 0, ERX_FILE_OP_RENAME, "/tmp/m", "/etc/m", false, ++n) == EROFS &&
+	    name_two(&wd, 0, ERX_FILE_OP_LINK, "/tmp/m", "/etc/m", false, ++n) == EROFS, "a rename or a link into the release");
+	CHECK(name_access(&wd, 0, "/etc/motd", ERX_FILE_ACCESS_MODE_READ, ++n) == 0 &&
+	    name_access(&wd, 0, "/etc/motd", ERX_FILE_ACCESS_MODE_WRITE, ++n) == EROFS, "access(2) on the release");
+	CHECK(name_readlink(&wd, "/etc/motd", "", ++n) == EINVAL && name_readlink(&wd, "/etc/x", "", ++n) == ENOENT,
+	    "a readlink on the release");
+
+	/* xabspath's chain from "/": the top and each directory below it opened, a readlink and an openat from each. */
+	CHECK((root = gate_open(&wd, 0, "/", ERX_FILE_ACCESS_READ, 0, true, ++n)) > 0, "the release's top not opened");
+	CHECK((tmp = open_at(&wd, 0, (uint64_t)root, "tmp", ++n)) > 0, "an openat into /tmp from the release's top");
+	CHECK((bench = open_at(&wd, 0, (uint64_t)root, "bench", ++n)) > 0, "an openat of a release directory");
+	CHECK(open_at(&wd, 0, (uint64_t)bench, "tree/f", ++n) > 0 && stat_at(&wd, 0, (uint64_t)bench, "tree/p", ++n) > 0,
+	    "an *at call from a release directory");
+	CHECK(open_at(&wd, 0, (uint64_t)bench, "../etc/motd", ++n) > 0, "an openat up from a release directory");
+	CHECK(readdir_of(&wd, 0, (uint64_t)bench, 512, names, sizeof(names), ++n) == 1 && strcmp(names, "tree") == 0,
+	    "a release directory's listing: %s", names);
+	CHECK(readdir_of(&wd, 0, (uint64_t)bench, 512, names, sizeof(names), ++n) == 0, "a release listing past its end");
+
+	/*
+	 * The top's listing: the release's names less "e", which a mount point
+	 * hides, then the mount points below it in the table's order, /tmp's at
+	 * its tree's root inode and the row's at 0; a page as small as one entry
+	 * moves one entry on, and an offset the listing never gave lists from
+	 * where it falls, within the caller's table, or nothing.
+	 */
+	CHECK((ns = table_of("4 2 1 0 0  0  1 2 0 3 tmp 0  5 1 7 3 app 0  5 1 8 1 e 0  ", mem2)) != NULL &&
+	    erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "a table with a mount over a release name");
+	CHECK(readdir_of(&wd, 0, (uint64_t)root, 512, names, sizeof(names), ++n) == 5 &&
+	    strcmp(names, "bench etc tmp app e") == 0, "the top's listing: %s", names);
+	CHECK(readdir_from(&wd, 0, (uint64_t)root, 0, ERX_P9_DIRENT_FIXED + 5, names, sizeof(names), &ino, ++n) == 1 &&
+	    strcmp(names, "bench") == 0, "a page of one entry: %s", names);
+	CHECK(readdir_from(&wd, 0, (uint64_t)root, MOUNT_BASE, 512, names, sizeof(names), &ino, ++n) == 3 &&
+	    strcmp(names, "tmp app e") == 0 && ino == 0, "the mount entries from their first: %s", names);
+	CHECK(readdir_from(&wd, 0, (uint64_t)root, MOUNT_BASE, ERX_P9_DIRENT_FIXED + 3, names, sizeof(names), &ino,
+	    ++n) == 1 && ino != 0, "/tmp's mount entry not at its root's inode");
+	CHECK(readdir_from(&wd, 0, (uint64_t)root, MOUNT_BASE + 1, 512, names, sizeof(names), &ino, ++n) == 2 &&
+	    strcmp(names, "app e") == 0, "the mount entries after the first: %s", names);
+	CHECK(readdir_from(&wd, 0, (uint64_t)root, 4000, 512, names, sizeof(names), &ino, ++n) == 3 &&
+	    strcmp(names, "tmp app e") == 0, "an offset past the release's table: %s", names);
+	CHECK((got = readdir_from(&wd, 0, (uint64_t)root, MOUNT_BASE + 3, 512, names, sizeof(names), &ino, ++n)) == 0,
+	    "an offset past the mount entries answered %lld", (long long)got);
+	CHECK((got = gate_io(&wd, 0, (uint64_t)bench, 0, NULL, 4, ++n)) == -EISDIR, "a release directory read: %lld",
+	    (long long)got);
+	CHECK(releases_checked == 2, "each release file opened not checked once: %u", releases_checked);
+	/* The record's decoder refuses an offset past OFF_MAX, so the listing never sees one. */
+	got = readdir_from(&wd, 0, (uint64_t)root, UINT64_MAX - 1, 512, names, sizeof(names), &ino, ++n);
+	CHECK(got == -EINVAL, "an offset past OFF_MAX not refused: %lld", (long long)got);
+	printf("ok release\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -3327,6 +3555,7 @@ main(int argc, char **argv)
 		{ "names", test_names },
 		{ "gateopen", test_gateopen },
 		{ "dirs", test_dirs },
+		{ "release", test_release },
 		{ "erlang", test_erlang },
 		{ "links", test_links },
 		{ "setattr", test_setattr },

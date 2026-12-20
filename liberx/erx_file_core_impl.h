@@ -402,7 +402,9 @@ bool		erx_file_node_close_idle(erx_file_core_t *, uint32_t owner);
 /*
  * A description (docs/design-file-requests.md, "Descriptions"), the one row
  * of an open file's state for its images: its file, a node of /tmp's tree,
- * held by the tree's open record under handle, or an owner open, which
+ * held by the tree's open record under handle, a file or a directory of the
+ * release, by its index in the runtime's table and its inode (a directory's
+ * index the first entry at or below it and length its names' bytes), or an owner open, which
  * the owner that made it numbers, by that owner and the owner's own number,
  * never by a row of any grant's table of this core; its offset; its access
  * mode (enum erx_tmp_access); its authority, the rights of the namespace
@@ -421,6 +423,7 @@ bool		erx_file_node_close_idle(erx_file_core_t *, uint32_t owner);
 typedef enum description_kind {
 	DESCRIPTION_FREE,
 	DESCRIPTION_TMP,
+	DESCRIPTION_RELEASE,
 	DESCRIPTION_OWNER
 } description_kind_t;
 
@@ -437,6 +440,7 @@ typedef struct description {
 	uint64_t	dev;
 	union {
 		struct { erx_tmp_handle_t handle; uint64_t ino; } tmp;
+		struct { uint32_t file; uint32_t inode; uint16_t length; bool directory; } release;
 		struct { uint32_t owner; uint64_t number; } owner;
 	} file;
 } description_t;
@@ -602,6 +606,10 @@ struct erx_file_core {
 	image_open_t	*image_open;
 	description_t	*description;
 	erx_tmp_tree_t	*tmp;
+	/* The runtime's release (erx_file_core_release), NULL in a core given none; and a short step's file to check, plus one. */
+	const struct erx_release_fs *release;
+	const uint8_t	*release_base;
+	uint32_t	check;
 	/* A program's path resolved in the step, under the core's lock, and its names on /tmp's tree (erx_file_desc.c). */
 	erx_resolve_t	resolve;
 	char		names[2 * ERX_PATH_MAX];
@@ -635,13 +643,14 @@ uint32_t	erx_file_lane_place(const erx_file_core_t *, uint32_t lane, uint32_t po
  * What a step did, which it hands the one exit, erx_file_leave: it has no
  * port or spare pages, so no step can set or forget the trigger or keep
  * pages past the keep, which the exit derives from the queue and the
- * reserve.  lack is nonzero only for a short answer; let_go is a namespace
+ * reserve.  lack and check are nonzero only for a short answer; let_go is a namespace
  * table whose last hold the step let go.
  */
 typedef struct done {
 	bool		ok;
 	uint64_t	ring;
 	uint32_t	lack;
+	uint32_t	check;
 	erx_file_ns_t	*let_go;
 } done_t;
 
@@ -725,13 +734,14 @@ bool		erx_file_desc_handed(erx_file_core_t *, uint32_t index, erx_file_message_t
  * The gate's answer, in the step at now, to a program's record
  * (erx_file_desc.c): a stat, an open and a chdir by path, resolved over
  * the image's table, answered when they land wholly on entries of the
- * core's tree and ERX_FILE_STATUS_RESEND, bare, otherwise; and an fstat,
+ * core's trees, /tmp's and the release's, and ERX_FILE_STATUS_RESEND, bare, otherwise; and an fstat,
  * a read, a write, an lseek and a close of an open of the image's table,
  * the bytes in slot, the record's data slot
  * (docs/design-file-requests.md, "The handler's places").  False, with a
  * untouched, when the record goes on to its owner, with *lack 0, or when
- * the tree lacks *lack pages, with nothing changed, for the step to run
- * again once its runtime has given them.
+ * the tree lacks *lack pages, or an open meets a release file not yet
+ * checked, c->check its index plus one, with nothing changed, for the step
+ * to run again once its runtime has given them or checked the file.
  */
 bool		erx_file_desc_answer(erx_file_core_t *, uint32_t image, const erx_file_record_t *, uint8_t *slot,
 		    int64_t now, erx_file_answer_t *a, uint32_t *lack);

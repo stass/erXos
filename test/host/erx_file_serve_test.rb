@@ -22,7 +22,7 @@ class ErxFileServeTest < Minitest::Test
   SOURCES = [File.join(ROOT, 'liberx/erx_file_core.c'), File.join(ROOT, 'liberx/erx_file_lane.c'), File.join(ROOT, 'liberx/erx_file_client.c'),
              File.join(ROOT, 'liberx/erx_file_record.c'), File.join(ROOT, 'liberx/erx_utf8.c'),
              File.join(ROOT, 'liberx/erx_file_reserve.c'), File.join(ROOT, 'liberx/erx_avl.c'),
-             File.join(ROOT, 'liberx/erx_file_desc.c'), File.join(ROOT, 'liberx/erx_resolve.c'), File.join(ROOT, 'liberx/erx_tmp_tree.c'),
+             File.join(ROOT, 'liberx/erx_file_desc.c'), File.join(ROOT, 'liberx/erx_resolve.c'), File.join(ROOT, 'liberx/release_fs.c'), File.join(ROOT, 'liberx/erx_tmp_tree.c'),
              File.join(GEN, 'liberx/generated/file_record.c'),
              *DRIVER.map { |part| File.join(ROOT, "test/fixtures/file_serve_#{part}.c") }].freeze
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-fsanitize=address,undefined',

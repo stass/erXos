@@ -18,7 +18,8 @@
  * kind erx_release_fs_lookup's of the whole list as erx_release_fs_kind_t's
  * number, file the file's index or -1, and listing the directory's names
  * joined by `,`. `I` prints the inode of the list, a file or a directory
- * of the table. An operand may be `-`, for empty.
+ * of the table, and `M` its attributes' mode in octal and size
+ * (erx_release_fs_attr). `P` adds a program entry as `F` adds a file. An operand may be `-`, for empty.
  */
 
 #include <stdbool.h>
@@ -112,11 +113,12 @@ main(int argc, char **argv)
 		return (2);
 	while (fgets(line, sizeof(line), input) != NULL) {
 		operand[0] = '\0';
-		if ((line[0] == 'F' || line[0] == 'D' || line[0] == 'A') &&
+		if ((line[0] == 'F' || line[0] == 'P' || line[0] == 'D' || line[0] == 'A') &&
 		    sscanf(line + 1, "%s", operand) != 1)
 			return (2);
 		switch (line[0]) {
 		case 'F':
+		case 'P':
 		case 'D':
 			if (nfiles == DRIVER_FILES_MAX)
 				return (2);
@@ -127,6 +129,8 @@ main(int argc, char **argv)
 			memcpy((void *)(uintptr_t)files[nfiles].path, bytes, length);
 			files[nfiles].length = length;
 			files[nfiles].directory = line[0] == 'D';
+			files[nfiles].program = line[0] == 'P';
+			files[nfiles].size = line[0] == 'D' ? 0 : length + 1;
 			nfiles++;
 			break;
 		case 'R':
@@ -145,10 +149,21 @@ main(int argc, char **argv)
 			    &(erx_release_fs_t){ .files = files, .count = nfiles },
 			    names.bytes, names.length));
 			break;
-		default:
-			return (2);
-		}
+	case 'M': {
+		const erx_release_fs_t fs = { .files = files, .count = nfiles };
+		uint32_t file = 0;
+		const erx_release_fs_kind_t kind = erx_release_fs_lookup(&fs, names.bytes, names.length, &file);
+		const erx_release_fs_attr_t attr = erx_release_fs_attr(kind == ERX_RELEASE_FS_FILE ? &files[file] : NULL,
+		    erx_release_fs_inode(&fs, names.bytes, names.length));
+
+		printf("%o %lu\n", (unsigned)attr.mode, (unsigned long)attr.size);
+		break;
 	}
-	fclose(input);
+	default:
+		return (2);
+	}
+}
+fclose(input);
+
 	return (0);
 }

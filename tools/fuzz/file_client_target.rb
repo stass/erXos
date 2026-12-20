@@ -9,7 +9,7 @@
 position = ->(head, word, slot) { head.ljust(248, "\0") + [word].pack('Q<') + slot }
 Erx::PackFuzz.declare_target(
   sources: ['liberx/erx_file_client.c', 'liberx/erx_file_core.c', 'liberx/erx_file_serve.c', 'liberx/erx_file_lane.c',
-            'liberx/erx_file_reserve.c', 'liberx/erx_avl.c', 'liberx/erx_file_desc.c', 'liberx/erx_resolve.c',
+            'liberx/erx_file_reserve.c', 'liberx/erx_avl.c', 'liberx/erx_file_desc.c', 'liberx/erx_resolve.c', 'liberx/release_fs.c',
             'liberx/erx_tmp_tree.c', 'liberx/erx_file_record.c', 'liberx/erx_utf8.c',
             'build/gen/liberx/generated/file_record.c'],
   includes: %w[include liberx],

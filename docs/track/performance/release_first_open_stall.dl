@@ -1,0 +1,16 @@
+item(id: :release_first_open_stall, title: "files, a release file's first open stalls the session's file thread for its check", severity: :low) {
+  body(text: """
+    **files, a release file's first open stalls the session's file thread for its check.**
+    The first open of a release file in a runtime, by a program through the gate or by the
+    runtime's Erlang, runs `erx_release_check` over the whole file before the open answers;
+    for a program's open the session's file thread runs it outside the core's lock, so every
+    other program of the session waits on the file thread for that hash, once per file and
+    runtime (design-file-requests.md, "Fixed trees"). Measure it: the time of a first and a
+    second `open` of the largest release file a program reads (toybox, and the posix
+    benchmark's corpus archive), under HVF and on the Raspberry Pi 4, with a second program's
+    `stat` of /tmp waiting behind it. Fix if it matters: check a file's pages as they are
+    first read rather than whole at the open, or hand the hash to a thread of its own.
+    """).
+  see(target: "docs/design-file-requests.md#fixed-trees").
+  see(target: "docs/design-runtime.md#files").
+}

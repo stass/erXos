@@ -2759,7 +2759,18 @@ they do through a read-only entry.
   release reports, 0444 for a file, 0555 for a program entry and for a
   directory, have one source. A description of a release file holds
   its index in the table, and a `read` copies from the mapped page into
-  the gate's slot.
+  the gate's slot. A file is opened only once it has passed the
+  release's check, the runtime's one table of checked flags
+  ([design-runtime.md](design-runtime.md#files)): a step that meets an
+  unchecked file changes nothing and answers short with the file's
+  index, the file thread runs `erx_release_check` outside the core's
+  lock, sets the flag and runs the step again, and a file the check
+  refuses answers `EIO` with the check's diagnostic; so the first open
+  of each file in a runtime stalls its session's file thread for the
+  file's hash, once. A release directory's description holds its place,
+  as a `/tmp` directory's does, and its listing is the table's names
+  below it with the mount points merged, as every listing of the core
+  is ([design-programs.md](design-programs.md#listing-a-directory)).
 * **The session's commands** stand at a program's `/bin`, joined there
   as [design-files.md](design-files.md#narrowing-for-a-program)
   states: one sorted list, which the session sets in its core once, as
@@ -3091,7 +3102,7 @@ these figures.
 
 | Operation | Conditions | Counted | The figure |
 | --- | --- | --- | --- |
-| `stat` and `open` of a path of three names in the release slice, from `/` | | the program's gate calls; the core's steps; channel requests; Erlang messages in the session; the handler's port controls | 1; 1; 0; 0; 0 |
+| `stat` and `open` of a path of three names in the release slice, from `/` | | the program's gate calls; the core's steps; channel requests; Erlang messages in the session; the handler's port controls | 1; 1, 2 at a file's first open in the runtime; 0; 0; 0 |
 | `fstat`, `lseek`, a 4 KiB `read`, `getdents` and `close` of an open of the release slice | | gate calls; channel requests; copies of the bytes | 1 each; 0; 2 for the read and for `getdents`, 0 otherwise |
 | `grep` over `/bench/tree`, as `posix.pipeline` runs it | | channel requests; Erlang messages in the session | 0; 0 |
 | `stat` and `access` with `X_OK` of `/bin/NAME`, and `getdents` of `/bin` | | gate calls; channel requests | 1 each; 0 |

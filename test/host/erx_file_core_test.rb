@@ -23,7 +23,7 @@ class ErxFileCoreTest < Minitest::Test
   SERVE = File.join(ROOT, 'liberx/erx_file_serve.c')
   DESC = File.join(ROOT, 'liberx/erx_file_desc.c')
   SOURCES = [SERVE, File.join(ROOT, 'liberx/erx_file_reserve.c'), File.join(ROOT, 'liberx/erx_avl.c'),
-             DESC, File.join(ROOT, 'liberx/erx_resolve.c'), File.join(ROOT, 'liberx/erx_tmp_tree.c'),
+             DESC, File.join(ROOT, 'liberx/erx_resolve.c'), File.join(ROOT, 'liberx/release_fs.c'), File.join(ROOT, 'liberx/erx_tmp_tree.c'),
              File.join(ROOT, 'liberx/erx_file_lane.c'), File.join(ROOT, 'liberx/erx_file_client.c'), File.join(ROOT, 'liberx/erx_file_record.c'),
              File.join(ROOT, 'liberx/erx_utf8.c'),
              File.join(GEN, 'liberx/generated/file_record.c'), File.join(ROOT, 'test/fixtures/file_core_driver.c')].freeze
@@ -35,7 +35,7 @@ class ErxFileCoreTest < Minitest::Test
             'endcancels' => :address, 'detached' => :address, 'session' => :address, 'receiver' => :address,
             'authority' => :address, 'shared' => :address, 'unlinked' => :address, 'tables' => :address,
             'short' => :address, 'owners' => :address, 'namespaces' => :address, 'starts' => :address,
-            'gate' => :address, 'erlang' => :address, 'links' => :address, 'setattr' => :address, 'paths' => :address,
+            'gate' => :address, 'erlang' => :address, 'links' => :address, 'setattr' => :address, 'paths' => :address, 'release' => :address,
             'gateopen' => :address, 'dirs' => :address, 'cwd' => :address, 'names' => :address }.freeze
 
   # A seeded fault, the edit that plants it, the mode that must catch it, and the file it edits
@@ -155,25 +155,34 @@ class ErxFileCoreTest < Minitest::Test
     'a name no entry places resent' =>
       ["case ERX_RESOLVE_NOWHERE:\n\t\t\treturn (ENOENT);", "case ERX_RESOLVE_NOWHERE:\n\t\t\treturn (RESEND);", 'paths', DESC],
     "an ended entry's records resent" =>
-      ["\t\t\treturn (EIO);\n\t\tif (ns->providers", "\t\t\treturn (RESEND);\n\t\tif (ns->providers", 'paths', DESC],
+      ["\t\tif (tree == ERX_FILE_PROVIDER_ENDED)\n\t\t\treturn (EIO);", "\t\tif (tree == ERX_FILE_PROVIDER_ENDED)\n\t\t\treturn (RESEND);", 'paths', DESC],
     "a fixed tree's entry walked on /tmp's tree" =>
-      ['kind != ERX_FILE_PROVIDER_TMP || c->tmp', 'kind > ERX_FILE_PROVIDER_BIN || c->tmp', 'paths', DESC],
+      ['!(tree == ERX_FILE_PROVIDER_TMP && c->tmp != NULL)', '!(tree <= ERX_FILE_PROVIDER_BIN && c->tmp != NULL)', 'paths', DESC],
     'a whole table past its bound read' => ['count > ERX_NS_WHOLE_MAX || ', '', 'starts'],
     'a provider kind read by its low byte' => ['kind > UINT8_MAX || ', '', 'starts'],
     "a fixed tree's dev taken from the text" => ['.dev = fixed ? ERX_FILE_TREE_DEV(kind) : dev', '.dev = dev', 'starts'],
     'a target the core judges whole by its own walk' =>
       ['erx_resolve_reached(&c->resolve, &reply)', 'reply.end == 0', 'paths', DESC],
     "an owner's entry walked on /tmp's tree" =>
-      ["kind != ERX_FILE_PROVIDER_TMP ||", "kind == 0 ||", 'paths', DESC],
+      ['!(tree == ERX_FILE_PROVIDER_TMP && c->tmp != NULL)', '!(tree != 0 && c->tmp != NULL)', 'paths', DESC],
+    'a release file opened before its check' =>
+      ['kind == ERX_RELEASE_FS_FILE && !erx_release_fs_checked(c->release, file)', 'false', 'release', DESC],
+    'the core sets its own mode' => ['.mode = r.mode, .nlink = 1', '.mode = S_IFREG | 0444, .nlink = 1', 'release', DESC],
+    'a release read past the file' => ['n = offset < f->size ? f->size - offset : 0;', 'n = h.count;', 'release', DESC],
+    'a release write open taken' => ["\tif (changes)\n\t\treturn (EROFS);\n", '', 'release', DESC],
     "a path from an open looked up in the opener's table" =>
       ['open_of(c, erx_file_caller_label(c, (uint32_t)(im - c->image)), w.open)', 'open_of(c, erx_file_caller_label(c, 0), w.open)', 'dirs', DESC],
     'a path from an open resolved from the working directory' =>
       ['*base = (erx_ns_names_t){ c->place_text, place_gather(d, c->place_text) };', '*base = (erx_ns_names_t){ im->cwd, im->cwd_len };', 'dirs', DESC],
     'a place kept in its last cell alone' => ["\t\ttail = &cell->next;\n", "\t\ttail = &head;\n", 'dirs', DESC],
     'a readdir that never advances the offset' =>
-      ['d->offset = rows[i - 1].seq;', 'd->offset = 0;', 'dirs', DESC],
+      ['d->offset = p->last;', 'd->offset = 0;', 'dirs', DESC],
     'a mount point below a directory ignored' =>
-      ["p.text[place.len] == '/'", "p.text[place.len] == '!'", 'dirs', DESC],
+      ["point.text[place.len] != '/'", "point.text[place.len] == '/'", 'dirs', DESC],
+    'a mount point hides no name' =>
+      ['below.len == len &&', 'below.len == len + 1 &&', 'release', DESC],
+    'an offset in the mount entries lists its own again' =>
+      ['MOUNT_BASE + ++k <= from', 'MOUNT_BASE + ++k < from', 'release', DESC],
     'a stale generation names the row' => ['o->generation == number >> 32 ?', 'true ?', 'gateopen', DESC],
     "another image's number names its open" => ['o->label != 0 && o->label == label &&', 'o->label != 0 && label != 0 &&', 'gateopen', DESC],
     "a gate's close leaves the open" => ["\t\topen_end(c, (uint32_t)(o - c->image_open), now);\n\t} else if (r->op->number == ERX_FILE_OP_READ",
@@ -197,16 +206,16 @@ class ErxFileCoreTest < Minitest::Test
       ['__builtin_mul_overflow((int64_t)sec, INT64_C(1000000000), &ns) ||', '((ns = (int64_t)(sec * 1000000000u)) & 0) ||',
        'gateopen', DESC],
     "a chdir that takes a file for its working directory" =>
-      ["\tif (t.attr.kind != ERX_TMP_DIRECTORY)\n\t\treturn (ENOTDIR);\n", "", 'cwd', DESC],
+      ["\tif (attr.kind != ERX_TMP_DIRECTORY)\n\t\treturn (ENOTDIR);\n", "", 'cwd', DESC],
     "a chdir answered but not kept" => ["\terx_file_cwd_keep(im, place);\n\treturn (0);", "\treturn (0);", 'cwd', DESC],
     "a rename's source taken through a read-only entry" =>
-      ["\tif (rights != ERX_FILE_RW)\n\t\treturn (EROFS);\n\tif (from.len == 0)\n\t\treturn (EBUSY);\n\tif ((error = look_up(",
+      ["\tif (provider.entry.rights != ERX_FILE_RW)\n\t\treturn (EROFS);\n\tif (from.len == 0)\n\t\treturn (EBUSY);\n\tif ((error = look_up(",
        "\tif (from.len == 0)\n\t\treturn (EBUSY);\n\tif ((error = look_up(", 'names', DESC],
     "a link made through an rx entry" =>
       ["\tif (rights != ERX_FILE_RW)\n\t\treturn (EROFS);\n\tif (to.len == 0)\n\t\treturn (EEXIST);\n\tq.u.make.what = ERX_TMP_MAKE_LINK;",
        "\tif (rights == ERX_FILE_RO)\n\t\treturn (EROFS);\n\tif (to.len == 0)\n\t\treturn (EEXIST);\n\tq.u.make.what = ERX_TMP_MAKE_LINK;", 'names', DESC],
     "a link between entries of other rights performed" =>
-      ['to_rights == ERX_FILE_RW && from_rights != to_rights', 'to_rights == ERX_FILE_RW && false', 'names', DESC],
+      ['to_provider.entry.rights == ERX_FILE_RW && from_provider.entry.rights != to_provider.entry.rights', 'to_provider.entry.rights == ERX_FILE_RW && false', 'names', DESC],
     "a link's EEXIST answered as EXDEV" =>
       ["\t\tif (error == 0)\n\t\t\terror = EEXIST;\n\t\telse if (error == ENOENT)", "\t\tif (error == 0 || error == ENOENT)",
        'names', DESC],
@@ -221,7 +230,7 @@ class ErxFileCoreTest < Minitest::Test
     "a link's existing path followed past its own link" =>
       ['ERX_RESOLVE_LOOKUP, link_flags(WHERE(h.place).link), &from', 'ERX_RESOLVE_LOOKUP, ERX_RESOLVE_FOLLOW, &from', 'names', DESC],
     "a link's new name made through a link" =>
-      ['ERX_RESOLVE_CREATE, 0, &to, &to_rights', 'ERX_RESOLVE_CREATE, ERX_RESOLVE_FOLLOW, &to, &to_rights', 'names', DESC],
+      ['ERX_RESOLVE_CREATE, 0, &to, &to_provider', 'ERX_RESOLVE_CREATE, ERX_RESOLVE_FOLLOW, &to, &to_provider', 'names', DESC],
     "a gate answer not kept for the record's retry" => ["\tpublish(im, index, &out, NULL);\n}\n", "\tim->slot[index].state = SLOT_KEPT;\n}\n", 'gate']
   }.freeze
 

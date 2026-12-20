@@ -20,8 +20,9 @@
  * checked it, and every relative path reads; one reader-writer lock guards its
  * bytes.
  *
- * The table of release names is built once, when the NIF loads, and is immutable
- * afterwards, so its readers take no lock. The flags of file_checked guard no data.
+ * The table of release names is built once, by the runtime's start, and is immutable
+ * afterwards, so its readers take no lock; so are the flags of the files checked beside
+ * it, which the session's file core reads too (erx_runtime_release_check).
  */
 
 #ifdef HAVE_CONFIG_H
@@ -42,11 +43,6 @@
 #include "erx/release_fs.h"
 
 
-/* As stock reports them: st_mode, with the type's bits; only a program entry runs. */
-#define ERX_FILE_MODE		(S_IFREG | 0444)
-#define ERX_PROGRAM_MODE	(S_IFREG | 0555)
-#define ERX_DIRECTORY_MODE	(S_IFDIR | 0555)
-
 /*
  * An open file or directory of the release. file indexes release_fs->files only when
  * kind is ERX_RELEASE_FS_FILE: a directory, opened with [directory], indexes no file,
@@ -66,13 +62,7 @@ static char		cwd[ERX_PATH_MAX];
 static ErlNifRWLock	*cwd_lock;
 /* The runtime's table of names (erx_runtime_release), immutable, so read with no lock. */
 static const erx_release_fs_t *release_fs;
-/*
- * Per file, whether it has passed erx_release_check. Only ever goes from 0 to 1 and
- * guards no data, so two opens racing hash twice and nothing worse.
- */
-static erts_atomic32_t	*file_checked;
 
-static int erx_take_table(void);
 static ERL_NIF_TERM erx_error(ErlNifEnv *, const char *);
 static posix_errno_t erx_find(const efile_path_t *, erx_release_fs_kind_t *,
     uint32_t *);
@@ -81,31 +71,8 @@ static posix_errno_t erx_find_existing(const efile_path_t *,
 static posix_errno_t erx_write_refusal(const efile_path_t *, enum efile_modes_t);
 static Sint64 erx_copy_out(erx_efile_t *, Sint64, SysIOVec *, int);
 static uint64_t erx_handle_size(const erx_efile_t *);
-static posix_errno_t erx_check_file(uint32_t);
 static void erx_fill_info(const erx_release_fs_file_t *, uint32_t,
     efile_fileinfo_t *);
-
-/*
- * The runtime's table of names, which its start read, and a flag per file beside it.
- * Flags that cannot be allocated fail the NIF's load, which ends the start.
- */
-static int
-erx_take_table(void)
-{
-	erts_atomic32_t *checked;
-
-	release_fs = erx_runtime_release();
-	checked = enif_alloc((size_t)release_fs->count * sizeof(*checked));
-	if (checked == NULL) {
-		enif_fprintf(stderr, "prim_file: no memory for the release's %lu names\n",
-		    (unsigned long)release_fs->count);
-		return (-1);
-	}
-	for (uint32_t index = 0; index < release_fs->count; index++)
-		erts_atomic32_init_nob(&checked[index], 0);
-	file_checked = checked;
-	return (0);
-}
 
 int
 efile_load(ErlNifEnv *env)
@@ -115,7 +82,8 @@ efile_load(ErlNifEnv *env)
 	cwd_lock = enif_rwlock_create("erx_prim_file_cwd");
 	if (cwd_lock == NULL)
 		return (-1);
-	return (erx_take_table());
+	release_fs = erx_runtime_release();
+	return (0);
 }
 
 static ERL_NIF_TERM
@@ -271,30 +239,6 @@ efile_dup_handle(ErlNifEnv *env, efile_data_t *d, ErlNifEvent *handle)
 }
 
 /*
- * The archive's index is checked at bind, its files here: the first open of each
- * hashes it, so a changed byte of the immutable archive never reaches a read. A
- * refused file is hashed again at its next open. The file's path is the archive's
- * text, and stays out of the diagnostic.
- */
-static posix_errno_t
-erx_check_file(uint32_t file)
-{
-	const char *reason;
-
-	if (erts_atomic32_read_nob(&file_checked[file]) != 0)
-		return (0);
-	/* The table's index is in the run, so the call never answers ERX_ERANGE. */
-	reason = "file";
-	if (erx_release_check(file, &reason) != 0) {
-		enif_fprintf(stderr, "prim_file: release file %lu refused by check %s\n",
-		    (unsigned long)file, reason);
-		return (EIO);
-	}
-	erts_atomic32_set_nob(&file_checked[file], 1);
-	return (0);
-}
-
-/*
  * The refusal of an open that writes, in the order of open(2) with O_CREAT: the walk
  * to the last name first (ENOENT, ENOTDIR), then an exclusive open of a name that
  * exists (EEXIST), then a directory (EISDIR), and only then the read-only file system
@@ -356,7 +300,8 @@ efile_open(const efile_path_t *path, enum efile_modes_t modes,
 	if (kind == ERX_RELEASE_FS_FILE && (modes & EFILE_MODE_DIRECTORY) != 0)
 		return (ENOTDIR);
 	if (kind == ERX_RELEASE_FS_FILE) {
-		error = erx_check_file(file);
+		/* The archive's index is checked at bind, each file at its first open in the runtime. */
+		error = erx_runtime_release_check(file);
 		if (error != 0)
 			return (error);
 	}
@@ -558,7 +503,7 @@ erx_fill_info(const erx_release_fs_file_t *entry, uint32_t inode,
 	result->inode = inode;
 	result->size = entry != NULL ? (Sint64)entry->size : 0;
 	result->type = entry != NULL ? EFILE_FILETYPE_REGULAR : EFILE_FILETYPE_DIRECTORY;
-	result->mode = entry == NULL ? ERX_DIRECTORY_MODE : entry->program ? ERX_PROGRAM_MODE : ERX_FILE_MODE;
+	result->mode = erx_release_fs_attr(entry, inode).mode;
 	result->access = EFILE_ACCESS_READ;
 	result->links = 1;
 }

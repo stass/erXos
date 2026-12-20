@@ -63,8 +63,9 @@ typedef struct erx_file_route {
  * (docs/design-file-requests.md, "Trees"), and applies its effects once the lock is let go:
  * the port's trigger and the reserve's spare pages back to the domain.  A step that answered
  * short changed nothing: the pages it lacked are taken from the domain outside the lock and
- * given to the core, and step runs again.  ERX_OK, or ERX_ENOMEM, with nothing changed, when
- * the domain refuses those pages.  step reads its arguments from arg and writes its answer
+ * given to the core, and step runs again; a step that met a release file not yet checked runs the
+ * release's check outside the lock and runs again.  0; ENOMEM, with nothing changed, when the
+ * domain refuses those pages; or EIO, with nothing changed, when the check refuses the file.  step reads its arguments from arg and writes its answer
  * there; it runs under the lock, so it calls only into the core.
  */
 __attribute__((__warn_unused_result__)) int erx_file_thread_core_step(struct erx_file_effects (*step)(struct erx_file_core *, void *), void *arg);

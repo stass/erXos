@@ -75,7 +75,7 @@ module Erx
     # program's file calls write their records with (docs/design-file-requests.md, "The file core").
     FILE_RECORD = %w[liberx/erx_file_record.c build/gen/liberx/generated/file_record.c liberx/erx_utf8.c].freeze
     FILE = ['liberx/erx_file_core.c', 'liberx/erx_file_serve.c', 'liberx/erx_file_reserve.c', 'liberx/erx_avl.c',
-            'liberx/erx_file_lane.c', 'liberx/erx_file_client.c', 'liberx/erx_file_desc.c', 'liberx/erx_resolve.c', 'liberx/erx_tmp_tree.c', *FILE_RECORD].freeze
+            'liberx/erx_file_lane.c', 'liberx/erx_file_client.c', 'liberx/erx_file_desc.c', 'liberx/erx_resolve.c', 'liberx/release_fs.c', 'liberx/erx_tmp_tree.c', *FILE_RECORD].freeze
     # The domain library: its pure core, its apply phase and install funnel, and the lanes it sizes.
     DOMAIN_LIBRARY = %w[liberx/system/dom_core.c liberx/system/dom_life.c liberx/system/dom_apply.c
                         liberx/system/dom_args.c liberx/system/dom_boot.c liberx/system/dom_boot_view.c liberx/system/dom_install.c
@@ -145,7 +145,7 @@ module Erx
               'liberx/backend/core/boot_info.c', 'liberx/backend/core/boot_manifest.c', BackendCore::REFUSED,
               'liberx/backend/core/arch/aarch64/cpu_features.c',
               "#{BACKEND}/api_names.c", "#{BACKEND}/libc_start.c", "#{BACKEND}/libc_root_start.c", "#{BACKEND}/libc_root_write.c", *OUTPUT_LINE, "#{BACKEND}/runtime_entry.c",
-              "#{BACKEND}/park_report.c", "#{BACKEND}/runtime_main.c", "#{BACKEND}/rng200.c", 'liberx/release_fs.c',
+              "#{BACKEND}/park_report.c", "#{BACKEND}/runtime_main.c", "#{BACKEND}/rng200.c",
               *DOMAIN_LIBRARY, *CONNECTION, *PIPE, *FILE, *DEVICE_TREE].freeze
     # A domain's runtime image: the interpreter ERTS as a task's program, at task.ld's
     # fixed addresses, since erx_image_map loads only an ERX_IMAGE_FIXED image. musl's
@@ -164,7 +164,7 @@ module Erx
     DOMAIN_RUNTIME = [*(TASK - ["#{BACKEND}/root_mem.c"]), "#{BACKEND}/libc_start.c", "#{BACKEND}/domain_entry.c", *OUTPUT_LINE,
                       "#{BACKEND}/runtime_main.c", 'liberx/backend/core/boot_info.c', 'kernel/core/seat.c', 'liberx/backend/core/boot_manifest.c',
                       BackendCore::REFUSED, 'liberx/backend/core/object_info.c', 'kernel/core/log.c', "#{BACKEND}/api_names.c",
-                      "#{BACKEND}/task_refused.c", 'liberx/system/dom_lib_none.c', "#{BACKEND}/release_task.c", 'liberx/release_fs.c', 'liberx/system/dom_dump.c',
+                      "#{BACKEND}/task_refused.c", 'liberx/system/dom_lib_none.c', "#{BACKEND}/release_task.c", 'liberx/system/dom_dump.c',
                       'kernel/crypto/blake3/blake3.c', 'kernel/crypto/blake3/blake3_portable.c', *CONNECTION, *PIPE, *FILE].freeze
     # The sources that read musl's headers, which only NativeRuntime's sysroot holds:
     # - the boot page builder and the domain library;

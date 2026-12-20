@@ -35,6 +35,7 @@
 #include <string.h>
 
 #include <erx/file_core.h>
+#include <erx/release_fs.h>
 #include <erx/resolve.h>
 #include <erx/tmp_tree.h>
 
@@ -352,8 +353,8 @@ owner_close(erx_file_core_t *c, uint32_t dn)
 }
 
 /*
- * Ends open row i: a description no other open shares ends with it, its
- * node's handle clunked, or its owner open's close queued for its owner.
+ * Ends open row i: a description no other open shares ends with it, a
+ * /tmp node's handle clunked, or its owner open's close queued for its owner.
  */
 static void
 open_end(erx_file_core_t *c, uint32_t i, int64_t now)
@@ -371,9 +372,11 @@ open_end(erx_file_core_t *c, uint32_t i, int64_t now)
 		owner_close(c, dn);
 		return;
 	}
-	q.u.clunk.handle = d->file.tmp.handle;
-	/* A clunk takes no page, and the handle is this description's alone. */
-	(void)tree_step(c, &q, now, &r, &lack);
+	if (d->kind == DESCRIPTION_TMP) {
+		q.u.clunk.handle = d->file.tmp.handle;
+		/* A clunk takes no page, and the handle is this description's alone. */
+		(void)tree_step(c, &q, now, &r, &lack);
+	}
 	description_free(c, dn);
 }
 
@@ -403,6 +406,50 @@ erx_file_image_opens_end
 /* ------------------------------------------------------------------------
  * The steps
  * --------------------------------------------------------------------- */
+
+void
+erx_file_core_release(erx_file_core_t *c, const erx_release_fs_t *fs, const uint8_t *base)
+{
+	c->release = fs;
+	c->release_base = base;
+}
+
+/*
+ * A release file's or directory's attributes in the tree's form, from the
+ * table's one source of them (erx_release_fs_attr): file NULL for a
+ * directory; no time, since an archive records none.
+ */
+static erx_tmp_attr_t
+release_attr(const erx_release_fs_file_t *file, uint32_t inode)
+{
+	const erx_release_fs_attr_t r = erx_release_fs_attr(file, inode);
+
+	return ((erx_tmp_attr_t){ .kind = file == NULL ? ERX_TMP_DIRECTORY : ERX_TMP_FILE, .mode = r.mode, .nlink = 1,
+	    .size = (int64_t)r.size, .blocks = (r.size + 511) / 512, .ino = r.inode });
+}
+
+/*
+ * The attributes of a description's file: a /tmp node's from the tree,
+ * never from a value kept, and a release file's or directory's from the
+ * table.  0, or SHORT should the tree want a page.
+ */
+static int
+description_attr(erx_file_core_t *c, const description_t *d, int64_t now, erx_tmp_attr_t *attr, uint32_t *lack)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
+	erx_tmp_reply_t t;
+	int error;
+
+	if (d->kind == DESCRIPTION_RELEASE) {
+		*attr = release_attr(d->file.release.directory ? NULL : &c->release->files[d->file.release.file],
+		    d->file.release.inode);
+		return (0);
+	}
+	q.u.node.ino = d->file.tmp.ino;
+	if ((error = tree_step(c, &q, now, &t, lack)) == 0)
+		*attr = t.attr;
+	return (error);
+}
 
 erx_file_effects_t
 erx_file_tmp_start(erx_file_core_t *c, uint64_t cap, int64_t now)
@@ -590,22 +637,17 @@ reach(erx_file_core_t *c, uint64_t label, uint64_t open, const description_t **d
 	return (0);
 }
 
-/* fstat: a node of /tmp's tree is answered here, from the tree, never from a value kept; an owner's open is carried. */
+/* fstat: a /tmp node or a release file is answered here (description_attr); an owner's open is carried. */
 erx_file_effects_t
 erx_file_open_getattr(erx_file_core_t *c, uint64_t label, uint64_t open, int64_t now, erx_file_tmp_answer_t *a)
 {
-	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
 	const description_t *d;
-	erx_tmp_reply_t r;
 	uint32_t lack = 0;
 	int error;
 
 	memset(a, 0, sizeof(*a));
-	if ((error = reach(c, label, open, &d, a)) == 0 && d->kind == DESCRIPTION_TMP) {
-		q.u.node.ino = d->file.tmp.ino;
-		if ((error = tree_step(c, &q, now, &r, &lack)) == 0)
-			a->attr = r.attr;
-	}
+	if ((error = reach(c, label, open, &d, a)) == 0 && d->kind != DESCRIPTION_OWNER)
+		error = description_attr(c, d, now, &a->attr, &lack);
 	return (erx_file_leave(c, answered(error, lack, a)));
 }
 
@@ -1137,6 +1179,14 @@ _Static_assert(sizeof(erx_file_getattr_reply_t) <= sizeof(((erx_file_answer_t *)
 #define	RESEND	(-2)
 _Static_assert(RESEND != SHORT, "resend is no short step");
 
+/*
+ * What an open answers beside them when it meets a release file whose
+ * check has not passed: the step is short, c->check names the file, and
+ * nothing has changed (erx_file_core_release).
+ */
+#define	UNCHECKED	(-3)
+_Static_assert(UNCHECKED != SHORT && UNCHECKED != RESEND, "unchecked is a short step of its own");
+
 /* The most names a walk of an entry's root and a place's names passes. */
 #define	WALK_NAMES_MAX	(2u * ERX_NS_NAMES_MAX)
 
@@ -1156,12 +1206,12 @@ joined(erx_file_core_t *c, erx_ns_names_t root, erx_ns_names_t names, erx_ns_nam
 }
 
 /*
- * Walks names from the tree's root as the resolver asks a walk: the kind of
+ * Walks names from /tmp's root as the resolver asks a walk: the kind of
  * each name until the first that is no directory, and in reply->end the
  * errno the walk stopped with.  0, or SHORT should the tree want a page.
  */
 static int
-walk(erx_file_core_t *c, erx_ns_names_t names, uint8_t kinds[WALK_NAMES_MAX], erx_resolve_reply_t *reply,
+tmp_walk(erx_file_core_t *c, erx_ns_names_t names, uint8_t kinds[WALK_NAMES_MAX], erx_resolve_reply_t *reply,
     uint32_t *lack)
 {
 	erx_tmp_request_t q = { .op = ERX_TMP_LOOKUP };
@@ -1190,6 +1240,51 @@ walk(erx_file_core_t *c, erx_ns_names_t names, uint8_t kinds[WALK_NAMES_MAX], er
 		at += n + 1;
 	}
 	return (0);
+}
+
+/*
+ * Walks names on the release from its top, each name's path looked up in
+ * the table: as walk answers, with no link, since the release has none.
+ */
+static void
+release_walk(const erx_release_fs_t *fs, erx_ns_names_t names, uint8_t kinds[WALK_NAMES_MAX],
+    erx_resolve_reply_t *reply)
+{
+	size_t at = 0;
+	uint32_t file;
+
+	*reply = (erx_resolve_reply_t){ .kinds = kinds };
+	while (at < names.len && reply->count < WALK_NAMES_MAX) {
+		const char *slash = memchr(names.text + at, '/', names.len - at);
+		const size_t end = slash != NULL ? (size_t)(slash - names.text) : names.len;
+		const erx_release_fs_kind_t kind = erx_release_fs_lookup(fs, (const uint8_t *)names.text, end, &file);
+
+		if (kind == ERX_RELEASE_FS_MISSING || kind == ERX_RELEASE_FS_NOT_DIRECTORY) {
+			reply->end = kind == ERX_RELEASE_FS_MISSING ? ENOENT : ENOTDIR;
+			return;
+		}
+		kinds[reply->count++] = kind == ERX_RELEASE_FS_DIRECTORY ? ERX_RESOLVE_DIRECTORY : ERX_RESOLVE_OTHER;
+		if (kind != ERX_RELEASE_FS_DIRECTORY)
+			return;
+		at = end + 1;
+	}
+}
+
+/*
+ * Walks names from the root of the tree of kind, /tmp's or the release's,
+ * as the resolver asks a walk: the kind of each name until the first that
+ * is no directory, and in reply->end the errno the walk stopped with.  0,
+ * or SHORT should /tmp's tree want a page.
+ */
+static int
+walk(erx_file_core_t *c, erx_file_provider_kind_t tree, erx_ns_names_t names, uint8_t kinds[WALK_NAMES_MAX],
+    erx_resolve_reply_t *reply, uint32_t *lack)
+{
+	if (tree == ERX_FILE_PROVIDER_RELEASE) {
+		release_walk(c->release, names, kinds, reply);
+		return (0);
+	}
+	return (tmp_walk(c, names, kinds, reply, lack));
 }
 
 /* Reads the link at names on the tree for the resolution: its text, or the errno of the look-up, handed on. */
@@ -1221,7 +1316,7 @@ names_count(erx_ns_names_t names)
 }
 
 /*
- * A parent's action, dir its names on the tree in c->names and last the
+ * A parent's action on the tree of kind tree, dir its names on it in c->names and last the
  * operation's name: walks dir and then last.  0 with *target the names of
  * last on the tree and reply->kinds NULL when the operation is performed
  * there: every name of dir a directory, and last missing, no link, or a link
@@ -1230,8 +1325,8 @@ names_count(erx_ns_names_t names)
  * one more kind.  ENAMETOOLONG, or SHORT.
  */
 static int
-parent(erx_file_core_t *c, erx_ns_names_t dir, erx_ns_names_t last, bool follow, uint8_t kinds[WALK_NAMES_MAX],
-    erx_resolve_reply_t *reply, erx_ns_names_t *target, uint32_t *lack)
+parent(erx_file_core_t *c, erx_file_provider_kind_t tree, erx_ns_names_t dir, erx_ns_names_t last, bool follow,
+    uint8_t kinds[WALK_NAMES_MAX], erx_resolve_reply_t *reply, erx_ns_names_t *target, uint32_t *lack)
 {
 	const size_t n = names_count(dir);
 	const size_t sep = dir.len > 0 ? 1 : 0;
@@ -1242,7 +1337,7 @@ parent(erx_file_core_t *c, erx_ns_names_t dir, erx_ns_names_t last, bool follow,
 	memcpy(c->names + dir.len, "/", sep);
 	memcpy(c->names + dir.len + sep, last.text, last.len);
 	*target = (erx_ns_names_t){ c->names, dir.len + sep + last.len };
-	if (walk(c, *target, kinds, reply, lack) == SHORT)
+	if (walk(c, tree, *target, kinds, reply, lack) == SHORT)
 		return (SHORT);
 	if (reply->count < n || (n > 0 && kinds[n - 1] != ERX_RESOLVE_DIRECTORY))
 		return (0);
@@ -1259,12 +1354,13 @@ parent(erx_file_core_t *c, erx_ns_names_t dir, erx_ns_names_t last, bool follow,
  * the place a directory's description holds, over the image's own table,
  * for op under the resolver's flags (ERX_RESOLVE_FOLLOW,
  * ERX_RESOLVE_WILLBEDIR), performing
- * each walk and link read on /tmp's tree: 0 with the target's names on the
+ * each walk and link read on the tree of the entry it passes, /tmp's or the
+ * release's: 0 with the target's names on that
  * tree in *target and its entry in *entry; an errno the core answers; SHORT;
  * or RESEND.  The image's table is its whole table, so a name no entry
  * places is placed by none and answers ENOENT, and an entry whose
  * provider has ended answers EIO (docs/design-file-requests.md, "One
- * resolver").  An action on an entry of any other kind, release, bin,
+ * resolver").  An action on an entry of any other kind, bin,
  * grant, row or handler, is RESEND, the handler's, as are the empty root
  * and a path above the root, until the core serves them.  A create's or a delete's EROFS comes from the
  * empty root and is RESEND too.
@@ -1277,6 +1373,7 @@ resolve(erx_file_core_t *c, const image_t *im, erx_ns_names_t base, const char *
 	uint8_t kinds[WALK_NAMES_MAX];
 	erx_resolve_action_t action;
 	erx_resolve_reply_t reply;
+	erx_file_provider_kind_t tree;
 	erx_ns_names_t names;
 
 	erx_resolve_start(&c->resolve, &ns->table, base, path, len, op, flags, &action);
@@ -1296,20 +1393,23 @@ resolve(erx_file_core_t *c, const image_t *im, erx_ns_names_t base, const char *
 		case ERX_RESOLVE_NOWHERE:
 			return (ENOENT);
 		}
-		if (ns->providers[action.entry].kind == ERX_FILE_PROVIDER_ENDED)
+		tree = ns->providers[action.entry].kind;
+		if (tree == ERX_FILE_PROVIDER_ENDED)
 			return (EIO);
-		if (ns->providers[action.entry].kind != ERX_FILE_PROVIDER_TMP || c->tmp == NULL)
+		if (!(tree == ERX_FILE_PROVIDER_TMP && c->tmp != NULL) &&
+		    !(tree == ERX_FILE_PROVIDER_RELEASE && c->release != NULL))
 			return (RESEND);
 		if (!joined(c, action.root, action.names, &names))
 			return (ENAMETOOLONG);
+		/* Only /tmp's walk reports a link, so only its links are read. */
 		if (action.step == ERX_RESOLVE_READ_LINK) {
 			if (read_link(c, names, &action, lack) == SHORT)
 				return (SHORT);
 			continue;
 		}
 		if (action.step == ERX_RESOLVE_PARENT) {
-			const int done = parent(c, names, action.last, (flags & ERX_RESOLVE_FOLLOW) != 0, kinds, &reply, target,
-			    lack);
+			const int done = parent(c, tree, names, action.last, (flags & ERX_RESOLVE_FOLLOW) != 0, kinds, &reply,
+			    target, lack);
 
 			if (done != 0)
 				return (done);
@@ -1320,7 +1420,7 @@ resolve(erx_file_core_t *c, const image_t *im, erx_ns_names_t base, const char *
 			erx_resolve_walked(&c->resolve, &reply, &action);
 			continue;
 		}
-		if (walk(c, names, kinds, &reply, lack) == SHORT)
+		if (walk(c, tree, names, kinds, &reply, lack) == SHORT)
 			return (SHORT);
 		/* A target the walk reached, as the resolver judges it, is the place. */
 		if (action.step == ERX_RESOLVE_TARGET && erx_resolve_reached(&c->resolve, &reply)) {
@@ -1375,7 +1475,7 @@ typedef struct where {
  * which im's own table then resolves from, whoever opened the directory
  * (docs/design-file-requests.md, "Descriptions").  0 with the names in
  * *base; EBADF for an open the image's table does not hold, ENOTDIR for a
- * file's and ENOTSUP for a description that holds no place: an owner's
+ * file's, a release directory's always holding its place, and ENOTSUP for a description that holds no place: an owner's
  * open, or a directory the session's own Erlang opened.  A place of
  * another kind is an owner's record's, never a program's: RESEND.
  */
@@ -1401,6 +1501,8 @@ base_of(erx_file_core_t *c, const image_t *im, where_t w, erx_ns_names_t *base, 
 		*base = (erx_ns_names_t){ c->place_text, place_gather(d, c->place_text) };
 		return (0);
 	}
+	if (d->kind == DESCRIPTION_RELEASE)
+		return (ENOTDIR);
 	if (d->kind != DESCRIPTION_TMP)
 		return (ENOTSUP);
 	q.u.node.ino = d->file.tmp.ino;
@@ -1432,6 +1534,43 @@ resolve_place(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r,
 }
 
 /*
+ * The attributes of target, names on the tree of kind tree as a
+ * resolution reached them: looked up on /tmp's tree and its node's asked,
+ * or looked up in the release's table.  0, an errno, or SHORT.
+ */
+static int
+target_attr(erx_file_core_t *c, erx_file_provider_kind_t tree, erx_ns_names_t target, int64_t now,
+    erx_tmp_attr_t *attr, uint32_t *lack)
+{
+	const uint8_t *path = (const uint8_t *)target.text;
+	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
+	erx_tmp_reply_t t;
+	uint32_t file;
+	int error;
+
+	if (tree == ERX_FILE_PROVIDER_RELEASE) {
+		switch (erx_release_fs_lookup(c->release, path, target.len, &file)) {
+		case ERX_RELEASE_FS_FILE:
+			*attr = release_attr(&c->release->files[file],
+			    erx_release_fs_inode(c->release, path, target.len));
+			return (0);
+		case ERX_RELEASE_FS_DIRECTORY:
+			*attr = release_attr(NULL, erx_release_fs_inode(c->release, path, target.len));
+			return (0);
+		case ERX_RELEASE_FS_NOT_DIRECTORY:
+			return (ENOTDIR);
+		case ERX_RELEASE_FS_MISSING:
+			return (ENOENT);
+		}
+	}
+	if ((error = look_up(c, target.text, target.len, now, &q.u.node.ino, lack)) != 0 ||
+	    (error = tree_step(c, &q, now, &t, lack)) != 0)
+		return (error);
+	*attr = t.attr;
+	return (0);
+}
+
+/*
  * A stat by path, from "/", the image's working directory or a directory's
  * open, resolved over its table: 0 with the node's attributes and the
  * entry's dev, an errno, SHORT or RESEND.
@@ -1440,10 +1579,8 @@ static int
 stat_path(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, erx_tmp_attr_t *attr, uint64_t *dev,
     uint32_t *lack)
 {
-	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
 	erx_file_getattr_head_t g;
 	erx_ns_names_t target;
-	erx_tmp_reply_t t;
 	size_t entry;
 	int error;
 
@@ -1452,10 +1589,8 @@ stat_path(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, erx
 	    &entry, lack);
 	if (error != 0)
 		return (error);
-	if ((error = look_up(c, target.text, target.len, 0, &q.u.node.ino, lack)) != 0 ||
-	    (error = tree_step(c, &q, 0, &t, lack)) != 0)
+	if ((error = target_attr(c, im->ns->providers[entry].kind, target, 0, attr, lack)) != 0)
 		return (error);
-	*attr = t.attr;
 	*dev = im->ns->providers[entry].entry.dev;
 	return (0);
 }
@@ -1474,10 +1609,9 @@ static int
 chdir_path(erx_file_core_t *c, image_t *im, const erx_file_record_t *r, uint8_t *slot, uint32_t *len,
     uint32_t *lack)
 {
-	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
 	erx_file_chdir_head_t h;
 	erx_ns_names_t target, place;
-	erx_tmp_reply_t t;
+	erx_tmp_attr_t attr;
 	size_t entry;
 	int error;
 
@@ -1486,13 +1620,12 @@ chdir_path(erx_file_core_t *c, image_t *im, const erx_file_record_t *r, uint8_t 
 	    &entry, lack);
 	if (error != 0)
 		return (error);
-	if ((error = look_up(c, target.text, target.len, 0, &q.u.node.ino, lack)) != 0 ||
-	    (error = tree_step(c, &q, 0, &t, lack)) != 0)
+	if ((error = target_attr(c, im->ns->providers[entry].kind, target, 0, &attr, lack)) != 0)
 		return (error);
-	if (t.attr.kind != ERX_TMP_DIRECTORY)
+	if (attr.kind != ERX_TMP_DIRECTORY)
 		return (ENOTDIR);
-	/* /tmp keeps one owner, so the search bit is the owner's, as erx_core_file:set_cwd reads it. */
-	if ((t.attr.mode & S_IXUSR) == 0)
+	/* /tmp and the release keep one owner, so the search bit is the owner's, as erx_core_file:set_cwd reads it. */
+	if ((attr.mode & S_IXUSR) == 0)
 		return (EACCES);
 	/* The resolver's place is plain names within ERX_PATH_MAX, so "/" and it fit a slot. */
 	place = erx_resolve_place(&c->resolve);
@@ -1506,20 +1639,69 @@ chdir_path(erx_file_core_t *c, image_t *im, const erx_file_record_t *r, uint8_t 
 _Static_assert(ERX_PATH_MAX + 1 <= ERX_PROG_DATA_SLOT_BYTES, "a chdir's answer fits its slot");
 
 /*
- * Whether a mount point of table ns lies below place, plain names: a
- * listing of place would show it.
+ * An open of target, names on the release, resolved through entry, as
+ * open_path makes one, in open(2)'s order with O_CREAT: the walk's errors
+ * first (ENOENT, ENOTDIR), then EEXIST for an exclusive create of a name
+ * that exists, EISDIR for a directory created or opened to write, and only
+ * then EROFS for any other create, write or truncation, which the release
+ * never takes; and ENOTDIR for a file with O_DIRECTORY.  A file is opened
+ * only once its check has passed (erx_file_core_release), else UNCHECKED
+ * with nothing changed.  A directory's description holds its place, as a
+ * /tmp directory's does, whatever lies below it, and the first entry at
+ * or below it with its names' length, which its listing reads.
  */
-static bool
-mount_below(const erx_file_ns_t *ns, erx_ns_names_t place)
+static int
+release_open(erx_file_core_t *c, uint32_t image, const erx_file_open_head_t *h, erx_ns_names_t target,
+    erx_file_entry_t entry, uint64_t *open, uint32_t *lack)
 {
-	for (size_t i = 0; i < ns->table.count; i++) {
-		const erx_ns_names_t p = ns->table.entries[i].point;
+	const uint64_t label = erx_file_caller_label(c, image);
+	const bool create = (h->flags & ERX_FILE_OPEN_CREATE) != 0;
+	const bool changes = h->access == ERX_FILE_ACCESS_WRITE || h->access == ERX_FILE_ACCESS_RDWR ||
+	    (h->flags & ERX_FILE_OPEN_TRUNC) != 0;
+	const uint8_t *path = (const uint8_t *)target.text;
+	erx_ns_names_t place = { 0 };
+	place_cell_t *cells = NULL;
+	erx_release_fs_kind_t kind;
+	uint32_t file = 0, d;
+	int error;
 
-		if (p.len > place.len && (place.len == 0 ||
-		    (memcmp(p.text, place.text, place.len) == 0 && p.text[place.len] == '/')))
-			return (true);
+	kind = erx_release_fs_lookup(c->release, path, target.len, &file);
+	if (kind == ERX_RELEASE_FS_MISSING || kind == ERX_RELEASE_FS_NOT_DIRECTORY)
+		return (kind == ERX_RELEASE_FS_NOT_DIRECTORY ? ENOTDIR : create ? EROFS : ENOENT);
+	if (create && (h->flags & ERX_FILE_OPEN_EXCL) != 0)
+		return (EEXIST);
+	if (kind == ERX_RELEASE_FS_DIRECTORY && (create || changes))
+		return (EISDIR);
+	if (changes)
+		return (EROFS);
+	if (kind == ERX_RELEASE_FS_FILE && (h->flags & ERX_FILE_OPEN_DIRECTORY) != 0)
+		return (ENOTDIR);
+	if (!description_row_free(c) || !description_pooled(c, label))
+		return (ENFILE);
+	if ((error = open_room(c, label)) != 0)
+		return (error);
+	if (kind == ERX_RELEASE_FS_FILE && !erx_release_fs_checked(c->release, file)) {
+		c->check = file + 1;
+		return (UNCHECKED);
 	}
-	return (false);
+	/* The place's cells are made first, so an open that succeeds needs nothing it could lack. */
+	if (kind == ERX_RELEASE_FS_DIRECTORY) {
+		place = erx_resolve_place(&c->resolve);
+		if (!erx_file_reserve_covers(&c->reserve, erx_cells_pages(&c->places, place_cells(place.len)), lack))
+			return (SHORT);
+		cells = place_make(c, place);
+	}
+	d = description_take(c, label, DESCRIPTION_RELEASE,
+	    h->access == ERX_FILE_ACCESS_NONE ? ERX_TMP_NONE : ERX_TMP_READ,
+	    entry);
+	c->description[d].file.release.file = file;
+	c->description[d].file.release.inode = erx_release_fs_inode(c->release, path, target.len);
+	c->description[d].file.release.length = (uint16_t)target.len;
+	c->description[d].file.release.directory = kind == ERX_RELEASE_FS_DIRECTORY;
+	c->description[d].place = cells;
+	c->description[d].place_len = (uint16_t)place.len;
+	*open = open_take(c, label, d);
+	return (0);
 }
 
 /*
@@ -1531,10 +1713,7 @@ mount_below(const erx_file_ns_t *ns, erx_ns_names_t place)
  * place the path reached, which openat, fchdir and every *at call from it
  * start at (docs/design-file-requests.md, "Descriptions"); O_CREAT without
  * O_EXCL there is EISDIR, as vn_open_cred answers it.  The core leaves to
- * the handler a create whose path ends in '/', and a directory with a
- * mount point of the image's table below it, whose listing shows the
- * mount points, which only the handler's listing merges (track
- * file_core_listings).  O_CREAT with O_EXCL follows no last link, as
+ * the handler a create whose path ends in '/'.  O_CREAT with O_EXCL follows no last link, as
  * FreeBSD's vn_open_cred clears FOLLOW for it.
  */
 static int
@@ -1571,6 +1750,8 @@ open_path(erx_file_core_t *c, uint32_t image, const erx_file_record_t *r, int64_
 	    follow ? ERX_RESOLVE_FOLLOW : 0, &target, &entry, lack);
 	if (error != 0)
 		return (error);
+	if (im->ns->providers[entry].kind == ERX_FILE_PROVIDER_RELEASE)
+		return (release_open(c, image, &h, target, im->ns->providers[entry].entry, open, lack));
 	/* A name missing, or anything else the look-up answers, is the open's to answer. */
 	if (look_up(c, target.text, target.len, now, &q.u.node.ino, lack) == 0) {
 		if ((error = tree_step(c, &q, now, &t, lack)) != 0)
@@ -1579,8 +1760,6 @@ open_path(erx_file_core_t *c, uint32_t image, const erx_file_record_t *r, int64_
 	}
 	if (directory && create && !excl)
 		return (EISDIR);
-	if (directory && mount_below(im->ns, erx_resolve_place(&c->resolve)))
-		return (RESEND);
 	/* The place's cells are made first, so an open that succeeds needs nothing it could lack. */
 	if (directory) {
 		place = erx_resolve_place(&c->resolve);
@@ -1707,17 +1886,16 @@ io_open(erx_file_core_t *c, description_t *d, const erx_file_record_t *r, uint8_
 }
 
 /*
- * lseek of a /tmp description d, as FreeBSD's vn_seek moves a regular
- * file's offset: from the start, the offset, or the file's size, which the
- * tree answers; EINVAL for a result below 0 and EOVERFLOW past OFF_MAX.
+ * lseek of a /tmp or a release description d, as FreeBSD's vn_seek moves a regular
+ * file's offset: from the start, the offset, or the file's size
+ * (description_attr); EINVAL for a result below 0 and EOVERFLOW past OFF_MAX.
  */
 static int
 seek_open(erx_file_core_t *c, description_t *d, const erx_file_record_t *r, int64_t now, uint64_t *to,
     uint32_t *lack)
 {
-	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
 	erx_file_seek_head_t h;
-	erx_tmp_reply_t t;
+	erx_tmp_attr_t attr;
 	int64_t base = 0, moved;
 	int error;
 
@@ -1725,10 +1903,9 @@ seek_open(erx_file_core_t *c, description_t *d, const erx_file_record_t *r, int6
 	if (h.whence == ERX_FILE_WHENCE_CUR) {
 		base = (int64_t)d->offset;
 	} else if (h.whence == ERX_FILE_WHENCE_EOF) {
-		q.u.node.ino = d->file.tmp.ino;
-		if ((error = tree_step(c, &q, now, &t, lack)) != 0)
+		if ((error = description_attr(c, d, now, &attr, lack)) != 0)
 			return (error);
-		base = (int64_t)t.attr.size;
+		base = (int64_t)attr.size;
 	}
 	if (__builtin_add_overflow(base, h.offset, &moved))
 		return (h.offset > 0 ? EOVERFLOW : EINVAL);
@@ -1737,6 +1914,74 @@ seek_open(erx_file_core_t *c, description_t *d, const erx_file_record_t *r, int6
 	d->offset = (uint64_t)moved;
 	*to = d->offset;
 	return (0);
+}
+
+/*
+ * A read of a release description d, as io_open answers one: the file's
+ * bytes from the mapped release into the record's slot, at most what a
+ * /tmp read moves and none at or past its end; EISDIR for a directory and
+ * EBADF for an open with no read.  Its file passed its check at the open.
+ */
+static int
+release_read(const erx_file_core_t *c, description_t *d, const erx_file_record_t *r, uint8_t *slot, uint64_t *count,
+    uint64_t *at)
+{
+	const erx_release_fs_file_t *f = &c->release->files[d->file.release.file];
+	erx_file_read_head_t h;
+	uint64_t offset, n;
+	bool here;
+
+	if (d->file.release.directory)
+		return (EISDIR);
+	if (d->access == ERX_TMP_NONE)
+		return (EBADF);
+	memcpy(&h, r->head, sizeof(h));
+	here = h.offset == ERX_FILE_IO_OFFSET_HERE;
+	offset = here ? d->offset : h.offset;
+	n = offset < f->size ? f->size - offset : 0;
+	n = n < h.count ? n : h.count;
+	n = n < ERX_TMP_READ_MAX ? n : ERX_TMP_READ_MAX;
+	if (n > 0)
+		memcpy(slot, c->release_base + f->offset + offset, (size_t)n);
+	*count = n;
+	*at = offset;
+	if (here)
+		d->offset = offset + n;
+	return (0);
+}
+
+/*
+ * A call by an open on a release description d, the image open o's: close
+ * ends the open; read as release_read; lseek as seek_open; fstat the
+ * table's attributes and dev the entry's; fsync has nothing to do.  A
+ * write is EBADF, the open having taken no write, and every other change
+ * EROFS.  A listing is the step's, as every directory's open lists
+ * (listing).
+ */
+static int
+release_call(erx_file_core_t *c, const image_open_t *o, description_t *d, const erx_file_record_t *r, uint8_t *slot,
+    int64_t now, erx_tmp_attr_t *attr, uint64_t *dev, uint64_t *count, uint64_t *at, uint32_t *lack)
+{
+	switch (r->op->number) {
+	case ERX_FILE_OP_CLOSE:
+		open_end(c, (uint32_t)(o - c->image_open), now);
+		return (0);
+	case ERX_FILE_OP_READ:
+		return (release_read(c, d, r, slot, count, at));
+	case ERX_FILE_OP_WRITE:
+		return (EBADF);
+	case ERX_FILE_OP_SEEK:
+		return (seek_open(c, d, r, now, at, lack));
+	case ERX_FILE_OP_SETATTR:
+		return (EROFS);
+	case ERX_FILE_OP_FSYNC:
+		return (0);
+	case ERX_FILE_OP_GETATTR:
+		*dev = d->dev;
+		return (description_attr(c, d, now, attr, lack));
+	default:
+		return (EINVAL);
+	}
 }
 
 /*
@@ -1828,13 +2073,14 @@ setattr_open(erx_file_core_t *c, const description_t *d, const erx_file_record_t
 /* resolve_place with the rights of the entry the path resolved through in *rights. */
 static int
 resolve_span(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, where_t w, size_t i,
-    enum erx_resolve_op op, unsigned int flags, erx_ns_names_t *target, erx_file_rights_t *rights, uint32_t *lack)
+    enum erx_resolve_op op, unsigned int flags, erx_ns_names_t *target, erx_file_provider_t *provider,
+    uint32_t *lack)
 {
 	size_t entry;
 	int error;
 
 	if ((error = resolve_place(c, im, r, w, i, op, flags, target, &entry, lack)) == 0)
-		*rights = im->ns->providers[entry].entry.rights;
+		*provider = im->ns->providers[entry];
 	return (error);
 }
 
@@ -1887,7 +2133,7 @@ rename_paths(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, 
 	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
 	uint8_t name[ERX_NAME_MAX];
 	erx_file_rename_head_t h;
-	erx_file_rights_t rights;
+	erx_file_provider_t provider;
 	erx_ns_names_t from, to;
 	erx_tmp_bytes_t last;
 	uint64_t dir;
@@ -1895,9 +2141,9 @@ rename_paths(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, 
 	int error;
 
 	memcpy(&h, r->head, sizeof(h));
-	if ((error = resolve_span(c, im, r, WHERE(h.place), 0, ERX_RESOLVE_DELETE, 0, &from, &rights, lack)) != 0)
+	if ((error = resolve_span(c, im, r, WHERE(h.place), 0, ERX_RESOLVE_DELETE, 0, &from, &provider, lack)) != 0)
 		return (error);
-	if (rights != ERX_FILE_RW)
+	if (provider.entry.rights != ERX_FILE_RW)
 		return (EROFS);
 	if (from.len == 0)
 		return (EBUSY);
@@ -1911,10 +2157,10 @@ rename_paths(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, 
 	last.p = name;
 	directory = t->attr.kind == ERX_TMP_DIRECTORY;
 	error = resolve_span(c, im, r, WHERE(h.to), 1, ERX_RESOLVE_RENAME, directory ? ERX_RESOLVE_WILLBEDIR : 0, &to,
-	    &rights, lack);
+	    &provider, lack);
 	if (error != 0)
 		return (error == EISDIR && directory ? EINVAL : error);
-	return (names_rename(c, dir, last, to, rights, now, t, lack));
+	return (names_rename(c, dir, last, to, provider.entry.rights, now, t, lack));
 }
 
 /*
@@ -1933,7 +2179,7 @@ link_paths(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, in
     uint32_t *lack)
 {
 	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
-	erx_file_rights_t from_rights, to_rights;
+	erx_file_provider_t from_provider, to_provider;
 	erx_file_link_head_t h;
 	erx_ns_names_t from, to;
 	uint64_t there;
@@ -1941,17 +2187,18 @@ link_paths(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, in
 
 	memcpy(&h, r->head, sizeof(h));
 	error = resolve_span(c, im, r, WHERE(h.place), 0, ERX_RESOLVE_LOOKUP, link_flags(WHERE(h.place).link), &from,
-	    &from_rights, lack);
-	if (error == 0)
-		error = look_up(c, from.text, from.len, now, &q.u.node.ino, lack);
-	if (error == 0)
+	    &from_provider, lack);
+	/* A release file is linked nowhere: its rights take no write, so the link below answers EROFS or EXDEV. */
+	if (error == 0 && from_provider.kind == ERX_FILE_PROVIDER_RELEASE)
+		error = target_attr(c, from_provider.kind, from, now, &t->attr, lack);
+	else if (error == 0 && (error = look_up(c, from.text, from.len, now, &q.u.node.ino, lack)) == 0)
 		error = tree_step(c, &q, now, t, lack);
 	if (error == 0 && t->attr.kind == ERX_TMP_DIRECTORY)
 		error = EPERM;
 	if (error == 0)
-		error = resolve_span(c, im, r, WHERE(h.to), 1, ERX_RESOLVE_CREATE, 0, &to, &to_rights, lack);
+		error = resolve_span(c, im, r, WHERE(h.to), 1, ERX_RESOLVE_CREATE, 0, &to, &to_provider, lack);
 	/* Through an rw entry from one of other rights: a name there is EEXIST, as the look-up finds it, else EXDEV. */
-	if (error == 0 && to_rights == ERX_FILE_RW && from_rights != to_rights) {
+	if (error == 0 && to_provider.entry.rights == ERX_FILE_RW && from_provider.entry.rights != to_provider.entry.rights) {
 		error = look_up(c, to.text, to.len, now, &there, lack);
 		if (error == 0)
 			error = EEXIST;
@@ -1960,7 +2207,7 @@ link_paths(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, in
 	}
 	if (error != 0)
 		return (error);
-	return (names_link(c, q.u.node.ino, to, to_rights, now, t, lack));
+	return (names_link(c, q.u.node.ino, to, to_provider.entry.rights, now, t, lack));
 }
 
 /*
@@ -1981,7 +2228,6 @@ static int
 by_name(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, uint8_t *slot, int64_t now,
     erx_tmp_reply_t *t, uint32_t *count, uint32_t *lack)
 {
-	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
 	union {
 		erx_file_mkdir_head_t		mkdir;
 		erx_file_unlink_head_t		unlink;
@@ -1990,7 +2236,7 @@ by_name(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, uint8
 		erx_file_setattr_head_t		setattr;
 		erx_file_access_head_t		access;
 	} h;
-	erx_file_rights_t rights;
+	erx_file_provider_t provider;
 	erx_ns_names_t target, text;
 	erx_tmp_changes_t changes;
 	int error;
@@ -2002,20 +2248,20 @@ by_name(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, uint8
 		if (h.mkdir.hold != 0)
 			return (RESEND);
 		if ((error = resolve_span(c, im, r, WHERE(h.mkdir.place), 0, ERX_RESOLVE_CREATE, ERX_RESOLVE_WILLBEDIR,
-		    &target, &rights, lack)) != 0)
+		    &target, &provider, lack)) != 0)
 			return (error);
 		/* The mode masked to ACCESSPERMS, 0777, as kern_mkdirat masks it and prim_file's erx_call_at/3 does. */
-		return (names_mkdir(c, target, h.mkdir.mode & 0777u, rights, now, t, lack));
+		return (names_mkdir(c, target, h.mkdir.mode & 0777u, provider.entry.rights, now, t, lack));
 	case ERX_FILE_OP_UNLINK:
 		/*
 		 * Without AT_REMOVEDIR, a directory, the tree's EISDIR, and a last ".",
 		 * the resolver's EINVAL, are EPERM, as kern_funlinkat answers them and
 		 * prim_file's erx_call_at/3 does; the resolver's EISDIR for "/" stays.
 		 */
-		if ((error = resolve_span(c, im, r, WHERE(h.unlink.place), 0, ERX_RESOLVE_DELETE, 0, &target, &rights,
+		if ((error = resolve_span(c, im, r, WHERE(h.unlink.place), 0, ERX_RESOLVE_DELETE, 0, &target, &provider,
 		    lack)) == 0) {
 			error = names_unlink(c, target, h.unlink.directory != 0 ? ERX_TMP_UNLINK_DIRECTORY :
-			    ERX_TMP_UNLINK_FILE, rights, now, t, lack);
+			    ERX_TMP_UNLINK_FILE, provider.entry.rights, now, t, lack);
 			if (h.unlink.directory == 0 && error == EISDIR)
 				error = EPERM;
 		}
@@ -2023,15 +2269,21 @@ by_name(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, uint8
 	case ERX_FILE_OP_SYMLINK:
 		if (!span_text(r, 1, &text))
 			return (RESEND);
-		if ((error = resolve_span(c, im, r, WHERE(h.symlink.place), 0, ERX_RESOLVE_CREATE, 0, &target, &rights,
+		if ((error = resolve_span(c, im, r, WHERE(h.symlink.place), 0, ERX_RESOLVE_CREATE, 0, &target, &provider,
 		    lack)) != 0)
 			return (error);
-		return (names_symlink(c, target, (erx_tmp_bytes_t){ (const uint8_t *)text.text, text.len }, rights, now, t,
-		    lack));
+		return (names_symlink(c, target, (erx_tmp_bytes_t){ (const uint8_t *)text.text, text.len },
+		    provider.entry.rights, now, t, lack));
 	case ERX_FILE_OP_READLINK:
-		if ((error = resolve_span(c, im, r, WHERE(h.readlink.place), 0, ERX_RESOLVE_LOOKUP, 0, &target, &rights,
-		    lack)) != 0 ||
-		    (error = names_readlink(c, target, now, t, lack)) != 0)
+		if ((error = resolve_span(c, im, r, WHERE(h.readlink.place), 0, ERX_RESOLVE_LOOKUP, 0, &target, &provider,
+		    lack)) != 0)
+			return (error);
+		/* The release holds no link: a name it holds is EINVAL, as readlink answers a file. */
+		if (provider.kind == ERX_FILE_PROVIDER_RELEASE) {
+			error = target_attr(c, provider.kind, target, now, &t->attr, lack);
+			return (error != 0 ? error : EINVAL);
+		}
+		if ((error = names_readlink(c, target, now, t, lack)) != 0)
 			return (error);
 		memcpy(slot, t->text.p, t->text.len);
 		*count = (uint32_t)t->text.len;
@@ -2039,16 +2291,15 @@ by_name(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, uint8
 	case ERX_FILE_OP_SETATTR:
 		if ((error = changes_of(&h.setattr, &changes)) != 0 ||
 		    (error = resolve_span(c, im, r, WHERE(h.setattr.place), 0, ERX_RESOLVE_LOOKUP,
-		    link_flags(WHERE(h.setattr.place).link), &target, &rights, lack)) != 0)
+		    link_flags(WHERE(h.setattr.place).link), &target, &provider, lack)) != 0)
 			return (error);
-		return (names_setattr(c, target, &changes, rights, now, t, lack));
+		return (names_setattr(c, target, &changes, provider.entry.rights, now, t, lack));
 	case ERX_FILE_OP_ACCESS:
 		if ((error = resolve_span(c, im, r, WHERE(h.access.place), 0, ERX_RESOLVE_LOOKUP,
-		    link_flags(WHERE(h.access.place).link), &target, &rights, lack)) != 0 ||
-		    (error = look_up(c, target.text, target.len, now, &q.u.node.ino, lack)) != 0 ||
-		    (error = tree_step(c, &q, now, t, lack)) != 0)
+		    link_flags(WHERE(h.access.place).link), &target, &provider, lack)) != 0 ||
+		    (error = target_attr(c, provider.kind, target, now, &t->attr, lack)) != 0)
 			return (error);
-		return (access_answer(h.access.mode, rights, &t->attr));
+		return (access_answer(h.access.mode, provider.entry.rights, &t->attr));
 	case ERX_FILE_OP_RENAME:
 		return (rename_paths(c, im, r, now, t, lack));
 	case ERX_FILE_OP_LINK:
@@ -2069,61 +2320,263 @@ le_put(uint8_t *p, uint64_t v, size_t n)
 }
 
 /*
- * A readdir of a /tmp directory's description d into slot, after the
- * cookie the record's offset gives, or for `here` the description's own,
- * which the entries listed advance, as getdents and lseek share it: as many
- * entries as the record's count holds, packed as 9P2000.L packs them
- * (p9_dirent_fixed bytes and the name's), each entry's offset the cookie
- * of the entry after it.  0 with the bytes packed in *count, none at the
- * end; EINVAL for a count that holds not even the next entry; else the
- * tree's errno, ENOTDIR for a file's, or SHORT.
+ * A listing's offsets from MOUNT_BASE on are its mount entries', mount
+ * point i of k below the directory at MOUNT_BASE + i, which no tree gives:
+ * /tmp's positions count a directory's entries from 1 and the release's
+ * cursor is an index of its table, both far below it
+ * (docs/design-programs.md, "Listing a directory").
+ */
+#define	MOUNT_BASE	(UINT64_C(1) << 62)
+
+/*
+ * A page of a listing being packed into slot, room bytes, at of them used:
+ * entries as 9P2000.L packs them (p9_dirent_fixed bytes and the name's),
+ * each with its offset, the cookie of the entry after it; last is the
+ * last packed entry's offset, and full is set by the first entry that did
+ * not fit, which the page leaves for the next.
+ */
+typedef struct page {
+	uint8_t		*slot;
+	size_t		 room;
+	size_t		 at;
+	uint64_t	 last;
+	bool		 full;
+} page_t;
+
+/* Packs an entry into p, or sets p->full and packs nothing when it does not fit. */
+static bool
+page_put(page_t *p, const erx_tmp_qid_t *qid, uint64_t offset, uint8_t type, const char *name, size_t len)
+{
+	uint8_t *const e = p->slot + p->at;
+
+	if (ERX_P9_DIRENT_FIXED + len > p->room - p->at) {
+		p->full = true;
+		return (false);
+	}
+	e[0] = qid_type[qid->kind];
+	le_put(e + 1, qid->version, 4);
+	le_put(e + 5, qid->ino, 8);
+	le_put(e + 13, offset, 8);
+	e[21] = type;
+	le_put(e + 22, len, 2);
+	memcpy(e + ERX_P9_DIRENT_FIXED, name, len);
+	p->at += ERX_P9_DIRENT_FIXED + len;
+	p->last = offset;
+	return (true);
+}
+
+_Static_assert(ERX_P9_DIRENT_FIXED == 24, "a packed entry's fields lie where page_put writes them");
+
+/*
+ * Whether point, a mount point of a table, lies directly below place,
+ * plain names both: one name more than place, which *name is.
+ */
+static bool
+point_below(erx_ns_names_t point, erx_ns_names_t place, erx_ns_names_t *name)
+{
+	const size_t at = place.len == 0 ? 0 : place.len + 1;
+
+	if (point.len <= at || (place.len > 0 && (memcmp(point.text, place.text, place.len) != 0 ||
+	    point.text[place.len] != '/')) || memchr(point.text + at, '/', point.len - at) != NULL)
+		return (false);
+	*name = (erx_ns_names_t){ point.text + at, point.len - at };
+	return (true);
+}
+
+/* Whether a mount point of ns, if any, directly below place is named name, which hides a tree's entry of that name. */
+static bool
+hidden(const erx_file_ns_t *ns, erx_ns_names_t place, const char *name, size_t len)
+{
+	erx_ns_names_t below;
+
+	for (size_t i = 0; ns != NULL && i < ns->table.count; i++)
+		if (point_below(ns->table.entries[i].point, place, &below) && below.len == len &&
+		    memcmp(below.text, name, len) == 0)
+			return (true);
+	return (false);
+}
+
+/*
+ * The entries of /tmp's directory d after the position from, as its tree
+ * lists them by the description's handle, less those a mount point below
+ * place hides, packed into p until it fills or the directory ends: 0, the
+ * tree's errno (ENOTDIR for a file's), or SHORT.
  */
 static int
-readdir_open(erx_file_core_t *c, description_t *d, const erx_file_record_t *r, uint8_t *slot, int64_t now,
-    uint64_t *count, uint32_t *lack)
+list_tmp(erx_file_core_t *c, const erx_file_ns_t *ns, const description_t *d, erx_ns_names_t place, uint64_t from,
+    page_t *p, int64_t now, uint32_t *lack)
 {
-	static const uint8_t dirent_type[] = { [ERX_TMP_FILE] = ERX_P9_DT_REG, [ERX_TMP_DIRECTORY] = ERX_P9_DT_DIR,
+	static const uint8_t type[] = { [ERX_TMP_FILE] = ERX_P9_DT_REG, [ERX_TMP_DIRECTORY] = ERX_P9_DT_DIR,
 	    [ERX_TMP_SYMLINK] = ERX_P9_DT_LNK };
 	erx_tmp_request_t q = { .op = ERX_TMP_READDIR };
 	erx_tmp_dirent_t rows[DIRENTS_MAX];
-	erx_file_readdir_head_t h;
 	erx_tmp_reply_t t;
-	size_t room, at = 0;
-	uint64_t i;
-	bool here;
 	int error;
 
-	memcpy(&h, r->head, sizeof(h));
-	here = h.offset == ERX_FILE_IO_OFFSET_HERE;
-	room = h.count < ERX_PROG_DATA_SLOT_BYTES ? h.count : ERX_PROG_DATA_SLOT_BYTES;
 	q.u.readdir.handle = d->file.tmp.handle;
-	q.u.readdir.offset = (int64_t)(here ? d->offset : h.offset);
-	q.u.readdir.max = room / (ERX_P9_DIRENT_FIXED + 1) < DIRENTS_MAX ? (int64_t)(room / (ERX_P9_DIRENT_FIXED + 1)) :
-	    DIRENTS_MAX;
+	q.u.readdir.offset = (int64_t)from;
+	q.u.readdir.max = DIRENTS_MAX;
 	q.u.readdir.out = rows;
-	if ((error = tree_step(c, &q, now, &t, lack)) != 0)
-		return (error);
-	for (i = 0; i < t.count && ERX_P9_DIRENT_FIXED + rows[i].name.len <= room - at; i++) {
-		uint8_t *const e = slot + at;
+	do {
+		if ((error = tree_step(c, &q, now, &t, lack)) != 0)
+			return (error);
+		for (uint64_t i = 0; i < t.count; i++) {
+			const char *const name = (const char *)rows[i].name.p;
 
-		e[0] = qid_type[rows[i].qid.kind];
-		le_put(e + 1, rows[i].qid.version, 4);
-		le_put(e + 5, rows[i].qid.ino, 8);
-		le_put(e + 13, rows[i].seq, 8);
-		e[21] = dirent_type[rows[i].qid.kind];
-		le_put(e + 22, rows[i].name.len, 2);
-		memcpy(e + ERX_P9_DIRENT_FIXED, rows[i].name.p, rows[i].name.len);
-		at += ERX_P9_DIRENT_FIXED + rows[i].name.len;
-	}
-	if (i == 0 && t.count > 0)
-		return (EINVAL);
-	if (here && i > 0)
-		d->offset = rows[i - 1].seq;
-	*count = at;
+			if (!hidden(ns, place, name, rows[i].name.len) &&
+			    !page_put(p, &rows[i].qid, rows[i].seq, type[rows[i].qid.kind], name, rows[i].name.len))
+				return (0);
+			q.u.readdir.offset = (int64_t)rows[i].seq;
+		}
+	} while (t.count > 0);
 	return (0);
 }
 
-_Static_assert(ERX_P9_DIRENT_FIXED == 24, "a packed entry's fields lie where readdir_open writes them");
+/*
+ * The names of the release's directory d after the position from, the
+ * cursor of erx_release_fs_list_next past the entry before, 0 for the
+ * start, as the table lists them, less those a mount point below place
+ * hides, packed into p until it fills or the directory ends.  A position
+ * the table did not give lists from wherever it falls: past the table's
+ * end, or outside the directory's run of entries, nothing; inside the
+ * run, the directory's own names, a name perhaps twice.
+ */
+static void
+list_release(const erx_release_fs_t *fs, const erx_file_ns_t *ns, const description_t *d, erx_ns_names_t place,
+    uint64_t from, page_t *p)
+{
+	const size_t length = d->file.release.length;
+	const size_t at = length == 0 ? 0 : length + 1;
+	const uint8_t *const names = length == 0 ? (const uint8_t *)"" : fs->files[d->file.release.file].path;
+	uint32_t cursor = from == 0 ? erx_release_fs_list_start(fs, names, length) :
+	    from > UINT32_MAX ? UINT32_MAX : (uint32_t)from;
+	const uint8_t *name;
+	size_t len;
+	uint32_t file;
+
+	while (erx_release_fs_list_next(fs, names, length, &cursor, &name, &len)) {
+		/* The name points into the path of an entry at or below it, whose first at + len bytes are its path. */
+		const uint8_t *const path = name - at;
+		const bool directory = erx_release_fs_lookup(fs, path, at + len, &file) == ERX_RELEASE_FS_DIRECTORY;
+		const erx_tmp_qid_t qid = { .kind = directory ? ERX_TMP_DIRECTORY : ERX_TMP_FILE,
+		    .ino = erx_release_fs_inode(fs, path, at + len) };
+
+		if (!hidden(ns, place, (const char *)name, len) &&
+		    !page_put(p, &qid, cursor, directory ? ERX_P9_DT_DIR : ERX_P9_DT_REG, (const char *)name, len))
+			return;
+	}
+}
+
+/*
+ * The inode a stat of entry i's mount point answers as st_ino: the root
+ * of its tree's for an entry of /tmp or the release, and 0 for any other,
+ * the handler's to stat, and where the stat fails.  0, or SHORT.
+ */
+static int
+mount_ino(erx_file_core_t *c, const erx_file_ns_t *ns, size_t i, int64_t now, uint64_t *ino, uint32_t *lack)
+{
+	const erx_file_provider_kind_t kind = ns->providers[i].kind;
+	erx_tmp_attr_t attr;
+	int error;
+
+	*ino = 0;
+	if (kind != ERX_FILE_PROVIDER_TMP && (kind != ERX_FILE_PROVIDER_RELEASE || c->release == NULL))
+		return (0);
+	error = target_attr(c, kind, ns->table.entries[i].root, now, &attr, lack);
+	if (error == SHORT)
+		return (SHORT);
+	*ino = error == 0 ? attr.ino : 0;
+	return (0);
+}
+
+/*
+ * The mount entries of table ns directly below place after the position
+ * from, each a directory, packed into p until it fills: mount point i (from
+ * 1, in the table's order) at the offset MOUNT_BASE + i.  A position past
+ * the last lists nothing.  0, or SHORT.
+ */
+static int
+list_mounts(erx_file_core_t *c, const erx_file_ns_t *ns, erx_ns_names_t place, uint64_t from, page_t *p, int64_t now,
+    uint32_t *lack)
+{
+	erx_ns_names_t name;
+	erx_tmp_qid_t qid = { .kind = ERX_TMP_DIRECTORY };
+	uint64_t k = 0;
+	int error;
+
+	for (size_t i = 0; i < ns->table.count; i++) {
+		if (!point_below(ns->table.entries[i].point, place, &name) || MOUNT_BASE + ++k <= from)
+			continue;
+		if ((error = mount_ino(c, ns, i, now, &qid.ino, lack)) != 0)
+			return (error);
+		if (!page_put(p, &qid, MOUNT_BASE + k, ERX_P9_DT_DIR, name.text, name.len))
+			return (0);
+	}
+	return (0);
+}
+
+/*
+ * A listing's answer once page p is packed: EINVAL for a page that holds
+ * not even the next entry, else 0 with its bytes in *count, the position
+ * moved past its last entry for `here`.
+ */
+static int
+paged(description_t *d, const page_t *p, bool here, uint64_t *count)
+{
+	if (p->at == 0 && p->full)
+		return (EINVAL);
+	if (here && p->at > 0)
+		d->offset = p->last;
+	*count = p->at;
+	return (0);
+}
+
+/*
+ * A readdir of directory description d, /tmp's or the release's, for the
+ * image im into slot, after the cookie the record's offset gives, or for
+ * `here` the description's own, which the entries listed advance, as
+ * getdents and lseek share it: the tree's own entries less each whose name
+ * is a mount point of im's table directly below d's place, then an entry of
+ * kind directory for each such mount point (docs/design-files.md,
+ * "Listings across mounts"), as many as the record's count holds.  The
+ * mount points are the caller's table's, never the opener's, so a listing
+ * shows no mount point the caller's table lacks.  0 with the bytes packed
+ * in *count, none at the end; EINVAL for a count that holds not even the
+ * next entry; ENOTDIR for a file's; else the tree's errno, or SHORT.  A
+ * /tmp directory the session's Erlang opened holds no place: it lists its
+ * tree's entries alone.
+ */
+static int
+listing(erx_file_core_t *c, const image_t *im, description_t *d, const erx_file_record_t *r, uint8_t *slot,
+    int64_t now, uint64_t *count, uint32_t *lack)
+{
+	erx_file_readdir_head_t h;
+	erx_ns_names_t place;
+	page_t p = { .slot = slot };
+	uint64_t from;
+	bool here;
+	int error = 0;
+
+	memcpy(&h, r->head, sizeof(h));
+	here = h.offset == ERX_FILE_IO_OFFSET_HERE;
+	from = here ? d->offset : h.offset;
+	p.room = h.count < ERX_PROG_DATA_SLOT_BYTES ? h.count : ERX_PROG_DATA_SLOT_BYTES;
+	if (d->place == NULL) {
+		/* A /tmp file's, its tree's ENOTDIR, or a /tmp directory the session's Erlang opened. */
+		if (d->kind != DESCRIPTION_TMP)
+			return (ENOTDIR);
+		error = list_tmp(c, NULL, d, (erx_ns_names_t){ 0 }, from, &p, now, lack);
+		return (error != 0 ? error : paged(d, &p, here, count));
+	}
+	place = (erx_ns_names_t){ c->place_text, place_gather(d, c->place_text) };
+	if (from < MOUNT_BASE && d->kind == DESCRIPTION_TMP)
+		error = list_tmp(c, im->ns, d, place, from, &p, now, lack);
+	else if (from < MOUNT_BASE)
+		list_release(c->release, im->ns, d, place, from, &p);
+	if (error == 0 && !p.full)
+		error = list_mounts(c, im->ns, place, from, &p, now, lack);
+	return (error != 0 ? error : paged(d, &p, here, count));
+}
 
 /*
  * The place the handler reads for an image's path it resolves
@@ -2303,17 +2756,19 @@ erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t
 		return (false);
 	} else if (o == NULL) {
 		status = EBADF;
-	} else if ((d = description_of(c, o))->kind != DESCRIPTION_TMP) {
+	} else if ((d = description_of(c, o))->kind == DESCRIPTION_OWNER) {
 		/* An owner's open: its records go to the owner it names, which the step does not carry yet, never to the handler. */
 		status = ENOTSUP;
+	} else if (r->op->number == ERX_FILE_OP_READDIR) {
+		status = listing(c, &c->image[image], d, r, slot, now, &count, lack);
+	} else if (d->kind == DESCRIPTION_RELEASE) {
+		status = release_call(c, o, d, r, slot, now, &t.attr, &dev, &count, &at, lack);
 	} else if (r->op->number == ERX_FILE_OP_CLOSE) {
 		open_end(c, (uint32_t)(o - c->image_open), now);
 	} else if (r->op->number == ERX_FILE_OP_READ || r->op->number == ERX_FILE_OP_WRITE) {
 		status = io_open(c, d, r, slot, now, &count, &at, lack);
 	} else if (r->op->number == ERX_FILE_OP_SEEK) {
 		status = seek_open(c, d, r, now, &at, lack);
-	} else if (r->op->number == ERX_FILE_OP_READDIR) {
-		status = readdir_open(c, d, r, slot, now, &count, lack);
 	} else if (r->op->number == ERX_FILE_OP_SETATTR) {
 		status = setattr_open(c, d, r, now, lack);
 	} else if (r->op->number == ERX_FILE_OP_FSYNC) {
@@ -2324,7 +2779,8 @@ erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t
 		status = tree_step(c, &q, now, &t, lack);
 		dev = d->dev;
 	}
-	if (status == SHORT)
+	/* Either short step changed nothing: pages the reserve lacks, or a release file's check, in c->check. */
+	if (status == SHORT || status == UNCHECKED)
 		return (false);
 	*lack = 0;
 	status = status == RESEND ? ERX_FILE_STATUS_RESEND : status;

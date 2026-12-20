@@ -6,6 +6,7 @@
 #ifndef ERX_RELEASE_FS_H
 #define ERX_RELEASE_FS_H
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -37,10 +38,50 @@ typedef struct erx_release_fs_file {
  */
 #define ERX_RELEASE_FS_FILES_MAX	(UINT32_MAX / (ERX_NS_NAMES_MAX + 1))
 
+/*
+ * A runtime's table, and beside it a flag per file, set once the file has
+ * passed erx_release_check (design-runtime.md, Files). Every reader of the
+ * release's bytes in the runtime reads the same flags: prim_file's NIF and
+ * the session's file core, which never checks a file itself but answers a
+ * step that meets an unchecked one short, for its file thread to check. A
+ * flag only ever goes from clear to set and guards no data, since the bytes
+ * never change, so two first opens racing hash twice and nothing worse.
+ */
 typedef struct erx_release_fs {
 	const erx_release_fs_file_t *files;
 	uint32_t	 count;
+	atomic_uchar	*checked;
 } erx_release_fs_t;
+
+/* Whether file, an index below count, has passed its check; and its flag set once it has. */
+static inline bool
+erx_release_fs_checked(const erx_release_fs_t *fs, uint32_t file)
+{
+	return (atomic_load_explicit(&fs->checked[file], memory_order_relaxed) != 0);
+}
+
+static inline void
+erx_release_fs_check_passed(const erx_release_fs_t *fs, uint32_t file)
+{
+	atomic_store_explicit(&fs->checked[file], 1, memory_order_relaxed);
+}
+
+/*
+ * A file's or a directory's attributes, the one source of them for every
+ * reader (prim_file's NIF, the session's file core): mode with its type's
+ * bits, S_IFREG | 0444 for a file, 0555 for a program entry, S_IFDIR | 0555
+ * for a directory; a file's size, 0 for a directory; and inode, as
+ * erx_release_fs_inode answered it. An archive records no owner, group or
+ * time, and every entry has one link.
+ */
+typedef struct erx_release_fs_attr {
+	uint32_t	 mode;
+	uint32_t	 inode;
+	uint64_t	 size;
+} erx_release_fs_attr_t;
+
+/* The attributes of file, an entry of a table, or of a directory, NULL, whose inode is inode. */
+erx_release_fs_attr_t erx_release_fs_attr(const erx_release_fs_file_t *, uint32_t inode);
 
 typedef enum erx_release_fs_kind {
 	ERX_RELEASE_FS_FILE,
@@ -104,7 +145,10 @@ uint32_t	erx_release_fs_walk(const erx_release_fs_t *,
 /*
  * names joined as a name list holds them; *file is set for
  * ERX_RELEASE_FS_FILE, and only a file's entry is one: an empty
- * directory's is ERX_RELEASE_FS_DIRECTORY.
+ * directory's is ERX_RELEASE_FS_DIRECTORY. For a directory *file is the
+ * first entry at or below it, whose path begins with the directory's
+ * names, so a listing finds those names in the table; 0 for the root,
+ * whose names are empty.
  */
 erx_release_fs_kind_t erx_release_fs_lookup(const erx_release_fs_t *,
 	    const uint8_t *, size_t, uint32_t *);

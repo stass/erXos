@@ -6,6 +6,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
+
+#include <sys/stat.h>
 
 #include "erx/release_fs.h"
 
@@ -121,17 +124,21 @@ erx_release_fs_lookup(const erx_release_fs_t *fs, const uint8_t *names,
 {
 	uint32_t first, found;
 
-	if (length == 0)
+	if (length == 0) {
+		*file = 0;
 		return (ERX_RELEASE_FS_DIRECTORY);
+	}
 	if (erx_release_fs_find(fs, names, length, &found)) {
-		if (fs->files[found].directory)
-			return (ERX_RELEASE_FS_DIRECTORY);
 		*file = found;
-		return (ERX_RELEASE_FS_FILE);
+		return (fs->files[found].directory ? ERX_RELEASE_FS_DIRECTORY :
+		    ERX_RELEASE_FS_FILE);
 	}
 	first = erx_release_fs_first_at(fs, names, length, true);
-	if (first < fs->count && erx_release_fs_below(&fs->files[first], names, length))
+	if (first < fs->count &&
+	    erx_release_fs_below(&fs->files[first], names, length)) {
+		*file = first;
 		return (ERX_RELEASE_FS_DIRECTORY);
+	}
 	/* Below a file: not a directory; below an empty directory: nothing. */
 	for (size_t prefix = 1; prefix < length; prefix++) {
 		if (names[prefix] == '/' &&
@@ -348,6 +355,7 @@ erx_release_fs_build(erx_release_fs_t *fs, const erx_release_fs_source_t *source
 	erx_release_fs_array_t files = { 0 }, paths = { 0 };
 	erx_release_fs_file_t *table;
 	erx_release_entry_t *entry;
+	atomic_uchar *checked;
 	size_t used;
 	uint32_t count;
 	int status;
@@ -370,19 +378,36 @@ erx_release_fs_build(erx_release_fs_t *fs, const erx_release_fs_source_t *source
 	if (status != ERX_ERANGE)
 		goto fail;
 	source->dispose(entry);
+	/* One flag a file, all clear; one byte at least, so a table of no files is built too. */
+	if ((checked = source->resize(NULL, count > 0 ? count : 1)) == NULL) {
+		status = ERX_ENOMEM;
+		entry = NULL;
+		goto fail;
+	}
+	memset(checked, 0, count > 0 ? count : 1);
 	table = files.bytes;
 	used = 0;
 	for (uint32_t index = 0; index < count; index++) {
 		table[index].path = (const uint8_t *)paths.bytes + used;
 		used += table[index].length;
 	}
-	*fs = (erx_release_fs_t){ .files = table, .count = count };
+	*fs = (erx_release_fs_t){ .files = table, .count = count, .checked = checked };
 	return (0);
 fail:
-	source->dispose(entry);
+	if (entry != NULL)
+		source->dispose(entry);
 	if (files.bytes != NULL)
 		source->dispose(files.bytes);
 	if (paths.bytes != NULL)
 		source->dispose(paths.bytes);
 	return (status);
+}
+
+erx_release_fs_attr_t
+erx_release_fs_attr(const erx_release_fs_file_t *file, uint32_t inode)
+{
+	if (file == NULL)
+		return ((erx_release_fs_attr_t){ .mode = S_IFDIR | 0555, .inode = inode });
+	return ((erx_release_fs_attr_t){ .mode = S_IFREG | (file->program ? 0555 : 0444), .inode = inode,
+	    .size = file->size });
 }

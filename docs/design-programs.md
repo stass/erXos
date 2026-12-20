@@ -1383,6 +1383,20 @@ would, entry i at the offset i, each its qid, whose path is the inode a
 its own entries and a listing of N entries in pages of k one read of
 the directory, not N/k.
 
+A directory the session's file core holds a description of, of `/tmp`
+or of the release slice, is listed in the core's step by the same rule,
+with no channel request: the tree's own entries, at the tree's own
+offsets, `/tmp`'s positions or the release's cursor, both below `2^62`,
+less each a mount point of the calling program's table directly below
+the description's place hides, then mount point i at `2^62` + i, its
+`d_ino` the inode the core's own `stat` of it gives, the root of `/tmp`'s
+tree or of the release slice, and 0 for an entry the handler serves.
+The mount points are always the caller's table's, so a description
+passed to a program with a narrower table lists none it lacks. A page
+moves the position only past the entries it holds, and a position the
+listing never gave lists from wherever it falls, within the
+directory's own entries and the caller's mount points, or nothing.
+
 **Files passed on.** A **pass** is the handler's alone: an open file
 passes to a program as an open of its own in the receiver's table that
 names the same open-file description, and the file's server is asked

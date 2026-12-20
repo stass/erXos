@@ -1,25 +1,24 @@
-item(id: :file_core_listings, title: "files, the core lists a directory with the mount points below it, the empty root and release directories", severity: :medium) {
+item(id: :file_core_listings, title: "files, the core lists the empty root", severity: :medium) {
   body(text: """
-    A directory a program opens through the gate on /tmp is a core description that holds
-    its place, and getdents on it is a readdir in the core's step. A directory with a mount
-    point of the program's table below it is not: its listing shows the mount points after
-    the tree's own entries, and only the handler's listing merges them, so the core answers
-    its open `resend` and the open, every path from it and its getdents go to the handler
-    on the channel (`open_path` and `mount_below` in liberx/erx_file_desc.c). The empty
-    root and the release's directories are listed by the handler for the same reason. Done
-    when the core's readdir merges the mount points below a place, lists the empty root's
-    names and lists release directories through `erx_release_fs_list_*`, so every directory
-    open is a core description and only a path that leaves the core's entries, by `..` or
-    a link, reaches the handler from a directory; the
-    dirio case of the programs suite then counts no handler request for /tmp/dirio, as
-    dirio_tmp does for the calls within a directory with no mount point below it. Open with it: getdents on a
-    shared directory lists the opener's node by its handle, while a path from the same
-    descriptor resolves over the receiver's table, so a receiver with a narrower table lists
-    names it cannot reach (design-file-requests.md, "Descriptions"); the listing should go
-    through the place over the caller's table, or the design should say it is the opener's.
+    Every directory a program opens through the gate on /tmp or the release slice is a core
+    description that holds its place, and getdents on it is a readdir in the core's step,
+    which merges the mount points of the caller's table directly below the place
+    (`listing` in liberx/erx_file_desc.c; design-programs.md, "Listing a directory"). The
+    empty root, which only a program narrowed away from `/` has, is still opened and listed
+    by the handler (erx_file_description's empty-root serving). Done when the step answers
+    the empty root as a read-only directory, its stat and its getdents listing its mount
+    points, and the handler's empty-root serving is deleted. Until the session sets the
+    handler's live view in the core, a `row` mount point is listed from the table as it
+    stands, even where the handler's live view would apply the `windows` rule. Open with
+    it: getdents on a shared directory lists the opener's node by its handle, while a path
+    from the same descriptor resolves over the receiver's table, so a receiver with a
+    narrower table lists names of the tree it cannot reach by path, though never a mount
+    point its table lacks (design-file-requests.md, "Descriptions"); the listing should
+    go through the place over the caller's table, or the design should say it is the
+    opener's.
     """).
   see(target: "docs/design-file-requests.md#descriptions").
-  see(target: "docs/design-file-requests.md#the-handlers-places").
+  see(target: "docs/design-programs.md#descriptors-and-files").
   see(target: "docs/plan.md#order-of-work-file-requests").
   tag(name: :planned_feature).
 }

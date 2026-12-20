@@ -598,7 +598,11 @@ names, `/bin`, the export's `/dev` and `/etc` names, and the handler's
 `/dev/tty` and `/dev/draw`. The core answers every place of it: its
 own trees, `/tmp`, the release slice that `find` and `grep` read, and
 the session's commands at `/bin`, both fixed trees read from the boot
-image's mapped pages; an owner's grant, by a record; a name no entry
+image's mapped pages, a release file opened only once the runtime's
+check of its bytes has passed, which the core asks the first time a
+program opens it and the session's file thread runs outside the core's
+lock, and each directory listed with the mount points below it merged
+in; an owner's grant, by a record; a name no entry
 places, `ENOENT`; and a place whose provider has gone, `EIO`. Each
 entry reaches the core with its provider's kind, one for each of the
 core's three trees, a grant, a row, a provider that has gone and the

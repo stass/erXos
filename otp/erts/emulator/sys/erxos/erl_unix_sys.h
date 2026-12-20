@@ -214,6 +214,7 @@ const char *erx_runtime_system_node(size_t *length);
  */
 struct erx_release_fs;
 const struct erx_release_fs *erx_runtime_release(void);
+int erx_runtime_release_check(uint32_t);
 const struct erx_runtime_limits *erx_runtime_limits(void);
 int erx_runtime_is_system(void);
 /*

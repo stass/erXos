@@ -15,6 +15,7 @@
 #include "config.h"
 #endif
 
+#include <errno.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +27,7 @@
 #include "liberx/backend/api.h"
 #include "erx_file_thread.h"
 #include "erx/file_core.h"
+#include "erx/release.h"
 
 /* The runtime's core is a session's (include/erx/file_core.h, erx_file_session_shape). */
 #define	FILE_IMAGES	ERX_FILE_SESSION_IMAGES
@@ -202,10 +204,16 @@ erx_file_thread_core_step(erx_file_effects_t (*step)(erx_file_core_t *, void *),
 		trigger(irq);
 		after_step(fx);
 		/* A short step changed nothing; another may take the pages first, so it runs again until it is not short. */
-		if (fx.lack == 0)
-			return (ERX_OK);
+		if (fx.lack == 0 && fx.check == 0)
+			return (0);
+		/* The check hashes the file, outside the lock; its flag, once set, stays, so the step runs again past it. */
+		if (fx.check != 0) {
+			if (erx_runtime_release_check(fx.check - 1) != 0)
+				return (EIO);
+			continue;
+		}
 		if (fx.lack > ERX_FILE_KEEP || !pages_given(fx.lack))
-			return (ERX_ENOMEM);
+			return (ENOMEM);
 	}
 }
 
@@ -248,14 +256,18 @@ serve(uint64_t label, uint64_t got)
 	uint64_t msg[ERX_MSG_WORDS], tag = 0;
 	erx_file_answer_t answer;
 	size_t answered;
+	int status;
 
 	for (size_t word = 0; word < words; word++)
 		(void)erx_utcb_mr_load(erx_utcb_self(), word, &msg[word]);
-	/* A step the domain's pages cannot cover changed nothing, and its record is answered ENOMEM. */
-	if (erx_file_thread_core_step(gate_step, &(gate_step_t){ label, msg, words * sizeof(uint64_t), &answer }) !=
-	    ERX_OK) {
+	/*
+	 * A step the domain's pages cannot cover changed nothing, and its record is answered ENOMEM;
+	 * one that met a release file its check refused, EIO.
+	 */
+	if ((status = erx_file_thread_core_step(gate_step, &(gate_step_t){ label, msg, words * sizeof(uint64_t),
+	    &answer })) != 0) {
 		memset(&answer, 0, sizeof(answer));
-		memcpy(answer.head, &(int32_t){ ERX_FILE_ENOMEM }, sizeof(int32_t));
+		memcpy(answer.head, &(int32_t){ status == EIO ? ERX_FILE_EIO : ERX_FILE_ENOMEM }, sizeof(int32_t));
 		answer.size = ERX_FILE_STATUS_BYTES;
 	}
 	answered = (answer.size + sizeof(uint64_t) - 1) / sizeof(uint64_t);
@@ -343,12 +355,13 @@ core_start(void)
 		core = erx_file_core_init((void *)(((UWord)mem + ERTS_CACHE_LINE_MASK) & ~(UWord)ERTS_CACHE_LINE_MASK), &shape);
 	if (core == NULL || area == NULL)
 		erts_exit(ERTS_ABORT_EXIT, "erx: the file core cannot be laid out\n");
+	erx_file_core_release(core, erx_runtime_release(), erx_release_addr());
 	memset(area, 0, area_bytes);
 	if (erx_file_area_of(area, erx_file_area_bytes(1), 1, &mapped) != ERX_OK ||
 	    !erx_file_image_start(core, &mapped, ERX_FILE_OWNER_SESSION, &(const erx_file_start_t){ .ns = &erlang_ns },
 	    &erlang_label))
 		erts_exit(ERTS_ABORT_EXIT, "erx: the runtime's Erlang has no image in its file core\n");
-	if (erx_file_thread_core_step(tmp_step, NULL) != ERX_OK)
+	if (erx_file_thread_core_step(tmp_step, NULL) != 0)
 		erts_exit(ERTS_ABORT_EXIT, "erx: /tmp's tree cannot be made\n");
 }
 
@@ -531,10 +544,9 @@ erx_file_thread_share(uint64_t from, uint64_t number, uint64_t to, uint64_t *ope
     int *refusal)
 {
 	share_step_t s = { .from = from, .number = number, .to = to };
-	const int status = erx_file_thread_core_step(share_step, &s);
-
-	if (status != ERX_OK)
-		return (status);
+	/* A share meets no release file, so a step that fails lacked pages the domain refused. */
+	if (erx_file_thread_core_step(share_step, &s) != 0)
+		return (ERX_ENOMEM);
 	if (s.answer.error != 0) {
 		*refusal = s.answer.error;
 		return (ERX_EINVAL);
@@ -573,7 +585,6 @@ erx_file_thread_tmp_open_at(uint64_t label, const char *point, size_t point_len,
 	const uint32_t accmode = p9_flags & ERX_P9_O_ACCMODE;
 	open_at_step_t o = { .label = label, .point = { point, point_len }, .below = { below, below_len },
 	    .mode = mode };
-	int status;
 
 	if (accmode >= sizeof(access_of) / sizeof(access_of[0])) {
 		*refusal = EINVAL;
@@ -584,8 +595,9 @@ erx_file_thread_tmp_open_at(uint64_t label, const char *point, size_t point_len,
 	    ((p9_flags & ERX_P9_O_TRUNC) != 0 ? ERX_TMP_O_TRUNC : 0) |
 	    ((p9_flags & ERX_P9_O_APPEND) != 0 ? ERX_TMP_O_APPEND : 0) |
 	    ((p9_flags & ERX_P9_O_DIRECTORY) != 0 ? ERX_TMP_O_DIRECTORY : 0);
-	if ((status = erx_file_thread_core_step(open_at_step, &o)) != ERX_OK)
-		return (status);
+	/* An open below /tmp meets no release file, so a step that fails lacked pages the domain refused. */
+	if (erx_file_thread_core_step(open_at_step, &o) != 0)
+		return (ERX_ENOMEM);
 	if (o.answer.error != 0) {
 		*refusal = o.answer.error;
 		return (ERX_EINVAL);
