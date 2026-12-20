@@ -191,10 +191,13 @@ module Erx
     TOOLKIT_BOOT = ProductionImage.domain_boot('client')
     # The untar case's archive, BenchCorpus's shape made small: UNTAR_DIRS directories of
     # UNTAR_FILES files, so UNTAR_DIRS * (UNTAR_FILES + 1) members. UNTAR_REQUESTS is the
-    # most requests of any kind the extraction may take of the handler: 3 a member.
+    # most requests of any kind the extraction may take of the handler, whatever the
+    # member count: one stat each of /etc/passwd and /etc/group, which toybox makes at
+    # most once a second (toybox/lib/lib.c, bufstale), and the calls made once a run,
+    # opening and reading those two files among them.
     UNTAR_DIRS = 3
     UNTAR_FILES = 4
-    UNTAR_REQUESTS = 45
+    UNTAR_REQUESTS = 13
     # The untar_size case's size field: base-256 (the first byte's high bit set), 2^64 - 512,
     # past LLONG_MAX, so -512 where tar keeps a size. A tar that took it would skip back
     # 512 bytes from the archive's first header, before its block buffer, and fault on the

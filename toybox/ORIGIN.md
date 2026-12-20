@@ -28,12 +28,19 @@ sparse map's decimal number past `LLONG_MAX` or count past what an `int` of
 entries holds) and any length that would move the block buffer's position
 before the buffer (`tarused`), and `lib/lib.c`, whose `bufgetpwnamuid` and `bufgetgrnamgid`
 keep a lookup that found no entry, by name and by number apart, for one
-second by `CLOCK_MONOTONIC`, and keep no lookup that failed. The trade-off: a
-user or group added to `/etc/passwd` or `/etc/group` may go unseen by a
-running program for up to a second; in return `tar` need not read both files
-again for every member whose owner and group they lack (on erXos not yet:
-musl reports such a miss as ENOSYS, `docs/track/liberx/musl_nscd_query_on_erxos.dl`). On erXos the two files
-are the session export's, fixed while it runs
+second by `CLOCK_MONOTONIC`, and keep no lookup that failed. They stat either
+file for a changed mtime, which drops the entries kept from it, at most once a
+second after the last stat that succeeded, not on every lookup. `millitime`
+returns -1 when the clock cannot be read; a lookup then keeps no miss, answers
+no miss and stats the file. The trade-off: a running toybox program may answer
+from what it kept for up to a second after another process adds, removes or
+renumbers a user or group in `/etc/passwd` or `/etc/group` and the file's
+mtime changes, so for that second a program such as `tar` or `ls -l` may show
+or set the old owner of a name or number; this matters only to a program that
+runs while an administrator edits the files. In return `tar` pays no stat of
+either file per member, and need not read both files again for every member
+whose owner and group they lack. On erXos the two files are the session
+export's, fixed while it runs, so nothing changes in that second
 (`erlang/apps/erx_session/src/erx_session_export.erl`). erXos's first
 tier has no `fork`, `vfork` or `exec`, so its build leaves out `xfork`
 (`lib/portability.c`), `xvdaemon`, `xexec` and `xvforkwrap`, and

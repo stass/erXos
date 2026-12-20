@@ -1,0 +1,28 @@
+item(id: :unrecorded_owner_shows_root, title: "files, a file with no recorded owner shows uid 0, where design-programs says nobody (65534)", severity: :medium) {
+  body(text: """
+    The design documents disagree on the owner a file shows when its server records none.
+    docs/design-programs.md ("Users and files") says `nobody` (65534), the second user of
+    the session's `/etc/passwd`; docs/design-files.md says every node of a made tree is
+    owned by uid 0, and docs/design-tmp.md gives every `/tmp` node uid and gid 0 and
+    answers `EPERM` to a setattr naming any other. The code follows the last two:
+    `liberx/program/file.c` fills `st_uid` and `st_gid` with 0 when a getattr answer
+    carries none (the handler's answer and the 9P2000.L one), the `erx_fs` behaviour's
+    nodes report 0 (`erlang/apps/erx_files/src/erx_fs_node.erl`, "Attributes"), and
+    `/tmp` owns every node as `ERX_TMP_OWNER`, 0 (`include/erx/tmp_tree.h`), which its
+    comment calls the domain's one user. A program sees such a file as owned by `root`, a
+    user the session's `/etc/passwd` does not list, so toybox `find -nouser` lists it, and
+    since `getuid()` is never 0 on erXos, a program's own `/tmp` files do not look like its
+    own and `chown(f, getuid(), -1)` on one fails with `EPERM`. To settle: made trees and
+    files without a recorded owner show `nobody`, `/tmp` shows the domain's user (the
+    startup message's `uid`), each number from one generated source rather than copied
+    into C, Erlang and the tree's header; then the two `file.c` sites, the fstat answer,
+    `/tmp`'s setattr rule and the tests that encode 0 follow.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-programs.md").
+  see(target: "docs/design-files.md").
+  see(target: "docs/design-tmp.md").
+  see(target: "liberx/program/file.c").
+  see(target: "erlang/apps/erx_files/src/erx_fs_node.erl").
+  see(target: "include/erx/tmp_tree.h").
+}

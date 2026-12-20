@@ -4,8 +4,13 @@
  *
  * Modified by erXos: bufgetpwnamuid and bufgetgrnamgid keep a lookup that
  * found no entry for a second (bufmiss), so a name or number /etc/passwd or
- * /etc/group lacks is not read for again on every call. A user or group
- * added to the file in that second goes unseen until it ends.
+ * /etc/group lacks is not read for again on every call, and stat the file
+ * for a changed mtime at most once a second (bufstale), not on every call.
+ * The trade-off: a running toybox program may answer from what it kept for
+ * up to a second after another process adds, removes or renumbers a user or
+ * group and the file's mtime changes; in return tar pays no stat of either file per member. On erXos the
+ * two files are fixed while a session runs. millitime returns -1 when the
+ * clock cannot be read.
  */
 
 #define SYSLOG_NAMES
@@ -1283,7 +1288,13 @@ char *next_printf(char *s, char **start)
 // A lookup of a passwd or group entry that found none, by name or, when
 // byname is 0, by number: bufgetpwnamuid and bufgetgrnamgid answer it again
 // without reading the file for BUFMISS_MS by CLOCK_MONOTONIC (millitime). A
-// lookup that failed (getpwnam_r's error) is not kept.
+// lookup that failed (getpwnam_r's error) is not kept. An entry found is kept
+// until the file's mtime changes, and the file is stat()ed for that at most
+// once per BUFMISS_MS (bufstale): until then a lookup answers from what is
+// kept, so a name added, removed or renumbered in the file may go unseen, or
+// be answered by its old entry, for up to BUFMISS_MS. Each lookup reads the
+// clock once, and now < 0 is a clock that could not be read: such a lookup
+// keeps no miss, answers no miss and stats the file.
 #define BUFMISS_MS 1000
 
 struct bufmiss {
@@ -1295,14 +1306,16 @@ struct bufmiss {
 };
 
 // Whether a lookup of name, or of id when name is 0, found no entry in the
-// last BUFMISS_MS. Older misses are dropped on the way.
-static int bufmissed(struct bufmiss **list, char *name, unsigned long long id)
+// last BUFMISS_MS. Older misses, and any from a clock that went back, are
+// dropped on the way.
+static int bufmissed(struct bufmiss **list, char *name, unsigned long long id,
+  long long now)
 {
-  long long now = millitime();
   struct bufmiss *miss, **at = list;
 
+  if (now < 0) return 0;
   while ((miss = *at)) {
-    if (now-miss->at >= BUFMISS_MS) {
+    if (now < miss->at || now-miss->at >= BUFMISS_MS) {
       *at = miss->next;
       free(miss);
     } else if (name ? miss->byname && !strcmp(name, miss->name)
@@ -1314,16 +1327,45 @@ static int bufmissed(struct bufmiss **list, char *name, unsigned long long id)
 }
 
 // Keep that a lookup of name, or of id when name is 0, found no entry.
-static void bufmiss(struct bufmiss **list, char *name, unsigned long long id)
+static void bufmiss(struct bufmiss **list, char *name, unsigned long long id,
+  long long now)
 {
-  struct bufmiss *miss = xmalloc(sizeof(*miss)+strlen(name ? name : "")+1);
+  struct bufmiss *miss;
 
-  miss->at = millitime();
+  if (now < 0) return;
+  miss = xmalloc(sizeof(*miss)+strlen(name ? name : "")+1);
+  miss->at = now;
   miss->id = id;
   miss->byname = !!name;
   strcpy(miss->name, name ? name : "");
   miss->next = *list;
   *list = miss;
+}
+
+// The last successful stat() of /etc/passwd or /etc/group: when, by
+// millitime, -1 before the first, and the mtime it saw.
+struct bufcheck {
+  long long at;
+  time_t mtime;
+};
+
+// Whether the entries kept from path are stale, its mtime changed. path is
+// stat()ed again only BUFMISS_MS after the last successful stat, whatever the
+// lookups between found; a stat that fails, or a clock that could not be read
+// (now < 0), leaves the last one as it was, so the next lookup stats again.
+static int bufstale(struct bufcheck *check, char *path, long long now)
+{
+  struct stat st;
+
+  if (now >= 0 && check->at >= 0 && now >= check->at
+    && now-check->at < BUFMISS_MS)
+    return 0;
+  if (stat(path, &st)) return 0;
+  if (now >= 0) check->at = now;
+  if (check->mtime == st.st_mtime) return 0;
+  check->mtime = st.st_mtime;
+
+  return 1;
 }
 
 // Return cached passwd entries.
@@ -1336,22 +1378,20 @@ struct passwd *bufgetpwnamuid(char *name, uid_t uid)
   struct passwd *temp;
   static struct pwuidbuf_list *pwuidbuf;
   static struct bufmiss *pwmiss;
-  static time_t passtime;
-  struct stat *st = (void *)libbuf;
+  static struct bufcheck pwcheck = {.at = -1};
+  long long now = millitime();
   unsigned size = 256;
 
   // A name or number found missing in the last BUFMISS_MS is missing still.
-  if (bufmissed(&pwmiss, name, uid)) {
+  if (bufmissed(&pwmiss, name, uid, now)) {
     errno = 0;
 
     return 0;
   }
 
-  // Free cache list if time changes. (stat() cheap due to dentry cache)
-  if (!stat("/etc/passwd", st) && passtime!=st->st_mtime) {
-    passtime = st->st_mtime;
+  // Free cache list if the file changed.
+  if (bufstale(&pwcheck, "/etc/passwd", now))
     while (pwuidbuf) free(llist_pop(&pwuidbuf));
-  }
 
   // If we already have this one, return it.
   for (list = pwuidbuf; list; list = list->next)
@@ -1369,7 +1409,7 @@ struct passwd *bufgetpwnamuid(char *name, uid_t uid)
 
   if (!temp) {
     // errno 0 is an absent entry; any other is a failed lookup, not kept.
-    if (!errno) bufmiss(&pwmiss, name, uid);
+    if (!errno) bufmiss(&pwmiss, name, uid, now);
     free(list);
 
     return 0;
@@ -1395,22 +1435,20 @@ struct group *bufgetgrnamgid(char *name, gid_t gid)
   struct group *temp;
   static struct grgidbuf_list *grgidbuf;
   static struct bufmiss *grmiss;
-  static time_t grptime;
-  struct stat *st = (void *)libbuf;
+  static struct bufcheck grcheck = {.at = -1};
+  long long now = millitime();
   unsigned size = 256;
 
   // A name or number found missing in the last BUFMISS_MS is missing still.
-  if (bufmissed(&grmiss, name, gid)) {
+  if (bufmissed(&grmiss, name, gid, now)) {
     errno = 0;
 
     return 0;
   }
 
-  // Free cache list if time changes. (stat() cheap due to dentry cache)
-  if (!stat("/etc/group", st) && grptime!=st->st_mtime) {
-    grptime = st->st_mtime;
+  // Free cache list if the file changed.
+  if (bufstale(&grcheck, "/etc/group", now))
     while (grgidbuf) free(llist_pop(&grgidbuf));
-  }
 
   for (list = grgidbuf; list; list = list->next)
     if (name ? !strcmp(name, list->gr.gr_name) : list->gr.gr_gid==gid)
@@ -1426,7 +1464,7 @@ struct group *bufgetgrnamgid(char *name, gid_t gid)
   }
   if (!temp) {
     // errno 0 is an absent entry; any other is a failed lookup, not kept.
-    if (!errno) bufmiss(&grmiss, name, gid);
+    if (!errno) bufmiss(&grmiss, name, gid, now);
     free(list);
 
     return 0;
@@ -1523,7 +1561,7 @@ long long millitime(void)
 {
   struct timespec ts;
 
-  clock_gettime(CLOCK_MONOTONIC, &ts);
+  if (clock_gettime(CLOCK_MONOTONIC, &ts)) return -1;
   return ts.tv_sec*1000+ts.tv_nsec/1000000;
 }
 
